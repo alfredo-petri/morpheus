@@ -1,0 +1,167 @@
+import { afterAll, describe, expect, it } from "vitest"
+import type { DesignConfig, DesignContext } from "../../src/core/index.ts"
+import { referenceManifest } from "../../src/core/index.ts"
+import type { SqlClient } from "../../src/postgres/index.ts"
+import { createPostgresDesignRepository } from "../../src/postgres/index.ts"
+import type { DesignEventSink, DesignRepository, DesignRevisionPublished, NewRevision } from "../../src/publication/index.ts"
+import { createDesignPublication } from "../../src/publication/index.ts"
+import { capabilities, context, profiles } from "../fixtures.ts"
+import { allow, clock, collect } from "../publication-helpers.ts"
+import { freshSchema, pgClient, pool } from "./support.ts"
+
+const N = 8
+const database = pool(N + 4)
+afterAll(() => database.end())
+
+const draftData = (config: DesignConfig) => ({ config, base: null, state: "open", origin: "edit", restoredFrom: null }) as const
+const at = (organization: string, surface: "public" | "admin" = "public"): DesignContext => ({ organization, surface })
+const configFor = (where: DesignContext, radius = 6): DesignConfig => ({ ...profiles, context: where, identity: { ...profiles.identity, radius } })
+
+function commit(where: DesignContext, number: number, expectedHead: number | null, expectedDraftVersion: number, radius = 6) {
+  const revision: NewRevision = { number, previous: expectedHead, config: configFor(where, radius), publishedAt: "2026-12-21T12:00:00.000Z", actor: `racer-${radius}`, restoredFrom: null }
+  const event: DesignRevisionPublished = { type: "DesignRevisionPublished", ...where, revision: number, previous: expectedHead, restoredFrom: null, publishedAt: revision.publishedAt }
+  return { expectedHead, expectedDraftVersion, revision, event }
+}
+
+async function setup(client: SqlClient = pgClient(database), events: DesignEventSink = collect()) {
+  const schema = await freshSchema(database)
+  const repository = createPostgresDesignRepository(client, { schema })
+  const service = createDesignPublication({ repository, policy: allow, clock, events, manifest: referenceManifest })
+  return { schema, repository, service }
+}
+
+const winners = (results: readonly { ok: boolean }[]) => results.filter(result => result.ok).length
+
+describe("C15: real concurrency on PostgreSQL", () => {
+  it("lets exactly one of N first draft writes and N first publications win", async () => {
+    const { repository, schema } = await setup()
+    const drafts = await Promise.all(Array.from({ length: N }, (_, index) => repository.saveDraft(context, draftData(configFor(context, index)), { draftVersion: null })))
+    expect(winners(drafts)).toBe(1)
+    for (const result of drafts) if (!result.ok) expect(result.conflict).toEqual({ head: null, draftVersion: 1 })
+
+    const firsts = await Promise.all(Array.from({ length: N }, (_, index) => repository.commitPublication(context, commit(context, 1, null, 1, index))))
+    expect(winners(firsts)).toBe(1)
+    for (const result of firsts) if (!result.ok) expect(result.conflict).toEqual({ head: 1, draftVersion: 2 })
+    const { rows } = await database.query(`SELECT (SELECT count(*) FROM "${schema}".design_revision)::int AS revisions, (SELECT count(*) FROM "${schema}".design_outbox)::int AS events`)
+    expect(rows[0]).toEqual({ revisions: 1, events: 1 })
+  })
+
+  it("serializes N publications and N draft writes against the same state without gaps", async () => {
+    const { service, repository } = await setup()
+    let version: number | null = null
+    let head: number | null = null
+    for (let round = 0; round < 3; round++) {
+      const saves = await Promise.all(Array.from({ length: N }, (_, index) =>
+        service.saveDraft({ context, actor: `writer-${index}`, config: configFor(context, round + index), expectedDraftVersion: version })))
+      expect(winners(saves)).toBe(1)
+      const saved = saves.find(result => result.ok)
+      if (!saved?.ok) throw new Error("no winner")
+      version = saved.value.draftVersion
+      const publishes = await Promise.all(Array.from({ length: N }, (_, index) =>
+        service.publish({ context, actor: `publisher-${index}`, capabilities, expectedHead: head, expectedDraftVersion: version as number })))
+      expect(winners(publishes)).toBe(1)
+      for (const result of publishes) if (!result.ok) expect(result.error.code).toBe("publication.conflict")
+      head = (head ?? 0) + 1
+      version += 1
+    }
+    const listed = await repository.revisions(context, { limit: 10 })
+    expect(listed.map(revision => [revision.number, revision.previous])).toEqual([[3, 2], [2, 1], [1, null]])
+  })
+
+  it("keeps organizations and surfaces apart while they race", async () => {
+    const { repository } = await setup()
+    const contexts = [at("acme"), at("acme", "admin"), at("globex"), at("globex", "admin")]
+    const races = contexts.flatMap((where, place) => Array.from({ length: N / 2 }, (_, index) =>
+      repository.saveDraft(where, draftData(configFor(where, place)), { draftVersion: null }).then(result => ({ place, index, result }))))
+    const results = await Promise.all(races)
+    for (const place of contexts.keys()) expect(winners(results.filter(item => item.place === place).map(item => item.result))).toBe(1)
+    await Promise.all(contexts.map((where, place) => repository.commitPublication(where, commit(where, 1, null, 1, place))))
+    for (const [place, where] of contexts.entries()) {
+      expect(await repository.head(where)).toMatchObject({ context: where, number: 1, config: { context: where, identity: { radius: place } } })
+      expect(await repository.draft(where)).toMatchObject({ context: where, draftVersion: 2, state: "closed" })
+    }
+  })
+
+  it("refuses to update, delete or truncate revisions in the database", async () => {
+    const { repository, schema } = await setup()
+    await repository.saveDraft(context, draftData(configFor(context)), { draftVersion: null })
+    await repository.commitPublication(context, commit(context, 1, null, 1))
+    await expect(database.query(`UPDATE "${schema}".design_revision SET actor = 'mallory'`)).rejects.toThrow(/immutable/)
+    await expect(database.query(`DELETE FROM "${schema}".design_revision`)).rejects.toThrow(/immutable/)
+    await expect(database.query(`TRUNCATE "${schema}".design_revision CASCADE`)).rejects.toThrow(/immutable/)
+    expect(await repository.head(context)).toMatchObject({ number: 1, actor: "racer-6" })
+  })
+
+  it("rolls back the revision, the draft close and the event together", async () => {
+    const base = pgClient(database)
+    const failing: SqlClient = {
+      ...base,
+      transaction: run => base.transaction(sql => run({
+        ...sql,
+        query: (text, values) => (text.includes("INSERT INTO") && text.includes("design_outbox") ? Promise.reject(new Error("outbox down")) : sql.query(text, values)),
+      })),
+    }
+    const { schema } = await setup()
+    const repository = createPostgresDesignRepository(failing, { schema })
+    await repository.saveDraft(context, draftData(configFor(context)), { draftVersion: null })
+    await expect(repository.commitPublication(context, commit(context, 1, null, 1))).rejects.toThrow("outbox down")
+    expect(await repository.head(context)).toBeNull()
+    expect(await repository.draft(context)).toMatchObject({ draftVersion: 1, state: "open" })
+    expect(await repository.pendingEvents({ limit: 10 })).toEqual([])
+  })
+})
+
+describe("C15: delivery after a lost connection", () => {
+  it("relays the pending event once from another connection after the publishing one is gone", async () => {
+    const lostPool = pool(2)
+    const hanging: DesignEventSink = { deliver: () => new Promise(() => {}) }
+    const { schema } = await setup()
+    const lost = createDesignPublication({ repository: createPostgresDesignRepository(pgClient(lostPool), { schema }), policy: allow, clock, events: hanging, manifest: referenceManifest })
+    await lost.saveDraft({ context, actor: "ana", config: profiles, expectedDraftVersion: null })
+    void lost.publish({ context, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 })
+    const repository = createPostgresDesignRepository(pgClient(database), { schema })
+    for (let attempt = 0; !(await repository.head(context)); attempt++) {
+      if (attempt > 100) throw new Error("the publication did not commit")
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    await lostPool.end()
+
+    const events = collect()
+    const relay = createDesignPublication({ repository, policy: allow, clock, events, manifest: referenceManifest })
+    expect(await relay.relayEvents({ limit: 10 })).toEqual({ delivered: 1, pending: 0 })
+    expect(await relay.relayEvents({ limit: 10 })).toEqual({ delivered: 0, pending: 0 })
+    expect(events.delivered.map(event => [event.organization, event.surface, event.revision])).toEqual([["acme", "public", 1]])
+  })
+
+  it("lets two concurrent relays deliver every event at least once and mark each once", async () => {
+    const down: DesignEventSink = { deliver: async () => { throw new Error("bus down") } }
+    const { schema, service } = await setup(pgClient(database), down)
+    const contexts = Array.from({ length: 5 }, (_, index) => at(`org-${index}`))
+    for (const where of contexts) {
+      await service.saveDraft({ context: where, actor: "ana", config: configFor(where), expectedDraftVersion: null })
+      await service.publish({ context: where, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 })
+    }
+    let marked = 0
+    const counting = (source: SqlClient): SqlClient => ({
+      ...source,
+      query: async (text, values) => {
+        const result = await source.query(text.includes("SET delivered_at") ? `${text} RETURNING revision` : text, values)
+        if (text.includes("SET delivered_at")) marked += result.rows.length
+        return result
+      },
+    })
+    const relays = [pool(2), pool(2)]
+    const sinks = relays.map(() => collect())
+    await Promise.all(relays.map((source, index) => createDesignPublication({
+      repository: createPostgresDesignRepository(counting(pgClient(source)), { schema }),
+      policy: allow, clock, events: sinks[index]!, manifest: referenceManifest,
+    }).relayEvents({ limit: 10 })))
+    await Promise.all(relays.map(source => source.end()))
+
+    const delivered = new Set(sinks.flatMap(sink => sink.delivered.map(event => event.organization)))
+    expect([...delivered].sort()).toEqual(contexts.map(where => where.organization))
+    expect(marked).toBe(contexts.length)
+    const { rows } = await database.query(`SELECT count(*)::int AS pending FROM "${schema}".design_outbox WHERE delivered_at IS NULL`)
+    expect(rows[0]).toEqual({ pending: 0 })
+  })
+})
