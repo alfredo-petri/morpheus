@@ -121,3 +121,21 @@ it("rejects cycles, missing sources and variants the source or renderer does not
     expect.objectContaining({ code: "schema.invalid", path: at("work", "pattern") }),
   )
 })
+
+it("requires the version of a source named only in an inactive Hybrid profile (issue #2, item 3)", () => {
+  const config = deepFreeze({
+    ...profiles,
+    activePattern: "editorial",
+    patterns: { editorial: "1.0.0", hybrid: "1.0.0" },
+    preferences: {
+      editorial: { controls: { readingWidth: 72 } },
+      hybrid: { sections: { work: { pattern: "product", variant: "bento" } } },
+    },
+  })
+  const result = resolveDesign(input(config))
+  expect(result.ok).toBe(false)
+  if (result.ok) return
+  expect(result.errors).toEqual([
+    { code: "pattern.version-mismatch", path: ["patterns", "product"], reason: { expected: "1.0.0", issue: "missing" } },
+  ])
+})

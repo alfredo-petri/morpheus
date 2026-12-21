@@ -1,5 +1,13 @@
 # Versions and migration
 
+## 0.3.0
+
+Adds [design publication](publication.md) (`@alfredo-petri/morphic/publication` and `/publication/conformance`) and, in the [core](core.md), `diffDesign`, `applyPreset`, `planMigration` and `applyMigration`. Publication defines ports your host implements; the bundled in-memory repository is for tests and examples. The documentation server, `resolveDesign`, the CSS adapter, `ERROR_CODES`, `schemaVersion` 1 and the reference patterns `1.0.0` are unchanged.
+
+**Breaking:** a source pattern named in a `hybrid` profile now needs its exact version in `patterns`, even when the profile is inactive. Version 0.2.0 accepted such configurations although the manual required the version. To migrate, add the missing entry, for example `"product": "1.0.0"`; `resolveDesign` reports each one as `pattern.version-mismatch` with `issue: "missing"` at `patterns.<id>`.
+
+Install with `pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.3.0'`. Stored configurations from 0.2.0 resolve as before once complete. Revisions you publish are independent of the package version: rolling back the tag does not roll back them. When a later release registers new pattern versions, follow the [upgrade procedure](publication.md#versions) before switching your site.
+
 ## 0.2.0
 
 Adds the [design core and CSS adapter](core.md) as typed ES modules: `@alfredo-petri/morphic/core` and `@alfredo-petri/morphic/css`. Adopting them is optional; the documentation server, its tools, URIs and skill are unchanged. There is no stored visual configuration from 0.1.0 to migrate.

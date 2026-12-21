@@ -1,3 +1,4 @@
+import { deepFreeze } from "./own.ts"
 import type { DesignManifest } from "./types.ts"
 
 /** Reference definitions of the three Morphic patterns. Register them explicitly in `resolveDesign`. */
@@ -51,11 +52,3 @@ export const referenceManifest: DesignManifest = deepFreeze<DesignManifest>({
     },
   ],
 })
-
-function deepFreeze<T>(value: T): T {
-  if (value && typeof value === "object") {
-    for (const item of Object.values(value)) deepFreeze(item)
-    Object.freeze(value)
-  }
-  return value
-}

@@ -1,24 +1,24 @@
 # Design core and CSS adapter
 
-Available since v0.2.0. The core resolves a page's active pattern, identity tokens and section variants from declarative data. The CSS adapter turns a resolution into custom-property maps. Neither imports a framework, the DOM, the file system or the MCP SDK.
+Available since v0.2.0; comparison, presets and migrations since v0.3.0. The core resolves a page's active pattern, identity tokens and section variants from declarative data. The CSS adapter turns a resolution into custom-property maps. Neither imports a framework, the DOM, the file system or the MCP SDK. For drafts, revisions and publishing, see [design publication](publication.md).
 
 ## Installation
 
 Use Node 26 LTS and pnpm 11.8.0. Morphic is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.2.0'
+pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.3.0'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
 
-Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages in v0.2.0. The core and the adapter only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
+Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages in v0.3.0. The core, the adapter and the publication entry points only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
 
 ## Imports
 
 | Entry point | Exports |
 | --- | --- |
-| `@alfredo-petri/morphic/core` | `resolveDesign`, `referenceManifest`, `ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity` and related types |
+| `@alfredo-petri/morphic/core` | `resolveDesign`, `diffDesign`, `applyPreset`, `planMigration`, `applyMigration`, `referenceManifest`, `ERROR_CODES`, `PRESET_ERROR_CODES`, `MIGRATION_ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity`, `DesignChange`, `Preset`, `PresetRegistry`, `MigrationRegistry`, `MigrationPlan` and related types |
 | `@alfredo-petri/morphic/css` | `toCssVariables`, `applyCssVariables` and the types `CssVariables`, `CssVariableSets`, `StyleTarget` |
 
 Both are ES modules with TypeScript declarations. There is no root entry point.
@@ -91,12 +91,12 @@ Save the projection only for display. Store the configuration with all profiles;
 
 ## Inputs
 
-`resolveDesign({ context, capabilities, manifest, config })` is pure: it never mutates its input, keeps no state and returns `{ ok: true, value }` or `{ ok: false, errors }`, never a partial result.
+`resolveDesign({ context, capabilities, manifest, config })` is pure: it never mutates its input, keeps no state and returns `{ ok: true, value }` or `{ ok: false, errors }`, never a partial result. Only `config` is treated as untrusted data; the input object comes from your host code, and if it is not an object with these fields `resolveDesign` throws a `TypeError` instead of returning errors.
 
 - **context**: the trusted organization and surface (`public` or `admin`) from your session, not from the stored data. The configuration's `context` must match it exactly.
 - **capabilities**: section instances in page order (unique `id` and a `type`), the variants each renderer can draw, and font pairs by ID. Font family names are letters, digits, spaces and hyphens. Texts, translations and order stay in your page model.
-- **manifest**: pass `referenceManifest` to register Editorial, Product and Hybrid (all `1.0.0`), or your own manifest with the same shape.
-- **config**: `unknown` at runtime, validated in full, including deserialized JSON. `schemaVersion` is `1`. `patterns` maps every pattern used by the active pattern or a stored profile to its exact version. `preferences` holds one profile per pattern: `controls` by control ID and `sections` by section ID. In the `hybrid` profile each section names its concrete source: `{ "pattern": "product", "variant": "bento" }`.
+- **manifest**: pass `referenceManifest` to register Editorial, Product and Hybrid (all `1.0.0`), or your own manifest with the same shape. Every registered pattern must cover every section type in your capabilities, even a pattern the configuration does not use; register only the patterns your page can render.
+- **config**: `unknown` at runtime, validated in full, including deserialized JSON. `schemaVersion` is `1`. `patterns` maps every pattern used by the active pattern or a stored profile to its exact version, including each source named in a `hybrid` profile, active or not (required since v0.3.0). `preferences` holds one profile per pattern: `controls` by control ID and `sections` by section ID. In the `hybrid` profile each section names its concrete source: `{ "pattern": "product", "variant": "bento" }`.
 
 | Pattern | Controls | Sections (default first) |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ The resolution contains `context`, `pattern`, a copy of `identity`, `tokens`, `c
 
 ## Error codes
 
-Each error has a stable `code`, a `path` into the configuration (or into `manifest`, `capabilities` or the trusted `context` when prefixed) and a structured `reason`. Reasons hold IDs, limits and measurements, never free text from the input. Localize messages in your host.
+Errors in the trusted context, the manifest or the capabilities stop validation before the configuration is checked, so fix host inputs first. Each error has a stable `code`, a `path` into the configuration (or into `manifest`, `capabilities` or the trusted `context` when prefixed) and a structured `reason`. Reasons hold IDs, limits and measurements, never free text from the input. Localize messages in your host.
 
 | Code | Meaning |
 | --- | --- |
@@ -138,7 +138,34 @@ Each error has a stable `code`, a `path` into the configuration (or into `manife
 | `hybrid.cycle` | A hybrid references a hybrid pattern |
 | `identity.incompatible` | The identity breaks a requirement of the active pattern |
 | `font.unavailable` | The font pair is not registered in the capabilities |
-| `contrast.insufficient` | A required pair fails; `reason` has theme, pair, use, minimum and ratio |
+| `contrast.insufficient` | A required pair fails. The path is always `identity.brand`, the input every palette derives from; `reason` has theme, pair (`foreground`, `background`), use, minimum and ratio |
+
+## Comparison
+
+`diffDesign(before, after)` compares two stored configurations of the same organization, surface, schema and pattern versions. It returns `{ ok: true, value }` with changes sorted by path, each `{ path, kind, before?, after?, effective }`, where `kind` is `added`, `removed` or `changed`. A change stops at the first level missing on one side, such as a whole new profile. `effective` is true for identity, `activePattern`, versions and the profile of the active pattern; a change to a suspended profile is not effective.
+
+Different contexts return `context.mismatch`. A different `schemaVersion`, or one pattern at two versions, returns `migration.required`; migrate first. A `schemaVersion` newer than this release returns `schema.unsupported-version`.
+
+## Presets and migrations
+
+`applyPreset({ context, capabilities, manifest, config, presets, preset: { id, version }, mode })` materializes a preset in the profile of its pattern and returns `{ config, changes }`. A preset is declarative data in your registry, `{ presets: [{ id, version, pattern, patternVersion, activate, controls?, sections? }] }`, and never contains identity. `merge` keeps the profile's other choices; `replace` replaces the profile. `activate` makes the pattern active. Missing versions of the pattern and of the sources its Hybrid sections name are added from the manifest. The result goes through `resolveDesign`, so an incompatible identity returns `identity.incompatible` and the brand is never changed. Store the returned configuration; it does not refer to the preset.
+
+`planMigration({ config, manifest, migrations })` plans the conversion of a stored configuration to the pattern versions in `manifest`. Your registry lists `{ patterns: [{ pattern, from, to, steps }] }` with the steps `renameControl`, `mapControlValue`, `mapVariant`, `dropControl` and `dropVariant`, kept apart from the manifest. Versions are exact and chained in order; section steps also apply to Hybrid sections that name the pattern. The plan holds a copy of the original (`from`), the migrated `config`, the `steps` and the `losses`: dropped choices and values merged by many-to-one mappings. `applyMigration(plan)` returns the configuration only when there are no losses or you pass their exact list, `applyMigration(plan, { losses: plan.losses })`. The original is never changed. Only `schemaVersion` 1 exists, so there are no schema conversions yet.
+
+Versions are classified the same way everywhere: older than this release or manifest → `migration.required` (or a plan); newer → `schema.unsupported-version`. `resolveDesign` itself is unchanged and still reports `pattern.version-mismatch`.
+
+## Preset and migration error codes
+
+| Code | Meaning |
+| --- | --- |
+| `preset.unknown` | No preset with that ID; `reason.known` lists the IDs |
+| `preset.version-mismatch` | The preset exists in other versions; `reason.registered` lists them |
+| `preset.pattern-version-mismatch` | The preset was written for another version of its pattern |
+| `preset.invalid` | The registry has unknown keys, identity, code, duplicates or an unknown pattern |
+| `migration.required` | Stored data uses an older version; migrate it first |
+| `migration.unavailable` | No migration leads from the stored version to the registered one |
+| `migration.ambiguous` | More than one migration starts at the same version |
+| `migration.loss-unconfirmed` | The plan drops or merges choices; pass `reason.losses` to confirm |
 
 ## Tokens
 
@@ -155,7 +182,7 @@ Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palet
 
 ## CSS scope
 
-`toCssVariables(resolution)` returns four frozen maps: `light.full`, `light.reduced`, `dark.full` and `dark.reduced`. It throws a `TypeError` for anything but a successful resolution, including a modified one that fails contrast. Choose the theme and motion map in your host and call `applyCssVariables(element.style, next, previous)` on the container of one surface. It sets the new map and removes properties only the previous map had. Nothing is written to `:root`, no selector or media query is emitted and user CSS is never interpolated.
+`toCssVariables(resolution)` returns four frozen maps: `light.full`, `light.reduced`, `dark.full` and `dark.reduced`. It throws a `TypeError` for anything but a successful resolution, including a modified one that fails contrast. Fields your host adds to a resolution are ignored. Choose the theme and motion map in your host and call `applyCssVariables(element.style, next, previous)` on the container of one surface. It sets the new map and removes properties only the previous map had. Nothing is written to `:root`, no selector or media query is emitted and user CSS is never interpolated.
 
 | Property | Value |
 | --- | --- |
@@ -179,8 +206,8 @@ Range control IDs must convert to a valid, distinct name (no `__` and no trailin
 
 ## Limits
 
-The core does not certify a page. Keyboard order, real focus visibility, every locale, responsive layouts and rendering cost must be checked in your visual integration. Contrast covers opaque colors on the documented pairs only; transparency or arbitrary backgrounds need their own check. Authorization, revision comparison, snapshots and storage belong to your host. Rolling back the package tag does not roll back your stored revisions.
+The core does not certify a page. Keyboard order, real focus visibility, every locale, responsive layouts and rendering cost must be checked in your visual integration. Contrast covers opaque colors on the documented pairs only; transparency or arbitrary backgrounds need their own check. Authorization and storage belong to your host; [design publication](publication.md) defines the ports. Rolling back the package tag does not roll back your stored revisions.
 
 ## Planned
 
-Not available yet: the visual editor, components and renderers, preview, React, Astro and Tailwind adapters, presets, design operations over MCP, DTCG file exchange and automatic contrast adjustment. Only the [documentation tools](mcp.md) are exposed over MCP.
+Not available yet: the visual editor, components and renderers, preview, React, Astro and Tailwind adapters, reference presets, design operations over MCP, DTCG file exchange and automatic contrast adjustment. Only the [documentation tools](mcp.md) are exposed over MCP.

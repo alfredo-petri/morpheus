@@ -2,7 +2,7 @@
 
 ## Scope
 
-Since v0.2.0 the [design core](core.md) resolves patterns, identity tokens and variants, and emits CSS variables. The editor, renderers, preview, Tailwind classes and publication steps below remain planned. A host supplies identity, organization, authorization, storage and the sections it can render. Keep a separate configuration per organization and surface. Never share an admin draft with a public page.
+Since v0.2.0 the [design core](core.md) resolves patterns, identity tokens and variants, and emits CSS variables. Since v0.3.0 [design publication](publication.md) keeps drafts and immutable revisions through your ports, and the core compares configurations, applies presets and plans migrations. The editor, renderers, preview and Tailwind classes remain planned. A host supplies identity, organization, authorization, storage and the sections it can render. Keep a separate configuration per organization and surface. Never share an admin draft with a public page.
 
 ## Patterns
 
@@ -21,7 +21,7 @@ Choose Hybrid for the public site. Set the hero to Product Engineering, articles
 1. Register named section renderers, allowed variants, font pairs and constraints. Restrict input to schema values; do not accept CSS or scripts as configuration.
 2. Resolve the active pattern, identity tokens and permitted overrides with `resolveDesign`. Apply the maps from `toCssVariables` at the surface boundary. Static Tailwind variants for React or Astro are planned.
 3. Preview the actual page at mobile, tablet and desktop widths, both themes and all supported locales. Check keyboard order, focus, reduced motion, text contrast (4.5:1 normal, 3:1 large) and essential indicators (3:1).
-4. Validate on the host before publishing against the expected revision. On conflict, compare the draft with the current revision. Restoring an old revision creates a new draft.
+4. Save the draft and publish it against the expected head with `createDesignPublication`; the service validates everything with your current capabilities. On conflict, reread the draft and the head and compare them. Restoring an old revision creates a new draft. Deliver `DesignRevisionPublished` events with your sink and relay pending ones from your infrastructure.
 
 ## Planned MCP operations
 

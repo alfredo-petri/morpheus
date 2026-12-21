@@ -1,6 +1,6 @@
 {
   "name": "@alfredo-petri/morphic",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Framework-independent design core, CSS variable adapter and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
@@ -17,6 +17,14 @@
     "./css": {
       "types": "./dist/css/index.d.ts",
       "default": "./dist/css/index.js"
+    },
+    "./publication": {
+      "types": "./dist/publication/index.d.ts",
+      "default": "./dist/publication/index.js"
+    },
+    "./publication/conformance": {
+      "types": "./dist/publication/conformance.d.ts",
+      "default": "./dist/publication/conformance.js"
     },
     "./package.json": "./package.json"
   },

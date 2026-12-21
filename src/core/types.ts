@@ -253,3 +253,124 @@ export interface DesignResolution {
 export type DesignResult =
   | { readonly ok: true; readonly value: DesignResolution }
   | { readonly ok: false; readonly errors: readonly DesignError[] }
+
+export const MIGRATION_ERROR_CODES = [
+  "migration.required",
+  "migration.unavailable",
+  "migration.ambiguous",
+  "migration.loss-unconfirmed",
+] as const
+
+export type MigrationErrorCode = (typeof MIGRATION_ERROR_CODES)[number]
+
+export interface MigrationError {
+  readonly code: MigrationErrorCode
+  readonly path: Path
+  readonly reason: Readonly<Record<string, unknown>>
+}
+
+export type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue }
+
+/** One structural difference between two configurations. */
+export interface DesignChange {
+  readonly path: Path
+  readonly kind: "added" | "removed" | "changed"
+  readonly before?: JsonValue
+  readonly after?: JsonValue
+  /** True when the change affects the identity, the active pattern, versions or the active profile. */
+  readonly effective: boolean
+}
+
+export type DiffResult =
+  | { readonly ok: true; readonly value: readonly DesignChange[] }
+  | { readonly ok: false; readonly errors: readonly (DesignError | MigrationError)[] }
+
+/** Declarative, versioned choices for an exact version of one pattern. Never contains identity. */
+export interface Preset {
+  readonly id: string
+  readonly version: string
+  readonly pattern: string
+  /** Exact registered version of `pattern` the choices were written for. */
+  readonly patternVersion: string
+  /** Make `pattern` the active pattern. */
+  readonly activate: boolean
+  readonly controls?: Readonly<Record<string, ControlValue>>
+  readonly sections?: Readonly<Record<string, SectionPreference>>
+}
+
+export interface PresetRegistry {
+  readonly presets: readonly Preset[]
+}
+
+export const PRESET_ERROR_CODES = [
+  "preset.unknown",
+  "preset.version-mismatch",
+  "preset.pattern-version-mismatch",
+  "preset.invalid",
+] as const
+
+export type PresetErrorCode = (typeof PRESET_ERROR_CODES)[number]
+
+export interface PresetError {
+  readonly code: PresetErrorCode
+  readonly path: Path
+  readonly reason: Readonly<Record<string, unknown>>
+}
+
+export interface PresetInput extends DesignInput {
+  readonly presets: PresetRegistry
+  readonly preset: { readonly id: string; readonly version: string }
+  /** `merge` keeps the profile's choices the preset does not cover; `replace` replaces the profile. */
+  readonly mode: "merge" | "replace"
+}
+
+export type PresetResult =
+  | { readonly ok: true; readonly value: { readonly config: DesignConfig; readonly changes: readonly DesignChange[] } }
+  | { readonly ok: false; readonly errors: readonly (DesignError | PresetError | MigrationError)[] }
+
+/** Declarative steps of a pattern migration. Never code. */
+export type MigrationStep =
+  | { readonly op: "renameControl"; readonly from: string; readonly to: string }
+  | { readonly op: "mapControlValue"; readonly control: string; readonly from: ControlValue; readonly to: ControlValue }
+  | { readonly op: "mapVariant"; readonly from: string; readonly to: string }
+  | { readonly op: "dropControl"; readonly control: string }
+  | { readonly op: "dropVariant"; readonly variant: string }
+
+export interface PatternMigration {
+  readonly pattern: string
+  readonly from: string
+  readonly to: string
+  readonly steps: readonly MigrationStep[]
+}
+
+/** Host registry of pattern migrations, kept apart from the manifest. */
+export interface MigrationRegistry {
+  readonly patterns: readonly PatternMigration[]
+}
+
+/** A stored choice a migration removes or merges with another. */
+export interface MigrationLoss {
+  readonly pattern: string
+  /** Profile holding the choice: the pattern itself or a hybrid profile. */
+  readonly profile: string
+  readonly kind: "control" | "section"
+  readonly id: string
+  readonly value: ControlValue
+}
+
+export interface MigrationPlan {
+  /** Copy of the stored configuration; never changed. */
+  readonly from: DesignConfig
+  /** Migrated configuration, applied only by `applyMigration`. */
+  readonly config: DesignConfig
+  readonly steps: readonly { readonly pattern: string; readonly from: string; readonly to: string }[]
+  readonly losses: readonly MigrationLoss[]
+}
+
+export type MigrationPlanResult =
+  | { readonly ok: true; readonly value: MigrationPlan }
+  | { readonly ok: false; readonly errors: readonly (DesignError | MigrationError)[] }
+
+export type MigrationResult =
+  | { readonly ok: true; readonly value: { readonly config: DesignConfig } }
+  | { readonly ok: false; readonly errors: readonly MigrationError[] }

@@ -1,5 +1,7 @@
 # Arquitetura e decisões
 
+**Implementado na 0.3.0:** `diffDesign`, `applyPreset`, `planMigration` e `applyMigration` em `src/core`; portas, serviço, adapter em memória e suíte de conformidade em `src/publication`, exportados como `./publication` e `./publication/conformance`. O [guia de publicação](../docs/publication.md) é o contrato público.
+
 **Implementado na 0.2.0:** núcleo em `src/core` (validação, manifesto de referência, resolução, tokens e contraste) e adapter em `src/css`, compilados para `dist/` e exportados como `./core` e `./css`. Ambos importam só módulos relativos e `zod`; o [manual](../docs/core.md) é o contrato público.
 
 **Implementado na fundação:** leitor MCP local em `tools/docs-mcp`. O diretório público e a skill vêm do checkout consumidor. O leitor recebe a raiz do host somente na inicialização; cada chamada resolve um identificador no catálogo. A versão do manual é a do produto, independente da versão da ferramenta.
@@ -27,6 +29,17 @@ Alfredo aprovou a [spec 002](../specs/002-design-core.md#decisões-aprovadas-d-0
 - Pacote raiz privado, ESM tipado em `./core` e `./css`, artefatos compilados versionados na tag, `0.2.0` via Changesets; o pacote instala também as dependências do leitor (D06). Isolamento do grafo de imports e custo de instalação são verificados separadamente.
 - Manifesto de referência dos três padrões, registrado explicitamente pelo host (D07).
 - Modelo de tokens compatível com DTCG 2025.10, sem leitura ou escrita de arquivos DTCG (D08).
+
+### Publicação, presets e migração (2026-12-21)
+
+Alfredo aprovou a [spec 003](../specs/003-design-publication.md#decisões-aprovadas) com todas as recomendações. Motivo: contrato mínimo compatível com a 0.2.0 e com D01/D03, e prova de concorrência real numa entrega própria com banco.
+
+- O núcleo segue sem persistência nem autenticação. `./publication` define as portas (repositório, política, relógio, sink de eventos) e traz um adapter em memória e uma suíte de conformidade exportada. O adapter PostgreSQL fica para a 0.4.0.
+- Rascunho: um por contexto, com `draftVersion` contínuo. Gravar e publicar são comparar-e-gravar atômicos na porta. Conflito explícito, sem três vias nem rebase.
+- Eventos: outbox gravada no commit, tentativa imediata e `relayEvents` só para a infraestrutura do host. Entrega pelo menos uma vez, com deduplicação por organização, superfície e revisão.
+- Presets materializados no perfil; migrações de padrão num registro separado do manifesto; novos códigos em uniões próprias; `ERROR_CODES` inalterado.
+- Versões de dados guardados: mais antiga que a suportada → `migration.required`; mais nova que a biblioteca → `schema.unsupported-version`.
+- A correção das origens do Hybrid exigirem versão sai na 0.3.0, com nota de migração.
 
 ## Por que separar
 

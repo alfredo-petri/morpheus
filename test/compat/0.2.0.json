@@ -1,0 +1,1305 @@
+{
+  "editorial": {
+    "result": {
+      "ok": true,
+      "value": {
+        "context": {
+          "organization": "acme",
+          "surface": "public"
+        },
+        "pattern": {
+          "id": "editorial",
+          "version": "1.0.0"
+        },
+        "identity": {
+          "brand": {
+            "l": 0.55,
+            "c": 0.15,
+            "h": 220
+          },
+          "contrast": "standard",
+          "fonts": "serif-sans",
+          "space": 4,
+          "radius": 6,
+          "motion": 200
+        },
+        "tokens": {
+          "color": {
+            "light": {
+              "background": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.99,
+                    0.005,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#f8fdfe"
+                }
+              },
+              "text": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.2,
+                    0.02,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#0b181c"
+                }
+              },
+              "brand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.55,
+                    0.10013901611091569,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#007e9a"
+                },
+                "$extensions": {
+                  "io.github.alfredo-petri.morphic": {
+                    "source": {
+                      "l": 0.55,
+                      "c": 0.15,
+                      "h": 220
+                    }
+                  }
+                }
+              },
+              "onBrand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "alpha": 1,
+                  "hex": "#ffffff"
+                }
+              },
+              "focus": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.4,
+                    0.07282914536772295,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#005063"
+                }
+              }
+            },
+            "dark": {
+              "background": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.17,
+                    0.005,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#0d1011"
+                }
+              },
+              "text": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.95,
+                    0.02,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#e1f2f8"
+                }
+              },
+              "brand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.55,
+                    0.10013901611091569,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#007e9a"
+                },
+                "$extensions": {
+                  "io.github.alfredo-petri.morphic": {
+                    "source": {
+                      "l": 0.55,
+                      "c": 0.15,
+                      "h": 220
+                    }
+                  }
+                }
+              },
+              "onBrand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "alpha": 1,
+                  "hex": "#ffffff"
+                }
+              },
+              "focus": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.8,
+                    0.14565610078861937,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#00d2fe"
+                }
+              }
+            }
+          },
+          "font": {
+            "heading": {
+              "$type": "fontFamily",
+              "$value": [
+                "Fraunces",
+                "serif"
+              ]
+            },
+            "body": {
+              "$type": "fontFamily",
+              "$value": [
+                "Inter",
+                "sans-serif"
+              ]
+            }
+          },
+          "space": {
+            "xs": {
+              "$type": "dimension",
+              "$value": {
+                "value": 4,
+                "unit": "px"
+              }
+            },
+            "s": {
+              "$type": "dimension",
+              "$value": {
+                "value": 8,
+                "unit": "px"
+              }
+            },
+            "m": {
+              "$type": "dimension",
+              "$value": {
+                "value": 16,
+                "unit": "px"
+              }
+            },
+            "l": {
+              "$type": "dimension",
+              "$value": {
+                "value": 24,
+                "unit": "px"
+              }
+            },
+            "xl": {
+              "$type": "dimension",
+              "$value": {
+                "value": 40,
+                "unit": "px"
+              }
+            }
+          },
+          "radius": {
+            "$type": "dimension",
+            "$value": {
+              "value": 6,
+              "unit": "px"
+            }
+          },
+          "duration": {
+            "$type": "duration",
+            "$value": {
+              "value": 200,
+              "unit": "ms"
+            }
+          }
+        },
+        "contrast": [
+          {
+            "theme": "light",
+            "foreground": "text",
+            "background": "background",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 17.62366904136741
+          },
+          {
+            "theme": "light",
+            "foreground": "onBrand",
+            "background": "brand",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 4.718082670300617
+          },
+          {
+            "theme": "light",
+            "foreground": "brand",
+            "background": "background",
+            "use": "large-text",
+            "minimum": 3,
+            "ratio": 4.599581287872168
+          },
+          {
+            "theme": "light",
+            "foreground": "focus",
+            "background": "background",
+            "use": "indicator",
+            "minimum": 3,
+            "ratio": 8.795432553039431
+          },
+          {
+            "theme": "dark",
+            "foreground": "text",
+            "background": "background",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 16.608233610057816
+          },
+          {
+            "theme": "dark",
+            "foreground": "onBrand",
+            "background": "brand",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 4.718082670300617
+          },
+          {
+            "theme": "dark",
+            "foreground": "brand",
+            "background": "background",
+            "use": "large-text",
+            "minimum": 3,
+            "ratio": 4.048817100860844
+          },
+          {
+            "theme": "dark",
+            "foreground": "focus",
+            "background": "background",
+            "use": "indicator",
+            "minimum": 3,
+            "ratio": 10.597232488522161
+          }
+        ],
+        "sections": [
+          {
+            "id": "intro",
+            "type": "hero",
+            "pattern": "editorial",
+            "variant": "typographic"
+          },
+          {
+            "id": "notes",
+            "type": "articles",
+            "pattern": "editorial",
+            "variant": "list"
+          },
+          {
+            "id": "work",
+            "type": "projects",
+            "pattern": "editorial",
+            "variant": "list"
+          }
+        ],
+        "controls": {
+          "readingWidth": {
+            "kind": "range",
+            "value": 72,
+            "min": 56,
+            "max": 80,
+            "step": 1,
+            "unit": "ch",
+            "source": "preference"
+          },
+          "motion": {
+            "kind": "choice",
+            "value": "subtle",
+            "values": [
+              "subtle",
+              "none"
+            ],
+            "source": "default"
+          }
+        },
+        "suspended": [
+          {
+            "pattern": "product",
+            "kind": "section",
+            "id": "work"
+          }
+        ]
+      }
+    },
+    "css": {
+      "light": {
+        "full": {
+          "--morphic-color-background": "#f8fdfe",
+          "--morphic-color-text": "#0b181c",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#005063",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "72ch",
+          "--morphic-duration": "200ms"
+        },
+        "reduced": {
+          "--morphic-color-background": "#f8fdfe",
+          "--morphic-color-text": "#0b181c",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#005063",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "72ch",
+          "--morphic-duration": "0ms"
+        }
+      },
+      "dark": {
+        "full": {
+          "--morphic-color-background": "#0d1011",
+          "--morphic-color-text": "#e1f2f8",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#00d2fe",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "72ch",
+          "--morphic-duration": "200ms"
+        },
+        "reduced": {
+          "--morphic-color-background": "#0d1011",
+          "--morphic-color-text": "#e1f2f8",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#00d2fe",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "72ch",
+          "--morphic-duration": "0ms"
+        }
+      }
+    }
+  },
+  "product": {
+    "result": {
+      "ok": true,
+      "value": {
+        "context": {
+          "organization": "acme",
+          "surface": "public"
+        },
+        "pattern": {
+          "id": "product",
+          "version": "1.0.0"
+        },
+        "identity": {
+          "brand": {
+            "l": 0.55,
+            "c": 0.15,
+            "h": 220
+          },
+          "contrast": "standard",
+          "fonts": "serif-sans",
+          "space": 4,
+          "radius": 6,
+          "motion": 200
+        },
+        "tokens": {
+          "color": {
+            "light": {
+              "background": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.99,
+                    0.005,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#f8fdfe"
+                }
+              },
+              "text": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.2,
+                    0.02,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#0b181c"
+                }
+              },
+              "brand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.55,
+                    0.10013901611091569,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#007e9a"
+                },
+                "$extensions": {
+                  "io.github.alfredo-petri.morphic": {
+                    "source": {
+                      "l": 0.55,
+                      "c": 0.15,
+                      "h": 220
+                    }
+                  }
+                }
+              },
+              "onBrand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "alpha": 1,
+                  "hex": "#ffffff"
+                }
+              },
+              "focus": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.4,
+                    0.07282914536772295,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#005063"
+                }
+              }
+            },
+            "dark": {
+              "background": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.17,
+                    0.005,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#0d1011"
+                }
+              },
+              "text": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.95,
+                    0.02,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#e1f2f8"
+                }
+              },
+              "brand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.55,
+                    0.10013901611091569,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#007e9a"
+                },
+                "$extensions": {
+                  "io.github.alfredo-petri.morphic": {
+                    "source": {
+                      "l": 0.55,
+                      "c": 0.15,
+                      "h": 220
+                    }
+                  }
+                }
+              },
+              "onBrand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "alpha": 1,
+                  "hex": "#ffffff"
+                }
+              },
+              "focus": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.8,
+                    0.14565610078861937,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#00d2fe"
+                }
+              }
+            }
+          },
+          "font": {
+            "heading": {
+              "$type": "fontFamily",
+              "$value": [
+                "Fraunces",
+                "serif"
+              ]
+            },
+            "body": {
+              "$type": "fontFamily",
+              "$value": [
+                "Inter",
+                "sans-serif"
+              ]
+            }
+          },
+          "space": {
+            "xs": {
+              "$type": "dimension",
+              "$value": {
+                "value": 4,
+                "unit": "px"
+              }
+            },
+            "s": {
+              "$type": "dimension",
+              "$value": {
+                "value": 8,
+                "unit": "px"
+              }
+            },
+            "m": {
+              "$type": "dimension",
+              "$value": {
+                "value": 16,
+                "unit": "px"
+              }
+            },
+            "l": {
+              "$type": "dimension",
+              "$value": {
+                "value": 24,
+                "unit": "px"
+              }
+            },
+            "xl": {
+              "$type": "dimension",
+              "$value": {
+                "value": 40,
+                "unit": "px"
+              }
+            }
+          },
+          "radius": {
+            "$type": "dimension",
+            "$value": {
+              "value": 6,
+              "unit": "px"
+            }
+          },
+          "duration": {
+            "$type": "duration",
+            "$value": {
+              "value": 200,
+              "unit": "ms"
+            }
+          }
+        },
+        "contrast": [
+          {
+            "theme": "light",
+            "foreground": "text",
+            "background": "background",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 17.62366904136741
+          },
+          {
+            "theme": "light",
+            "foreground": "onBrand",
+            "background": "brand",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 4.718082670300617
+          },
+          {
+            "theme": "light",
+            "foreground": "brand",
+            "background": "background",
+            "use": "large-text",
+            "minimum": 3,
+            "ratio": 4.599581287872168
+          },
+          {
+            "theme": "light",
+            "foreground": "focus",
+            "background": "background",
+            "use": "indicator",
+            "minimum": 3,
+            "ratio": 8.795432553039431
+          },
+          {
+            "theme": "dark",
+            "foreground": "text",
+            "background": "background",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 16.608233610057816
+          },
+          {
+            "theme": "dark",
+            "foreground": "onBrand",
+            "background": "brand",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 4.718082670300617
+          },
+          {
+            "theme": "dark",
+            "foreground": "brand",
+            "background": "background",
+            "use": "large-text",
+            "minimum": 3,
+            "ratio": 4.048817100860844
+          },
+          {
+            "theme": "dark",
+            "foreground": "focus",
+            "background": "background",
+            "use": "indicator",
+            "minimum": 3,
+            "ratio": 10.597232488522161
+          }
+        ],
+        "sections": [
+          {
+            "id": "intro",
+            "type": "hero",
+            "pattern": "product",
+            "variant": "showcase"
+          },
+          {
+            "id": "notes",
+            "type": "articles",
+            "pattern": "product",
+            "variant": "cards"
+          },
+          {
+            "id": "work",
+            "type": "projects",
+            "pattern": "product",
+            "variant": "bento"
+          }
+        ],
+        "controls": {
+          "density": {
+            "kind": "choice",
+            "value": "comfortable",
+            "values": [
+              "comfortable",
+              "compact"
+            ],
+            "source": "default"
+          },
+          "previewEffects": {
+            "kind": "choice",
+            "value": "on",
+            "values": [
+              "on",
+              "off"
+            ],
+            "source": "default"
+          }
+        },
+        "suspended": [
+          {
+            "pattern": "editorial",
+            "kind": "control",
+            "id": "readingWidth"
+          }
+        ]
+      }
+    },
+    "css": {
+      "light": {
+        "full": {
+          "--morphic-color-background": "#f8fdfe",
+          "--morphic-color-text": "#0b181c",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#005063",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-duration": "200ms"
+        },
+        "reduced": {
+          "--morphic-color-background": "#f8fdfe",
+          "--morphic-color-text": "#0b181c",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#005063",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-duration": "0ms"
+        }
+      },
+      "dark": {
+        "full": {
+          "--morphic-color-background": "#0d1011",
+          "--morphic-color-text": "#e1f2f8",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#00d2fe",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-duration": "200ms"
+        },
+        "reduced": {
+          "--morphic-color-background": "#0d1011",
+          "--morphic-color-text": "#e1f2f8",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#00d2fe",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-duration": "0ms"
+        }
+      }
+    }
+  },
+  "hybrid": {
+    "result": {
+      "ok": true,
+      "value": {
+        "context": {
+          "organization": "acme",
+          "surface": "public"
+        },
+        "pattern": {
+          "id": "hybrid",
+          "version": "1.0.0"
+        },
+        "identity": {
+          "brand": {
+            "l": 0.55,
+            "c": 0.15,
+            "h": 220
+          },
+          "contrast": "standard",
+          "fonts": "serif-sans",
+          "space": 4,
+          "radius": 6,
+          "motion": 200
+        },
+        "tokens": {
+          "color": {
+            "light": {
+              "background": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.99,
+                    0.005,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#f8fdfe"
+                }
+              },
+              "text": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.2,
+                    0.02,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#0b181c"
+                }
+              },
+              "brand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.55,
+                    0.10013901611091569,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#007e9a"
+                },
+                "$extensions": {
+                  "io.github.alfredo-petri.morphic": {
+                    "source": {
+                      "l": 0.55,
+                      "c": 0.15,
+                      "h": 220
+                    }
+                  }
+                }
+              },
+              "onBrand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "alpha": 1,
+                  "hex": "#ffffff"
+                }
+              },
+              "focus": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.4,
+                    0.07282914536772295,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#005063"
+                }
+              }
+            },
+            "dark": {
+              "background": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.17,
+                    0.005,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#0d1011"
+                }
+              },
+              "text": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.95,
+                    0.02,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#e1f2f8"
+                }
+              },
+              "brand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.55,
+                    0.10013901611091569,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#007e9a"
+                },
+                "$extensions": {
+                  "io.github.alfredo-petri.morphic": {
+                    "source": {
+                      "l": 0.55,
+                      "c": 0.15,
+                      "h": 220
+                    }
+                  }
+                }
+              },
+              "onBrand": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    1,
+                    0,
+                    0
+                  ],
+                  "alpha": 1,
+                  "hex": "#ffffff"
+                }
+              },
+              "focus": {
+                "$type": "color",
+                "$value": {
+                  "colorSpace": "oklch",
+                  "components": [
+                    0.8,
+                    0.14565610078861937,
+                    220
+                  ],
+                  "alpha": 1,
+                  "hex": "#00d2fe"
+                }
+              }
+            }
+          },
+          "font": {
+            "heading": {
+              "$type": "fontFamily",
+              "$value": [
+                "Fraunces",
+                "serif"
+              ]
+            },
+            "body": {
+              "$type": "fontFamily",
+              "$value": [
+                "Inter",
+                "sans-serif"
+              ]
+            }
+          },
+          "space": {
+            "xs": {
+              "$type": "dimension",
+              "$value": {
+                "value": 4,
+                "unit": "px"
+              }
+            },
+            "s": {
+              "$type": "dimension",
+              "$value": {
+                "value": 8,
+                "unit": "px"
+              }
+            },
+            "m": {
+              "$type": "dimension",
+              "$value": {
+                "value": 16,
+                "unit": "px"
+              }
+            },
+            "l": {
+              "$type": "dimension",
+              "$value": {
+                "value": 24,
+                "unit": "px"
+              }
+            },
+            "xl": {
+              "$type": "dimension",
+              "$value": {
+                "value": 40,
+                "unit": "px"
+              }
+            }
+          },
+          "radius": {
+            "$type": "dimension",
+            "$value": {
+              "value": 6,
+              "unit": "px"
+            }
+          },
+          "duration": {
+            "$type": "duration",
+            "$value": {
+              "value": 200,
+              "unit": "ms"
+            }
+          }
+        },
+        "contrast": [
+          {
+            "theme": "light",
+            "foreground": "text",
+            "background": "background",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 17.62366904136741
+          },
+          {
+            "theme": "light",
+            "foreground": "onBrand",
+            "background": "brand",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 4.718082670300617
+          },
+          {
+            "theme": "light",
+            "foreground": "brand",
+            "background": "background",
+            "use": "large-text",
+            "minimum": 3,
+            "ratio": 4.599581287872168
+          },
+          {
+            "theme": "light",
+            "foreground": "focus",
+            "background": "background",
+            "use": "indicator",
+            "minimum": 3,
+            "ratio": 8.795432553039431
+          },
+          {
+            "theme": "dark",
+            "foreground": "text",
+            "background": "background",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 16.608233610057816
+          },
+          {
+            "theme": "dark",
+            "foreground": "onBrand",
+            "background": "brand",
+            "use": "text",
+            "minimum": 4.5,
+            "ratio": 4.718082670300617
+          },
+          {
+            "theme": "dark",
+            "foreground": "brand",
+            "background": "background",
+            "use": "large-text",
+            "minimum": 3,
+            "ratio": 4.048817100860844
+          },
+          {
+            "theme": "dark",
+            "foreground": "focus",
+            "background": "background",
+            "use": "indicator",
+            "minimum": 3,
+            "ratio": 10.597232488522161
+          }
+        ],
+        "sections": [
+          {
+            "id": "intro",
+            "type": "hero",
+            "pattern": "product",
+            "variant": "text"
+          },
+          {
+            "id": "notes",
+            "type": "articles",
+            "pattern": "editorial",
+            "variant": "list"
+          },
+          {
+            "id": "work",
+            "type": "projects",
+            "pattern": "product",
+            "variant": "bento"
+          }
+        ],
+        "controls": {
+          "readingWidth": {
+            "kind": "range",
+            "value": 64,
+            "min": 56,
+            "max": 80,
+            "step": 1,
+            "unit": "ch",
+            "source": "preference"
+          }
+        },
+        "suspended": [
+          {
+            "pattern": "editorial",
+            "kind": "control",
+            "id": "readingWidth"
+          },
+          {
+            "pattern": "product",
+            "kind": "section",
+            "id": "work"
+          }
+        ]
+      }
+    },
+    "css": {
+      "light": {
+        "full": {
+          "--morphic-color-background": "#f8fdfe",
+          "--morphic-color-text": "#0b181c",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#005063",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "64ch",
+          "--morphic-duration": "200ms"
+        },
+        "reduced": {
+          "--morphic-color-background": "#f8fdfe",
+          "--morphic-color-text": "#0b181c",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#005063",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "64ch",
+          "--morphic-duration": "0ms"
+        }
+      },
+      "dark": {
+        "full": {
+          "--morphic-color-background": "#0d1011",
+          "--morphic-color-text": "#e1f2f8",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#00d2fe",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "64ch",
+          "--morphic-duration": "200ms"
+        },
+        "reduced": {
+          "--morphic-color-background": "#0d1011",
+          "--morphic-color-text": "#e1f2f8",
+          "--morphic-color-brand": "#007e9a",
+          "--morphic-color-on-brand": "#ffffff",
+          "--morphic-color-focus": "#00d2fe",
+          "--morphic-font-heading": "\"Fraunces\", serif",
+          "--morphic-font-body": "\"Inter\", sans-serif",
+          "--morphic-radius": "6px",
+          "--morphic-space-xs": "4px",
+          "--morphic-space-s": "8px",
+          "--morphic-space-m": "16px",
+          "--morphic-space-l": "24px",
+          "--morphic-space-xl": "40px",
+          "--morphic-control-reading-width": "64ch",
+          "--morphic-duration": "0ms"
+        }
+      }
+    }
+  }
+}

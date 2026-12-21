@@ -6,3 +6,8 @@ export declare function own<T>(record: Readonly<Record<string, T>> | undefined, 
 /** CSS custom property of a range control, or undefined if the ID cannot form a valid name. */
 export declare function controlProperty(id: string): `--morphic-control-${string}` | undefined;
 export declare function isMorphicProperty(name: string): boolean;
+/** Freeze a value and everything it contains. */
+export declare function deepFreeze<T>(value: T): T;
+export declare function isRecord(value: unknown): value is Record<string, unknown>;
+/** Structural equality of JSON data: object key order is ignored, array order is not. */
+export declare function sameData(a: unknown, b: unknown): boolean;

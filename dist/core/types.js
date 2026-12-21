@@ -18,3 +18,15 @@ export const ERROR_CODES = [
     "font.unavailable",
     "contrast.insufficient",
 ];
+export const MIGRATION_ERROR_CODES = [
+    "migration.required",
+    "migration.unavailable",
+    "migration.ambiguous",
+    "migration.loss-unconfirmed",
+];
+export const PRESET_ERROR_CODES = [
+    "preset.unknown",
+    "preset.version-mismatch",
+    "preset.pattern-version-mismatch",
+    "preset.invalid",
+];

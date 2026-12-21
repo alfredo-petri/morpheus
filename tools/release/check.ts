@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
+import { ENTRY_POINTS } from "./lib.ts"
 
 const root = join(import.meta.dirname, "../..")
 const base = process.argv[2] ?? "origin/main"
@@ -25,7 +26,7 @@ try {
     const committed = run("git", ["show", `HEAD:${file}`])
     if (committed !== readFileSync(join(out, file.slice(5)), "utf8")) failures.push(`${file} in HEAD is not the clean build`)
   }
-  for (const entry of ["dist/core/index.js", "dist/core/index.d.ts", "dist/css/index.js", "dist/css/index.d.ts"]) {
+  for (const entry of ENTRY_POINTS) {
     if (!tracked.includes(entry)) failures.push(`${entry} is not committed`)
   }
 } finally {

@@ -20,9 +20,10 @@ export const identitySchema = z.strictObject({
     radius: finite.min(0).max(32),
     motion: finite.min(0).max(1000),
 });
+export const sectionPreferenceSchema = z.strictObject({ variant: id, pattern: id.optional() });
 const preferences = z.strictObject({
     controls: z.record(id, controlValue).optional(),
-    sections: z.record(id, z.strictObject({ variant: id, pattern: id.optional() })).optional(),
+    sections: z.record(id, sectionPreferenceSchema).optional(),
 });
 export const configSchema = z.strictObject({
     schemaVersion: z.literal(SCHEMA_VERSIONS),
@@ -31,6 +32,31 @@ export const configSchema = z.strictObject({
     activePattern: id,
     patterns: z.record(id, version),
     preferences: z.record(id, preferences),
+});
+export const presetRegistrySchema = z.strictObject({
+    presets: z.array(z.strictObject({
+        id,
+        version,
+        pattern: id,
+        patternVersion: version,
+        activate: z.boolean(),
+        controls: z.record(id, controlValue).optional(),
+        sections: z.record(id, sectionPreferenceSchema).optional(),
+    })),
+});
+export const migrationRegistrySchema = z.strictObject({
+    patterns: z.array(z.strictObject({
+        pattern: id,
+        from: version,
+        to: version,
+        steps: z.array(z.discriminatedUnion("op", [
+            z.strictObject({ op: z.literal("renameControl"), from: id, to: id }),
+            z.strictObject({ op: z.literal("mapControlValue"), control: id, from: controlValue, to: controlValue }),
+            z.strictObject({ op: z.literal("mapVariant"), from: id, to: id }),
+            z.strictObject({ op: z.literal("dropControl"), control: id }),
+            z.strictObject({ op: z.literal("dropVariant"), variant: id }),
+        ])),
+    })),
 });
 const control = z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("choice"), values: z.array(id), default: id }),
