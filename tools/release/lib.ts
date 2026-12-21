@@ -1,6 +1,5 @@
 // Pure helpers of the release rehearsal, kept apart from the process steps so they can be tested.
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { execFileSync } from "node:child_process"
 
 export interface RehearsalArgs {
   readonly keep: boolean
@@ -22,8 +21,8 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
 }
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */
-export function readExample(root: string, _remote: string, _tag: string, file: string): string {
-  return readFileSync(join(root, file), "utf8")
+export function readExample(remote: string, tag: string, file: string): string {
+  return execFileSync("git", ["show", `${tag}:${file}`], { cwd: remote, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
 }
 
 /** Failures when the measured production dependencies differ from the manual. */

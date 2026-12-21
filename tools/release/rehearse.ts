@@ -59,7 +59,7 @@ try {
     compilerOptions: { strict: true, target: "ES2024", module: "NodeNext", noEmit: true, skipLibCheck: false, types: ["node"] },
     include: ["index.ts"],
   }, null, 2)}\n`)
-  writeFileSync(join(consumer, "index.ts"), readExample(root, remote, tag, "examples/reversible.ts"))
+  writeFileSync(join(consumer, "index.ts"), readExample(remote, tag, "examples/reversible.ts"))
   run(consumer, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
   run(consumer, "pnpm", ["add", store, "--save-dev", `typescript@${pkg.devDependencies.typescript}`, `@types/node@${pkg.devDependencies["@types/node"]}`])
 

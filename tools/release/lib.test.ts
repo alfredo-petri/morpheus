@@ -5,8 +5,6 @@ import { join } from "node:path"
 import { expect, it } from "vitest"
 import { parseRehearsalArgs, readExample } from "./lib.ts"
 
-const root = join(import.meta.dirname, "../..")
-
 it("rejects a source with a fragment, because the rehearsal appends the tag itself", () => {
   expect(parseRehearsalArgs(["--source=git+https://example.com/morphic.git"]))
     .toEqual({ keep: false, source: "git+https://example.com/morphic.git" })
@@ -24,7 +22,7 @@ it("reads each example from the rehearsed tag, not from the local checkout", () 
     git("add", ".")
     git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "--quiet", "-m", "example")
     git("tag", "v9.9.9")
-    expect(readExample(root, work, "v9.9.9", "examples/reversible.ts")).toBe("console.log(\"from the tag\")\n")
+    expect(readExample(work, "v9.9.9", "examples/reversible.ts")).toBe("console.log(\"from the tag\")\n")
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
