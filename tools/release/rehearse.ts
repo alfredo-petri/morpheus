@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
+import { dependencyCountFailures, hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
 
 const root = join(import.meta.dirname, "../..")
 const { keep, source } = parseRehearsalArgs(process.argv.slice(2))
@@ -91,6 +91,8 @@ try {
   walk(tree2[0]?.dependencies)
   names.delete(pkg.name)
   report.push(`installed production dependencies: ${Object.keys(manifest.dependencies).join(", ")} directly, ${names.size} packages in total`)
+  const counted = dependencyCountFailures(run(remote, "git", ["show", `${tag}:docs/core.md`]), names.size)
+  check(counted.length === 0, counted.join("; "))
 
   const verify = (label: string) => {
     run(consumer, "pnpm", ["exec", "tsc", "-p", "."])

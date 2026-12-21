@@ -26,9 +26,14 @@ export function readExample(remote: string, tag: string, file: string): string {
 }
 
 /** Failures when the measured production dependencies differ from the manual. */
-export function dependencyCountFailures(_manual: string, _measured: number): string[] {
-  return []
+export function dependencyCountFailures(manual: string, measured: number): string[] {
+  const match = /\b(\w+) production packages\b/.exec(manual)
+  const stated = match ? NUMBERS.indexOf(match[1]?.toLowerCase() ?? "") : -1
+  if (stated < 0) return ["docs/core.md does not state the number of production packages"]
+  return stated === measured ? [] : [`docs/core.md states ${stated} production packages, the installation has ${measured}`]
 }
+
+const NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 
 /** Whether the changelog has a section for `version`. */
 export function hasReleaseHeading(changelog: string, version: string, _options: { dated?: boolean } = {}): boolean {
