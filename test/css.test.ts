@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { DesignResolution, DesignResult } from "../src/core/index.ts"
-import { resolveDesign } from "../src/core/index.ts"
+import { referenceManifest, resolveDesign } from "../src/core/index.ts"
 import type { CssVariables, StyleTarget } from "../src/css/index.ts"
 import { applyCssVariables, toCssVariables } from "../src/css/index.ts"
 import { deepFreeze, input, profiles, withActive } from "./fixtures.ts"
@@ -54,6 +54,17 @@ describe("variable maps", () => {
   it("does not emit choice controls or the controls of other patterns", () => {
     const product = toCssVariables(ok(resolveDesign(input(withActive(profiles, "product")))))
     expect(Object.keys(product.light.full).filter(name => name.startsWith("--morphic-control-"))).toEqual([])
+  })
+
+  it("emits a negative range control the manifest allows", () => {
+    const manifest = deepFreeze({
+      patterns: referenceManifest.patterns.map(pattern => pattern.id !== "editorial" ? pattern : {
+        ...pattern,
+        controls: { ...pattern.controls, offset: { kind: "range" as const, min: -8, max: 8, step: 1, unit: "px" as const, default: -2 } },
+      }),
+    })
+    const resolution = ok(resolveDesign(input(profiles, { manifest })))
+    expect(toCssVariables(resolution).light.full["--morphic-control-offset"]).toBe("-2px")
   })
 
   it("accepts only a valid resolution", () => {

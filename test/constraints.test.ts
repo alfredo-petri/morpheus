@@ -155,3 +155,82 @@ describe("schema boundary", () => {
     ])
   })
 })
+
+describe("inherited property names as IDs (PRA-R1)", () => {
+  const safely = (value: DesignInput) => {
+    let result: ReturnType<typeof resolveDesign> | undefined
+    expect(() => { result = resolveDesign(value) }).not.toThrow()
+    if (!result || result.ok) throw new Error("Expected failure")
+    return result.errors
+  }
+
+  it.each(["constructor", "toString", "hasOwnProperty"])("refuses font pair %s as unavailable", fonts => {
+    expect(safely(input({ ...profiles, identity: { ...profiles.identity, fonts } }))).toEqual([
+      { code: "font.unavailable", path: ["identity", "fonts"], reason: { available: ["serif-sans"] } },
+    ])
+  })
+
+  it.each(["constructor", "toString"])("refuses control %s as unknown in active and stored profiles", id => {
+    const config = { ...profiles, preferences: { editorial: { controls: { [id]: 1 } }, product: { controls: { [id]: "on" } } } }
+    const found = safely(input(config))
+    expect(found).toContainEqual(error("control.unknown", ["preferences", "editorial", "controls", id]))
+    expect(found).toContainEqual(error("control.unknown", ["preferences", "product", "controls", id]))
+  })
+
+  it.each(["constructor", "toString"])("refuses section type %s without a renderer or pattern section", type => {
+    const odd = deepFreeze({ ...capabilities, sections: [...capabilities.sections, { id: "extra", type }] })
+    expect(safely(input(profiles, { capabilities: odd }))).toContainEqual(
+      error("capabilities.invalid", ["capabilities", "renderers", type]),
+    )
+    const drawn = deepFreeze({ ...odd, renderers: { ...capabilities.renderers, [type]: ["list"] } })
+    expect(safely(input(profiles, { capabilities: drawn }))).toContainEqual(
+      error("section.unknown", ["capabilities", "sections", 3, "type"]),
+    )
+  })
+
+  it.each(["constructor", "toString"])("checks the default of section %s with no stored choice", id => {
+    const odd = deepFreeze({
+      ...capabilities,
+      sections: [{ id, type: "articles" }],
+      renderers: { ...capabilities.renderers, articles: ["list"] },
+    })
+    expect(safely(input({ ...profiles, activePattern: "product", preferences: {} }, { capabilities: odd }))).toEqual([{
+      code: "variant.unsupported",
+      path: ["preferences", "product", "sections", id],
+      reason: { type: "articles", offered: ["list"], default: "cards" },
+    }])
+  })
+
+  it("requires a version entry even for a pattern named like an inherited property", () => {
+    const manifest = deepFreeze({
+      patterns: referenceManifest.patterns.map(pattern => pattern.id === "product" ? { ...pattern, id: "constructor" } : pattern)
+        .filter(pattern => pattern.kind === "concrete"),
+    })
+    const config = {
+      ...profiles,
+      patterns: { editorial: "1.0.0" },
+      preferences: { constructor: { controls: { density: "compact", previewEffects: "off" } } },
+    }
+    expect(safely(input(config, { manifest }))).toEqual([
+      { code: "pattern.version-mismatch", path: ["patterns", "constructor"], reason: { expected: "1.0.0", issue: "missing" } },
+    ])
+  })
+})
+
+describe("review notes (PRA-R1)", () => {
+  it("treats a non-numeric schema version as a schema error", () => {
+    const found = errors(input({ ...profiles, schemaVersion: "abc" }))
+    expect(found).toContainEqual(expect.objectContaining({ code: "schema.invalid", path: ["schemaVersion"] }))
+    expect(found.map(item => item.code)).not.toContain("schema.unsupported-version")
+  })
+
+  it("rejects range control IDs that cannot become a CSS custom property name", () => {
+    const manifest = manifestWith(pattern => pattern.id !== "editorial" ? pattern : {
+      ...pattern,
+      controls: { ...pattern.controls, reading__width: { kind: "range", min: 1, max: 2, step: 1, unit: "px", default: 1 }, gap_: { kind: "range", min: 1, max: 2, step: 1, unit: "px", default: 1 } },
+    })
+    const found = errors(input(profiles, { manifest }))
+    expect(found).toContainEqual(error("manifest.invalid", ["manifest", "patterns", 0, "controls", "reading__width"]))
+    expect(found).toContainEqual(error("manifest.invalid", ["manifest", "patterns", 0, "controls", "gap_"]))
+  })
+})
