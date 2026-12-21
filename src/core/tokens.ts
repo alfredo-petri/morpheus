@@ -1,10 +1,10 @@
-import { toHex } from "./color.ts"
+import { toSrgbHex } from "./color.ts"
 import type { ColorRole, ColorToken, DesignTokens, FontPair, Identity, OklchColor, Theme } from "./types.ts"
 
 function color(value: OklchColor): ColorToken {
   return {
     $type: "color",
-    $value: { colorSpace: "oklch", components: [value.l, value.c, value.h], alpha: 1, hex: toHex(value) },
+    $value: { colorSpace: "oklch", components: [value.l, value.c, value.h], alpha: 1, hex: toSrgbHex(value) },
   }
 }
 

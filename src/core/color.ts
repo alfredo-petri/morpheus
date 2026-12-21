@@ -20,7 +20,7 @@ export function oklchToLinearSrgb({ l, c, h }: OklchColor): Rgb {
 const encode = (value: number) =>
   value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055
 
-export function toHex(color: OklchColor): string {
+export function toSrgbHex(color: OklchColor): string {
   return `#${oklchToLinearSrgb(color)
     .map(channel => Math.round(Math.min(1, Math.max(0, encode(channel))) * 255).toString(16).padStart(2, "0"))
     .join("")}`
