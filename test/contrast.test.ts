@@ -70,9 +70,22 @@ describe("emitted palettes", () => {
   it("chooses the text on brand with the higher contrast", () => {
     const light = { ...profiles, identity: { ...profiles.identity, brand: { l: 0.62, c: 0.12, h: 90 } } }
     const { tokens } = ok(resolveDesign(input(light)))
-    expect(luminance(tokens.color.light.onBrand.$value.hex)).toBeLessThan(0.05)
+    expect(tokens.color.light.onBrand.$value.hex).toBe("#000000")
+    expect(tokens.color.dark.onBrand.$value.hex).toBe("#000000")
     const { tokens: dark } = ok(resolveDesign(input(profiles)))
     expect(dark.color.light.onBrand.$value.hex).toBe("#ffffff")
+  })
+
+  it("uses pure black on a brand where near-black would fall just below 4.5:1", () => {
+    const pink = { ...profiles, identity: { ...profiles.identity, brand: { l: 0.595, c: 0.15, h: 350 } } }
+    const { tokens, contrast } = ok(resolveDesign(input(pink)))
+    expect(tokens.color.light.brand.$value.hex).toBe("#be538b")
+    expect(tokens.color.light.onBrand.$value.hex).toBe("#000000")
+    expect(ratio("#0b0b0b", "#be538b")).toBeLessThan(4.5)
+    expect(ratio("#ffffff", "#be538b")).toBeLessThan(4.5)
+    const pair = contrast.find(check => check.theme === "light" && check.foreground === "onBrand")
+    expect(pair?.ratio).toBeCloseTo(ratio("#000000", "#be538b"), 12)
+    expect(pair?.ratio).toBeGreaterThanOrEqual(4.5)
   })
 
   it("rejects a brand that fails only in the dark theme, naming theme and pair", () => {
