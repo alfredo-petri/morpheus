@@ -31,11 +31,16 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-/** Structural equality of JSON data: object key order is ignored, array order is not. */
+/** Structural equality of JSON data: object key order is ignored, array order is not, holes never match. */
 export function sameData(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => sameData(item, b[index]))
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    // A hole is not an entry: `every` would skip it, so walk every index and require own entries.
+    for (let index = 0; index < a.length; index++) {
+      if (!Object.hasOwn(a, index) || !Object.hasOwn(b, index) || !sameData(a[index], b[index])) return false
+    }
+    return true
   }
   if (!isRecord(a) || !isRecord(b)) return false
   const keys = Object.keys(a)
