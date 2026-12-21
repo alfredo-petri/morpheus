@@ -1,6 +1,6 @@
 # 004 — Seguimentos da 0.4.0 e decisões da issue #4
 
-**Estado: emenda à [spec 003](003-design-publication.md), em implementação na branch `fix/design-follow-ups`, sem merge nem tag. As decisões vêm de Alfredo, registradas na [issue #4](https://github.com/alfredo-petri/morphic/issues/4#issuecomment-7909667806), reunidas na [issue #6](https://github.com/alfredo-petri/morphic/issues/6) e completadas pela decisão de Alfredo sobre `effective` com Hybrid: o manifesto entra como argumento opcional de `diffDesign`, e o `compare` do serviço sempre o passa.** Os itens 2, 3 e 4 dos seguimentos da #6 e os itens 6 e 8 da #4 seguem abertos.
+**Estado: emenda à [spec 003](003-design-publication.md), implementada na branch `fix/design-follow-ups` para a 0.5.0, sem merge nem tag. As decisões vêm de Alfredo, registradas na [issue #4](https://github.com/alfredo-petri/morphic/issues/4#issuecomment-7909667806), reunidas na [issue #6](https://github.com/alfredo-petri/morphic/issues/6) e completadas pela decisão de Alfredo sobre `effective` com Hybrid: o manifesto entra como argumento opcional de `diffDesign`, e o `compare` do serviço sempre o passa.** Os itens 2, 3 e 4 dos seguimentos da #6 e os itens 6 e 8 da #4 seguem abertos.
 
 ## Objetivo e limites
 
@@ -29,7 +29,8 @@ Cada critério com mudança de comportamento tem um commit `test(...)` vermelho 
   - Evidência: [conformance](../src/publication/conformance.ts), [memória](../test/conformance.test.ts) e [PostgreSQL](../test/postgres/conformance.test.ts).
 - [x] **F5 · Documentação.** Comando de promoção com banco no [desenvolvimento](../aicontext/desenvolvimento.md); linha da 0.4.0 na [arquitetura](../aicontext/arquitetura.md#publicação-presets-e-migração-2026-12-21); `before` não inteiro no `CHANGELOG.md` (o `releases.md` já estava certo); cabeçalho da spec 003; manual com E1, E3 e E4.
   - Evidência: [publication.md](../docs/publication.md), [desenvolvimento](../aicontext/desenvolvimento.md), [arquitetura](../aicontext/arquitetura.md) e [CHANGELOG](../CHANGELOG.md).
-- [ ] **F6 · Versão.** Changeset `minor` (0.5.0) e `dist/` igual ao build limpo. A data entra no `CHANGELOG.md` só na promoção.
+- [x] **F6 · Versão.** Changeset `minor` (0.5.0), `pnpm changeset version`, seção 0.5.0 no `docs/releases.md` e data real no `CHANGELOG.md`, com `dist/` igual ao build limpo.
+  - Evidência: [CHANGELOG](../CHANGELOG.md), [releases](../docs/releases.md) e `pnpm release:check`.
 
 ## Versão
 
