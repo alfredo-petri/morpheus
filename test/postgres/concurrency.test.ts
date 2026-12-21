@@ -70,6 +70,86 @@ describe("C15: real concurrency on PostgreSQL", () => {
     expect(listed.map(revision => [revision.number, revision.previous])).toEqual([[3, 2], [2, 1], [1, null]])
   })
 
+  describe("a draft write racing a publication of the same draft version", () => {
+    const x = configFor(context, 3)
+    const y = { ...configFor(context, 3), activePattern: "product" }
+
+    /** Pauses the publication's transaction before it starts or right after it locks the draft row. */
+    function gated(base: SqlClient, hooks: { beforeTransaction?: () => Promise<void>; afterLock?: () => Promise<void> }): SqlClient {
+      return {
+        ...base,
+        transaction: async run => {
+          await hooks.beforeTransaction?.()
+          return base.transaction(sql => run({
+            ...sql,
+            query: async (text, values) => {
+              const result = await sql.query(text, values)
+              if (text.includes("FOR UPDATE")) await hooks.afterLock?.()
+              return result
+            },
+          }))
+        },
+      }
+    }
+
+    async function race(hooks: Parameters<typeof gated>[1], during: (save: () => Promise<unknown>) => Promise<void>) {
+      const { service, repository, schema } = await setup()
+      await service.saveDraft({ context, actor: "ana", config: x, expectedDraftVersion: null })
+      const publisher = createDesignPublication({
+        repository: createPostgresDesignRepository(gated(pgClient(database), hooks), { schema }),
+        policy: allow, clock, events: collect(), manifest: referenceManifest,
+      })
+      let saving: Promise<Awaited<ReturnType<typeof service.saveDraft>>> | undefined
+      const publishing = publisher.publish({ context, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 })
+      await during(() => (saving = service.saveDraft({ context, actor: "bruno", config: y, expectedDraftVersion: 1 })))
+      const [published, saved] = await Promise.all([publishing, saving])
+      const { rows } = await database.query(`SELECT count(*)::int AS events FROM "${schema}".design_outbox`)
+      return { published, saved, head: await repository.head(context), draft: await repository.draft(context), events: rows[0]?.events }
+    }
+
+    const signal = () => {
+      let open!: () => void
+      const opened = new Promise<void>(resolve => { open = resolve })
+      return { open, opened }
+    }
+
+    it("publication first: the write waits on the draft row lock and gets a conflict", async () => {
+      const locked = signal()
+      const release = signal()
+      const result = await race({ afterLock: async () => { locked.open(); await release.opened } }, async save => {
+        await locked.opened
+        void save()
+        // Release the publication only once the write is blocked on the draft row.
+        for (let attempt = 0; ; attempt++) {
+          const { rows } = await database.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query LIKE 'UPDATE%design_draft%'`)
+          if (rows[0]?.waiting > 0) break
+          if (attempt > 200) throw new Error("the draft write never waited on the lock")
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+        release.open()
+      })
+      expect(result.published).toMatchObject({ ok: true, value: { revision: { number: 1, config: x } } })
+      expect(result.saved).toMatchObject({ ok: false, error: { code: "draft.conflict", reason: { draftVersion: 2 } } })
+      expect(result.head).toMatchObject({ number: 1, config: x })
+      expect(result.draft).toMatchObject({ draftVersion: 2, state: "closed", base: 1, config: x })
+      expect(result.events).toBe(1)
+    })
+
+    it("write first: the publication read the old version and gets a conflict at commit", async () => {
+      const ready = signal()
+      const result = await race({ beforeTransaction: () => ready.opened }, async save => {
+        await save()
+        ready.open()
+      })
+      expect(result.saved).toMatchObject({ ok: true, value: { draftVersion: 2, config: y } })
+      expect(result.published).toMatchObject({ ok: false, error: { code: "publication.conflict", reason: { head: null, draftVersion: 2 } } })
+      expect(result.head).toBeNull()
+      expect(result.draft).toMatchObject({ draftVersion: 2, state: "open", base: null, config: y })
+      expect(result.events).toBe(0)
+    })
+  })
+
   it("keeps organizations and surfaces apart while they race", async () => {
     const { repository } = await setup()
     const contexts = [at("acme"), at("acme", "admin"), at("globex"), at("globex", "admin")]
