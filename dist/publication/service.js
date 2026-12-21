@@ -151,6 +151,10 @@ export function createDesignPublication(ports) {
             const head = owned(context, await repository.head(context));
             const draft = owned(context, await repository.draft(context));
             const headNumber = head?.number ?? null;
+            const draftVersion = draft?.draftVersion ?? null;
+            if (headNumber !== request.expectedHead || draftVersion !== request.expectedDraftVersion) {
+                return publicationConflict(context, request.actor, request.expectedHead, { head: headNumber, draftVersion });
+            }
             if (!draft || draft.state === "closed")
                 return fail("draft.not-found");
             if (head && JSON.stringify(head.config) === JSON.stringify(draft.config))

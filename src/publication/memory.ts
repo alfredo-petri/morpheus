@@ -52,13 +52,14 @@ export function createInMemoryDesignRepository(): DesignRepository {
     },
     async saveDraft(context, draft, expected) {
       const current = store(context)
-      void expected
+      if ((current.draft?.draftVersion ?? null) !== expected.draftVersion) return conflict(current)
       current.draft = { ...structuredClone(draft), context: own(context), draftVersion: (current.draft?.draftVersion ?? 0) + 1 }
       return { ok: true, value: copy(current.draft) }
     },
-    async commitPublication(context, { revision, event }) {
+    async commitPublication(context, { expectedHead, expectedDraftVersion, revision, event }) {
       const current = store(context)
-      if (!current.draft) return conflict(current)
+      const stale = head(current) !== expectedHead || current.draft?.draftVersion !== expectedDraftVersion
+      if (stale || !current.draft || revision.number !== (head(current) ?? 0) + 1) return conflict(current)
       const stored: DesignRevision = { ...structuredClone(revision), context: own(context) }
       current.revisions.push(stored)
       current.draft = {
