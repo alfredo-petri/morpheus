@@ -1,4 +1,4 @@
-import { deriveTokens } from "./tokens.ts"
+import { checkContrast, deriveTokens } from "./tokens.ts"
 import type {
   AppliedControl,
   DesignConfig,
@@ -16,14 +16,26 @@ export function resolveDesign(input: DesignInput): DesignResult {
   if (!validation.ok) return { ok: false, errors: validation.errors }
   const valid = validation.value
   const { config, active } = valid
+  const tokens = deriveTokens(config.identity, valid.fonts)
+  const { checks, failures } = checkContrast(tokens)
+  if (failures.length > 0) {
+    return {
+      ok: false,
+      errors: failures.map(({ theme, foreground, background, use, minimum, ratio }) => ({
+        code: "contrast.insufficient",
+        path: ["identity", "brand"],
+        reason: { theme, foreground, background, use, minimum, ratio },
+      })),
+    }
+  }
   return {
     ok: true,
     value: {
       context: { ...config.context },
       pattern: { id: active.id, version: active.version },
       identity: structuredClone(config.identity),
-      tokens: deriveTokens(config.identity, valid.fonts),
-      contrast: [],
+      tokens,
+      contrast: checks,
       sections: resolveSections(valid),
       controls: resolveControls(active, config),
       suspended: suspended(config),

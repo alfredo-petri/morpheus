@@ -44,10 +44,23 @@ export function toSrgbHex(color: OklchColor): string {
     .join("")}`
 }
 
-export function contrastRatio(_a: string, _b: string): number {
-  throw new Error("contrastRatio is not implemented")
+function relativeLuminance(hex: string): number {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new TypeError("Expected a #rrggbb color")
+  const [r, g, b] = [1, 3, 5].map(index => {
+    const value = Number.parseInt(hex.slice(index, index + 2), 16) / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  }) as [number, number, number]
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-export function meetsContrast(_ratio: number, _minimum: number): boolean {
-  throw new Error("meetsContrast is not implemented")
+/** WCAG 2.2 contrast ratio of two opaque `#rrggbb` colors, unrounded. */
+export function contrastRatio(a: string, b: string): number {
+  const first = relativeLuminance(a)
+  const second = relativeLuminance(b)
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
+}
+
+/** Compares the exact ratio: no rounding can turn a failure into a pass. */
+export function meetsContrast(ratio: number, minimum: number): boolean {
+  return ratio >= minimum
 }
