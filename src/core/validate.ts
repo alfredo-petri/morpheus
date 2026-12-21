@@ -173,6 +173,10 @@ function checkConfig(
   const active = patterns.get(config.activePattern)
   const used = new Set([config.activePattern, ...Object.keys(config.preferences)])
   if (active?.kind === "hybrid") for (const source of active.sources) used.add(source)
+  for (const [id, preferences] of Object.entries(config.preferences)) {
+    if (patterns.get(id)?.kind !== "hybrid") continue
+    for (const choice of Object.values(preferences.sections ?? {})) if (choice.pattern !== undefined) used.add(choice.pattern)
+  }
   for (const id of used) {
     if (patterns.has(id) && !Object.hasOwn(config.patterns, id)) {
       errors.add("pattern.version-mismatch", ["patterns", id], { expected: patterns.get(id)?.version, issue: "missing" })
