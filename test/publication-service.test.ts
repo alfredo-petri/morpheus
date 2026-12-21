@@ -338,6 +338,41 @@ describe("F1 (spec 004): newer versions in compare", () => {
   })
 })
 
+describe("F2 (spec 004): effective with an active Hybrid in the service", () => {
+  it("compare passes the manifest so changes to the profiles of used sources are effective", async () => {
+    const { service } = setup()
+    const hybrid: DesignConfig = deepFreeze({
+      ...profiles,
+      activePattern: "hybrid",
+      patterns: { ...profiles.patterns, hybrid: "1.0.0" },
+      preferences: {
+        editorial: { controls: { readingWidth: 72, motion: "subtle" } },
+        product: { controls: { density: "comfortable", previewEffects: "on" }, sections: { work: { variant: "grid" } } },
+        hybrid: { controls: { readingWidth: 64 } },
+      },
+    })
+    const changed: DesignConfig = deepFreeze({
+      ...hybrid,
+      preferences: {
+        editorial: { controls: { readingWidth: 70, motion: "none" } },
+        product: { controls: { density: "compact", previewEffects: "off" }, sections: { work: { variant: "bento" } } },
+        hybrid: { controls: { readingWidth: 60 } },
+      },
+    })
+    await publishFirst(service, hybrid)
+    const saved = await service.saveDraft({ context, actor: "ana", config: changed, expectedDraftVersion: 2 })
+    expect(saved.ok).toBe(true)
+    const compared = await service.compare({ context, actor: "ana", from: "head", to: "draft" })
+    expect(compared.ok && compared.value.filter(change => change.effective).map(change => change.path.join("."))).toEqual([
+      "preferences.editorial.controls.motion",
+      "preferences.hybrid.controls.readingWidth",
+      "preferences.product.controls.density",
+      "preferences.product.controls.previewEffects",
+      "preferences.product.sections.work.variant",
+    ])
+  })
+})
+
 describe("C9: isolation", () => {
   const contexts: DesignContext[] = [
     { organization: "acme", surface: "public" },
