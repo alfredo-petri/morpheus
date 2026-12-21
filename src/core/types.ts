@@ -284,3 +284,46 @@ export interface DesignChange {
 export type DiffResult =
   | { readonly ok: true; readonly value: readonly DesignChange[] }
   | { readonly ok: false; readonly errors: readonly (DesignError | MigrationError)[] }
+
+/** Declarative, versioned choices for an exact version of one pattern. Never contains identity. */
+export interface Preset {
+  readonly id: string
+  readonly version: string
+  readonly pattern: string
+  /** Exact registered version of `pattern` the choices were written for. */
+  readonly patternVersion: string
+  /** Make `pattern` the active pattern. */
+  readonly activate: boolean
+  readonly controls?: Readonly<Record<string, ControlValue>>
+  readonly sections?: Readonly<Record<string, SectionPreference>>
+}
+
+export interface PresetRegistry {
+  readonly presets: readonly Preset[]
+}
+
+export const PRESET_ERROR_CODES = [
+  "preset.unknown",
+  "preset.version-mismatch",
+  "preset.pattern-version-mismatch",
+  "preset.invalid",
+] as const
+
+export type PresetErrorCode = (typeof PRESET_ERROR_CODES)[number]
+
+export interface PresetError {
+  readonly code: PresetErrorCode
+  readonly path: Path
+  readonly reason: Readonly<Record<string, unknown>>
+}
+
+export interface PresetInput extends DesignInput {
+  readonly presets: PresetRegistry
+  readonly preset: { readonly id: string; readonly version: string }
+  /** `merge` keeps the profile's choices the preset does not cover; `replace` replaces the profile. */
+  readonly mode: "merge" | "replace"
+}
+
+export type PresetResult =
+  | { readonly ok: true; readonly value: { readonly config: DesignConfig; readonly changes: readonly DesignChange[] } }
+  | { readonly ok: false; readonly errors: readonly (DesignError | PresetError | MigrationError)[] }

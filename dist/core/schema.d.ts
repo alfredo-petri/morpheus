@@ -23,6 +23,10 @@ export declare const identitySchema: z.ZodObject<{
     radius: z.ZodNumber;
     motion: z.ZodNumber;
 }, z.core.$strict>;
+export declare const sectionPreferenceSchema: z.ZodObject<{
+    variant: z.ZodString;
+    pattern: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
 export declare const configSchema: z.ZodObject<{
     schemaVersion: z.ZodLiteral<1>;
     context: z.ZodObject<{
@@ -50,6 +54,20 @@ export declare const configSchema: z.ZodObject<{
     activePattern: z.ZodString;
     patterns: z.ZodRecord<z.ZodString, z.ZodString>;
     preferences: z.ZodRecord<z.ZodString, z.ZodObject<{
+        controls: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodNumber]>>>;
+        sections: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodObject<{
+            variant: z.ZodString;
+            pattern: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>>;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
+export declare const presetRegistrySchema: z.ZodObject<{
+    presets: z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        version: z.ZodString;
+        pattern: z.ZodString;
+        patternVersion: z.ZodString;
+        activate: z.ZodBoolean;
         controls: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodNumber]>>>;
         sections: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodObject<{
             variant: z.ZodString;
