@@ -1,9 +1,10 @@
 # Morphic user manual
 
-This version delivers a documentation server. The visual system below is a design contract, not a released UI API.
+This version delivers a design core with a CSS variable adapter and a read-only documentation server. The visual editor, renderers and design tools over MCP are planned.
 
-1. [Install, configure and query the local MCP server](mcp.md)
-2. [Understand design patterns and the planned integration](design.md)
-3. [Read release notes and migration guidance](releases.md)
+1. [Resolve patterns and apply CSS variables with the design core](core.md)
+2. [Understand design patterns and the integration contract](design.md)
+3. [Install, configure and query the local MCP server](mcp.md)
+4. [Read release notes and migration guidance](releases.md)
 
 For automatic discovery, call `docs_index` or open `morphic://docs/index`.
