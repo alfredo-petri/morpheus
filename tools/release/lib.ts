@@ -31,6 +31,8 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/publication/index.d.ts",
   "dist/publication/conformance.js",
   "dist/publication/conformance.d.ts",
+  "dist/postgres/index.js",
+  "dist/postgres/index.d.ts",
 ]
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */
