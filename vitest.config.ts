@@ -1,0 +1,12 @@
+import { fileURLToPath } from "node:url"
+import { defineConfig } from "vitest/config"
+
+// Documented examples import the public entry points; tests run them against the sources.
+export default defineConfig({
+  resolve: {
+    alias: {
+      "@alfredo-petri/morphic/core": fileURLToPath(new URL("src/core/index.ts", import.meta.url)),
+      "@alfredo-petri/morphic/css": fileURLToPath(new URL("src/css/index.ts", import.meta.url)),
+    },
+  },
+})
