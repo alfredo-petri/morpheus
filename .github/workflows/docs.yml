@@ -11,7 +11,7 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm type-check
       - run: pnpm test
