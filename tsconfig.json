@@ -16,6 +16,9 @@
       ],
       "@alfredo-petri/morphic/css": [
         "./src/css/index.ts"
+      ],
+      "@alfredo-petri/morphic/publication": [
+        "./src/publication/index.ts"
       ]
     }
   },

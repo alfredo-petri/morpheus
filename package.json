@@ -18,6 +18,10 @@
       "types": "./dist/css/index.d.ts",
       "default": "./dist/css/index.js"
     },
+    "./publication": {
+      "types": "./dist/publication/index.d.ts",
+      "default": "./dist/publication/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
