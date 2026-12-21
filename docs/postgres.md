@@ -93,7 +93,14 @@ try {
 
 ## Schema
 
-`postgresSchemaSql(schema?)` returns idempotent DDL for schema version 1 in the schema you name (default `morphic`; lowercase letters, digits and `_`). Apply it with your migration tool before creating the repository, with a role allowed to create objects; at runtime the repository only needs `SELECT`, `INSERT` and `UPDATE` on its tables. It creates no roles and grants nothing.
+`postgresSchemaSql(schema?)` returns idempotent DDL for schema version 1 in the schema you name (default `morphic`; lowercase letters, digits and `_`). Apply it with your migration tool before creating the repository, with a role allowed to create objects. It creates no roles and grants nothing. A separate runtime role needs `USAGE` on the schema and `SELECT`, `INSERT` and `UPDATE` on its three tables, and nothing else; without `USAGE`, every call fails with `permission denied for schema`:
+
+```sql
+GRANT USAGE ON SCHEMA morphic TO morphic_runtime;
+GRANT SELECT, INSERT, UPDATE ON morphic.design_revision, morphic.design_draft, morphic.design_outbox TO morphic_runtime;
+```
+
+The immutability trigger also applies to the owner, so revisions cannot be changed even by the migration role.
 
 | Table | Holds |
 | --- | --- |
