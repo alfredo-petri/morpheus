@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { globSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, it } from "vitest"
@@ -13,3 +14,22 @@ it("pins every GitHub Action by commit SHA", () => {
     for (const action of uses) expect(action, `${file}: ${action}`).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/)
   }
 })
+
+it("runs the database tests in CI on the same pinned PostgreSQL image as the local runner (C16)", async () => {
+  const { POSTGRES_IMAGE } = await import("../postgres/run.ts")
+  expect(POSTGRES_IMAGE).toMatch(/^postgres:18-alpine@sha256:[0-9a-f]{64}$/)
+  const workflow = readFileSync(join(root, ".github/workflows/package.yml"), "utf8")
+  const images = [...workflow.matchAll(/^\s*image:\s*(\S+)/gm)].map(match => match[1])
+  expect(images).toEqual([POSTGRES_IMAGE])
+  expect(workflow).toMatch(/^\s*-?\s*run: pnpm test:postgres\s*$/m)
+  expect(workflow).toMatch(/MORPHIC_TEST_DATABASE_URL:/)
+})
+
+it("fails the database tests without a database instead of skipping them (C16)", () => {
+  const env = { ...process.env }
+  delete env.MORPHIC_TEST_DATABASE_URL
+  const result = spawnSync(process.execPath, [join(root, "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.postgres.config.ts"],
+    { cwd: root, env, encoding: "utf8" })
+  expect(result.status).not.toBe(0)
+  expect(`${result.stdout}${result.stderr}`).toContain("MORPHIC_TEST_DATABASE_URL is not set")
+}, 60_000)
