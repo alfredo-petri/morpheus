@@ -1,0 +1,168 @@
+# Design publication
+
+Available since v0.3.0. `@alfredo-petri/morphic/publication` keeps one draft per organization and surface, publishes immutable revisions against the expected head, restores old revisions into the draft and emits `DesignRevisionPublished`. Morphic still has no database and no authentication: your host implements the ports for storage, authorization, time and event delivery.
+
+## Imports
+
+| Entry point | Exports |
+| --- | --- |
+| `@alfredo-petri/morphic/publication` | `createDesignPublication`, `createInMemoryDesignRepository`, `PUBLICATION_ERROR_CODES`, `PUBLICATION_ACTIONS` and the types `DesignRepository`, `PublicationPolicy`, `Clock`, `DesignEventSink`, `DesignRevision`, `DesignDraft`, `DesignRevisionPublished`, `PublicationError` and related types |
+| `@alfredo-petri/morphic/publication/conformance` | `runDesignRepositoryConformance` and `ConformanceReport` |
+
+Both only import the core and `zod`. The in-memory repository is for tests and examples; it is not durable.
+
+## Example
+
+Publish, lose a race, restore and read what the site sees.
+
+```ts
+import assert from "node:assert/strict"
+import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
+import {
+  createDesignPublication,
+  createInMemoryDesignRepository,
+  type DesignRevisionPublished,
+  type PublicationPolicy,
+} from "@alfredo-petri/morphic/publication"
+
+const context = { organization: "example-org", surface: "public" } as const
+
+const capabilities: HostCapabilities = {
+  sections: [{ id: "intro", type: "hero" }, { id: "notes", type: "articles" }, { id: "work", type: "projects" }],
+  renderers: { hero: ["typographic", "showcase"], articles: ["list", "cards"], projects: ["list", "grid", "bento"] },
+  fonts: { editorial: { heading: ["Fraunces", "serif"], body: ["Inter", "sans-serif"] } },
+}
+
+const config: DesignConfig = {
+  schemaVersion: 1,
+  context,
+  identity: { brand: { l: 0.55, c: 0.15, h: 220 }, contrast: "standard", fonts: "editorial", space: 4, radius: 6, motion: 200 },
+  activePattern: "editorial",
+  patterns: { editorial: "1.0.0", product: "1.0.0" },
+  preferences: { editorial: { controls: { readingWidth: 72 } } },
+}
+
+// Your session decides who may do what; the site reads published revisions only.
+const policy: PublicationPolicy = {
+  authorize: async ({ action, actor }) => ({ allowed: actor === "editor" || action === "published.read" }),
+}
+const delivered: DesignRevisionPublished[] = []
+const publication = createDesignPublication({
+  repository: createInMemoryDesignRepository(), // replace with your durable adapter
+  policy,
+  clock: { now: () => new Date() },
+  events: { deliver: async event => { delivered.push(event) } },
+  manifest: referenceManifest,
+})
+const editor = { context, actor: "editor" }
+
+const draft = await publication.saveDraft({ ...editor, config, expectedDraftVersion: null })
+assert.ok(draft.ok)
+const first = await publication.publish({ ...editor, capabilities, expectedHead: null, expectedDraftVersion: draft.value.draftVersion })
+assert.ok(first.ok && first.value.delivery === "delivered")
+
+// Publishing closes the draft at the next version. A session that read the old state gets a conflict.
+const product = await publication.saveDraft({ ...editor, config: { ...config, activePattern: "product" }, expectedDraftVersion: 2 })
+assert.ok(product.ok)
+const stale = await publication.publish({ ...editor, capabilities, expectedHead: null, expectedDraftVersion: 2 })
+assert.equal(stale.ok ? "published" : stale.error.code, "publication.conflict")
+const second = await publication.publish({ ...editor, capabilities, expectedHead: 1, expectedDraftVersion: 3 })
+assert.ok(second.ok && second.value.revision.number === 2)
+
+// Restoring revision 1 creates a draft; publishing it appends revision 3.
+const restored = await publication.restore({ ...editor, revision: 1, expectedDraftVersion: 4 })
+assert.ok(restored.ok && restored.value.restoredFrom === 1)
+const third = await publication.publish({ ...editor, capabilities, expectedHead: 2, expectedDraftVersion: 5 })
+assert.ok(third.ok && third.value.revision.restoredFrom === 1)
+
+const site = await publication.published({ context, actor: "visitor" })
+assert.ok(site.ok && site.value?.config.activePattern === "editorial")
+const denied = await publication.draft({ context, actor: "visitor" })
+assert.equal(denied.ok ? "read" : denied.error.code, "publication.unauthorized")
+console.log(delivered.map(event => `${event.type} ${event.organization}/${event.surface} #${event.revision}`).join("\n"))
+```
+
+## Ports
+
+Pass the ports to `createDesignPublication({ repository, policy, clock, events, manifest, presets? })`. Every call also receives the trusted `context` and an opaque `actor` from your session; the service never reads them from stored data.
+
+- **`DesignRepository`** stores revisions, the draft and pending events per organization and surface. Two methods **must be atomic compare-and-set operations**, or concurrent sessions overwrite each other:
+  - `saveDraft(context, draft, { draftVersion })` writes only if the stored draft version is the expected one (`null`: no draft yet) and increments it.
+  - `commitPublication(context, commit)` checks the expected head and draft version, requires the revision number to be the head plus one, appends the revision, closes the draft (version plus one, `base` set to the new revision, same content) and stores the event as pending, all in one step.
+  - Return copies, never live objects. Run `runDesignRepositoryConformance(() => createYourRepository())` in your tests: it returns `{ passed, failed }` and needs no test framework.
+- **`PublicationPolicy`** answers `authorize({ action, context, actor })` with `{ allowed }`. It is asked on every call, before any data is read, so revoking a permission takes effect on the next call.
+- **`Clock`** returns the publication instant; revisions store it as ISO 8601 UTC.
+- **`DesignEventSink`** delivers events to your bus. See [Events](#events).
+
+## Policy actions
+
+| Action | Operation |
+| --- | --- |
+| `published.read` | `published`: the head revision, what your site renders. Never returns the draft |
+| `revision.read` | `revision`: one revision by number. Also needed to see published changes in a conflict |
+| `revision.list` | `revisions`: summaries, newest first, with `before` and `limit` |
+| `draft.read` | `draft`. Also needed to see draft changes in a conflict |
+| `draft.write` | `saveDraft` with `origin` `edit` or `migration` |
+| `preset.apply` | `applyPreset` on the open draft or, if there is none, on the head |
+| `publish` | `publish` |
+| `restore` | `restore` |
+| `compare` | `compare` between `"draft"`, `"head"` and revision numbers |
+
+## Drafts and conflicts
+
+Each organization and surface has one draft with a `draftVersion` that grows with every write and never resets. Publishing closes the draft: its content equals the new revision and the next save reopens it. Saving checks the schema and the context only, so intermediate states are allowed; publishing validates everything with `resolveDesign` and your current capabilities.
+
+A stale write never overwrites. Reread and write again with the current version:
+
+- `draft.conflict` has `reason.draftVersion` and, if the actor may read drafts, `reason.changes` from the current draft to the proposed configuration.
+- `publication.conflict` has `reason.head` and `reason.draftVersion` and, if the actor may read revisions, `reason.published` with the changes published since the expected head (empty when the head did not move, absent when no head was expected).
+
+Without read permission a conflict carries only the numbers.
+
+`publish` checks in this order: `publication.unauthorized`; `publication.conflict` when the head or draft version differs (no draft counts as `null`); `draft.not-found` for a closed draft; `publication.unchanged` when the draft equals the head; `migration.required` or `schema.unsupported-version`; `publication.invalid` with the validation errors; finally the repository's atomic check, which may still return `publication.conflict`.
+
+`restore` checks `publication.unauthorized`, `revision.not-found`, `draft.conflict` (the expected draft version differs), then `draft.exists` (an open draft needs `replace: true` to be discarded), then versions. A stale session must reread before it can confirm discarding a draft. The restored draft has the revision's content, `base` at the current head and `restoredFrom`; publishing it appends a new revision. Revisions never change.
+
+`applyPreset` checks `publication.unauthorized`, `draft.conflict`, `draft.not-found` (no open draft and no head), versions, then `publication.invalid` with preset or validation errors. `saveDraft` checks `publication.unauthorized`, versions, `publication.invalid` and `draft.conflict`.
+
+## Events
+
+After a confirmed publication the service delivers `{ type: "DesignRevisionPublished", organization, surface, revision, previous, restoredFrom, publishedAt }`. It never carries the configuration or the actor. The event is stored as pending in the same atomic step as the revision; `publish` delivers it and marks it delivered, returning `delivery: "delivered"`, or `"pending"` when the sink rejects. The revision is never rolled back.
+
+`relayEvents` is for host infrastructure only. Call `relayEvents({ limit })` from a worker, a schedule or start-up to deliver pending events of every organization and surface, oldest first. It takes no actor, asks no policy and crosses contexts, so never expose it to user sessions. Delivery is at least once: if the process stops after delivering and before marking, the event is delivered again. Deduplicate by organization, surface and revision.
+
+## Isolation
+
+Every read and write is keyed by the trusted organization and surface. A configuration whose `context` differs is rejected, and data your repository returns for another context fails with `publication.context-mismatch`. Keep admin and public drafts and revisions apart; there is no copy between surfaces. Errors never echo configuration, organization or actor.
+
+## Versions
+
+Stored data with an older `schemaVersion` or pattern version than this release supports returns `migration.required`; a newer one returns `schema.unsupported-version`. A missing pattern version is a validation error (`pattern.version-mismatch` inside `publication.invalid`). Revisions are never migrated in place.
+
+When you upgrade to a release or manifest with new pattern versions, the published head stays blocked until you migrate it:
+
+1. Read the head and run `planMigration` with your migration registry ([core guide](core.md#presets-and-migrations)).
+2. Review `losses`, confirm them with `applyMigration` and save the result with `saveDraft({ origin: "migration" })`.
+3. Publish, then switch your site to the new manifest. Keep the previous package tag until the new revision is live.
+
+## Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `publication.unauthorized` | The policy denied the action; `reason.action` names it |
+| `publication.conflict` | The head or draft version changed; see [Drafts and conflicts](#drafts-and-conflicts) |
+| `publication.invalid` | Context, schema, preset or validation errors in `errors` |
+| `publication.unchanged` | The draft equals the head |
+| `publication.context-mismatch` | The repository returned data of another organization or surface |
+| `draft.conflict` | The draft version changed |
+| `draft.not-found` | No open draft to publish, or nothing to apply a preset to |
+| `draft.exists` | An open draft would be discarded without `replace: true` |
+| `revision.not-found` | No revision with that number in this context |
+| `migration.required` | Stored data uses an older version; `errors` lists them |
+| `schema.unsupported-version` | Stored data uses a version newer than this release |
+
+Infrastructure failures of your ports propagate as exceptions, with no partial result and no event.
+
+## Limits
+
+The PostgreSQL reference adapter, real database concurrency tests, the visual editor and design operations over MCP are planned. The in-memory repository is atomic only within one process.
