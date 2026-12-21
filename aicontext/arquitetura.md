@@ -62,11 +62,11 @@ Alfredo decidiu que a biblioteca passa a se chamar Morpheus e que todas as refer
 
 ### Propostas da M3 (spec 005) — aguardando aprovação
 
-A [spec 005](../specs/005-editor-adapters.md) está em proposta consolidada para revalidação; nada disto é decisão vigente nem aprovação integral, e cada ponto só vale depois de aprovação explícita.
+A [spec 005](../specs/005-editor-adapters.md) está em proposta consolidada para revalidação ainda não aprovada. **D-029 é princípio vigente de personalização**, decidido por Alfredo; não são vigentes ainda: a tabela concreta de preferências da M3, a emenda Q03 à D05 e a API Q20 (`fromSrgbHex`), que só valem após aprovação explícita desta spec.
 
 - **Q03 · Emenda proposta à D05:** `toCssText` (`./css`) aceita seletores do código do host em gramática restrita própria, separada da mídia estruturada, sem emitir seletor padrão nem `:root`. Mantém o princípio da D05 (o host escolhe o contêiner e aplica), ampliando a letra para permitir a folha de estilo do host.
 - **Q20 · `fromSrgbHex` proposto em `./core`:** função pura aditiva, sem novo código de erro, entrada `#rrggbb`, retorno de resultado, conversão sRGB→OKLCH documentada e testada. A API pública de `./core` da 0.5.0 não muda de comportamento.
-- **D-029 · Preferências do editor propostas:** `EditorPreferences`, fora de `DesignConfig`, em camadas host → organização → usuário, com escopos, valores permitidos, padrão recomendado, validação, fallback e testes de padrão, override e inválido; garantias de contraste AA, movimento reduzido do sistema, isolamento, autorização e confirmação prevalecem sobre qualquer preferência. Reaproveita os controles e tokens existentes, sem duplicar implementação.
+- **D-029 · Preferências concretas da M3 propostas (princípio já vigente):** a tabela `EditorPreferences` e sua API em `./editor` ficam propostas até a aprovação da spec 005: fora de `DesignConfig`, em camadas host → organização → usuário, com escopos, valores permitidos, padrão recomendado, validação, fallback e testes de padrão, override e inválido; garantias de contraste AA, movimento reduzido do sistema, isolamento, autorização e confirmação prevalecem sobre qualquer preferência. Reaproveita os controles e tokens existentes, sem duplicar implementação.
 
 ## Por que separar
 
