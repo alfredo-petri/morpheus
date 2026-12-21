@@ -95,8 +95,8 @@ Save the projection only for display. Store the configuration with all profiles;
 
 - **context**: the trusted organization and surface (`public` or `admin`) from your session, not from the stored data. The configuration's `context` must match it exactly.
 - **capabilities**: section instances in page order (unique `id` and a `type`), the variants each renderer can draw, and font pairs by ID. Font family names are letters, digits, spaces and hyphens. Texts, translations and order stay in your page model.
-- **manifest**: pass `referenceManifest` to register Editorial, Product and Hybrid (all `1.0.0`), or your own manifest with the same shape.
-- **config**: `unknown` at runtime, validated in full, including deserialized JSON. `schemaVersion` is `1`. `patterns` maps every pattern used by the active pattern or a stored profile to its exact version. `preferences` holds one profile per pattern: `controls` by control ID and `sections` by section ID. In the `hybrid` profile each section names its concrete source: `{ "pattern": "product", "variant": "bento" }`.
+- **manifest**: pass `referenceManifest` to register Editorial, Product and Hybrid (all `1.0.0`), or your own manifest with the same shape. Every registered pattern must cover every section type in your capabilities, even a pattern the configuration does not use; register only the patterns your page can render.
+- **config**: `unknown` at runtime, validated in full, including deserialized JSON. `schemaVersion` is `1`. `patterns` maps every pattern used by the active pattern or a stored profile to its exact version, including each source named in a `hybrid` profile, active or not (required since v0.3.0). `preferences` holds one profile per pattern: `controls` by control ID and `sections` by section ID. In the `hybrid` profile each section names its concrete source: `{ "pattern": "product", "variant": "bento" }`.
 
 | Pattern | Controls | Sections (default first) |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ The resolution contains `context`, `pattern`, a copy of `identity`, `tokens`, `c
 
 ## Error codes
 
-Each error has a stable `code`, a `path` into the configuration (or into `manifest`, `capabilities` or the trusted `context` when prefixed) and a structured `reason`. Reasons hold IDs, limits and measurements, never free text from the input. Localize messages in your host.
+Errors in the trusted context, the manifest or the capabilities stop validation before the configuration is checked, so fix host inputs first. Each error has a stable `code`, a `path` into the configuration (or into `manifest`, `capabilities` or the trusted `context` when prefixed) and a structured `reason`. Reasons hold IDs, limits and measurements, never free text from the input. Localize messages in your host.
 
 | Code | Meaning |
 | --- | --- |
@@ -138,7 +138,7 @@ Each error has a stable `code`, a `path` into the configuration (or into `manife
 | `hybrid.cycle` | A hybrid references a hybrid pattern |
 | `identity.incompatible` | The identity breaks a requirement of the active pattern |
 | `font.unavailable` | The font pair is not registered in the capabilities |
-| `contrast.insufficient` | A required pair fails; `reason` has theme, pair, use, minimum and ratio |
+| `contrast.insufficient` | A required pair fails. The path is always `identity.brand`, the input every palette derives from; `reason` has theme, pair (`foreground`, `background`), use, minimum and ratio |
 
 ## Tokens
 
@@ -155,7 +155,7 @@ Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palet
 
 ## CSS scope
 
-`toCssVariables(resolution)` returns four frozen maps: `light.full`, `light.reduced`, `dark.full` and `dark.reduced`. It throws a `TypeError` for anything but a successful resolution, including a modified one that fails contrast. Choose the theme and motion map in your host and call `applyCssVariables(element.style, next, previous)` on the container of one surface. It sets the new map and removes properties only the previous map had. Nothing is written to `:root`, no selector or media query is emitted and user CSS is never interpolated.
+`toCssVariables(resolution)` returns four frozen maps: `light.full`, `light.reduced`, `dark.full` and `dark.reduced`. It throws a `TypeError` for anything but a successful resolution, including a modified one that fails contrast. Fields your host adds to a resolution are ignored. Choose the theme and motion map in your host and call `applyCssVariables(element.style, next, previous)` on the container of one surface. It sets the new map and removes properties only the previous map had. Nothing is written to `:root`, no selector or media query is emitted and user CSS is never interpolated.
 
 | Property | Value |
 | --- | --- |
