@@ -89,7 +89,7 @@ Pass the ports to `createDesignPublication({ repository, policy, clock, events, 
 - **`DesignRepository`** stores revisions, the draft and pending events per organization and surface. Two methods **must be atomic compare-and-set operations**, or concurrent sessions overwrite each other:
   - `saveDraft(context, draft, { draftVersion })` writes only if the stored draft version is the expected one (`null`: no draft yet) and increments it.
   - `commitPublication(context, commit)` checks the expected head and draft version, requires the revision number to be the head plus one, appends the revision, closes the draft (version plus one, `base` set to the new revision, same content) and stores the event as pending, all in one step.
-  - `revisions(context, { before, limit })` and `pendingEvents({ limit })` return an empty page when `before` is not a positive safe integer or `limit` is not a safe integer (since v0.5.0). The service validates both before calling, so this matters only to direct calls.
+  - `revisions(context, { before, limit })` and `pendingEvents({ limit })` return an empty page when `before` is not a positive safe integer or `limit` is not a non-negative safe integer (since v0.5.0). The service validates both before calling, so this matters only to direct calls.
   - Return copies, never live objects. Run `runDesignRepositoryConformance(() => createYourRepository())` in your tests: it returns `{ passed, failed }` and needs no test framework.
 - **`PublicationPolicy`** answers `authorize({ action, context, actor })` with `{ allowed }`. It is asked on every call, before any data is read, so revoking a permission takes effect on the next call.
 - **`Clock`** returns the publication instant; revisions store it as ISO 8601 UTC.

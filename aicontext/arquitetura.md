@@ -50,7 +50,7 @@ Alfredo decidiu os itens 2–4 da [issue #4](https://github.com/alfredo-petri/mo
 - `compare` do serviço confere os dois lados contra o manifesto: versão mais nova → `schema.unsupported-version`, mesmo com os lados iguais. `diffDesign` não muda.
 - `restoredFrom` aponta para a restauração mais recente; edições, presets e migrações do rascunho aberto o preservam até a revisão e o evento.
 - Na porta, `before` ou `limit` fora de inteiro seguro dão página vazia, com paridade memória × PostgreSQL na suíte de conformidade.
-- `effective` com Hybrid ativo: `diffDesign` aceita `{ manifest }` opcional e o `compare` do serviço sempre o passa; perfis das origens usadas pelas seções contam, controle com o mesmo ID no Hybrid prevalece sobre o da origem e a identidade comum mantém a prioridade. `resolveDesign` e `suspended` não mudam.
+- `effective` com Hybrid ativo: `diffDesign` aceita `{ manifest }` opcional e o `compare` do serviço sempre o passa; perfis das origens usadas pelas seções contam, controle com o mesmo ID no Hybrid prevalece sobre o da origem (no objeto `controls` inteiro, só é efetivo se ao menos um ID não estiver sombreado) e a identidade comum mantém a prioridade. `resolveDesign` e `suspended` não mudam.
 
 ## Por que separar
 
