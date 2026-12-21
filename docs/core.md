@@ -91,7 +91,7 @@ Save the projection only for display. Store the configuration with all profiles;
 
 ## Inputs
 
-`resolveDesign({ context, capabilities, manifest, config })` is pure: it never mutates its input, keeps no state and returns `{ ok: true, value }` or `{ ok: false, errors }`, never a partial result.
+`resolveDesign({ context, capabilities, manifest, config })` is pure: it never mutates its input, keeps no state and returns `{ ok: true, value }` or `{ ok: false, errors }`, never a partial result. Only `config` is treated as untrusted data; the input object comes from your host code, and if it is not an object with these fields `resolveDesign` throws a `TypeError` instead of returning errors.
 
 - **context**: the trusted organization and surface (`public` or `admin`) from your session, not from the stored data. The configuration's `context` must match it exactly.
 - **capabilities**: section instances in page order (unique `id` and a `type`), the variants each renderer can draw, and font pairs by ID. Font family names are letters, digits, spaces and hyphens. Texts, translations and order stay in your page model.
