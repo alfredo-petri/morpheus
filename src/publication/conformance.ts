@@ -155,6 +155,21 @@ const CASES: readonly Case[] = [
     }
     check((await repository.revision(MAIN, 1))?.config.identity.radius === 4, "changing a returned revision changed the stored one")
   }],
+  ["numbers that are not positive safe integers read as absent and write as conflicts", async repository => {
+    await repository.saveDraft(MAIN, draft(MAIN), { draftVersion: null })
+    await repository.commitPublication(MAIN, publication(MAIN, 1, null, 1))
+    for (const odd of [1.5, Number.NaN, 1e19, Number.POSITIVE_INFINITY, -1, 0]) {
+      check((await repository.revision(MAIN, odd)) === null, `revision ${odd} is not absent`)
+      const saved = await repository.saveDraft(MAIN, draft(MAIN, 8), { draftVersion: odd })
+      check(!saved.ok && saved.conflict.draftVersion === 2, `a draft write expecting version ${odd} is not a conflict`)
+      for (const [label, attempt] of [["head", publication(MAIN, 2, odd, 2)], ["draft version", publication(MAIN, 2, 1, odd)]] as const) {
+        const result = await repository.commitPublication(MAIN, attempt)
+        check(!result.ok && result.conflict.head === 1 && result.conflict.draftVersion === 2, `a publication expecting ${label} ${odd} is not a conflict`)
+      }
+      await repository.markDelivered({ ...MAIN, revision: odd })
+    }
+    check((await repository.pendingEvents({ limit: 10 })).length === 1, "an odd number changed the outbox")
+  }],
   ["delivery marks are idempotent and per key", async repository => {
     for (const context of CONTEXTS.slice(0, 2)) {
       await repository.saveDraft(context, draft(context), { draftVersion: null })
