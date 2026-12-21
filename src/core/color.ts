@@ -3,7 +3,7 @@ import type { OklchColor } from "./types.ts"
 export type Rgb = readonly [number, number, number]
 
 /** OKLCH to linear-light sRGB (Björn Ottosson's OKLab matrices). */
-export function oklchToLinearSrgb({ l, c, h }: OklchColor): Rgb {
+function oklchToLinearSrgb({ l, c, h }: OklchColor): Rgb {
   const radians = (h * Math.PI) / 180
   const a = c * Math.cos(radians)
   const b = c * Math.sin(radians)
@@ -17,11 +17,29 @@ export function oklchToLinearSrgb({ l, c, h }: OklchColor): Rgb {
   ]
 }
 
+const EPSILON = 1e-6
+const inGamut = (color: OklchColor) =>
+  oklchToLinearSrgb(color).every(channel => channel >= -EPSILON && channel <= 1 + EPSILON)
+
+/** Reduce chroma until the color fits sRGB, keeping lightness and hue. */
+export function toGamut(color: OklchColor): OklchColor {
+  if (inGamut(color)) return color
+  let low = 0
+  let high = color.c
+  for (let step = 0; step < 32; step++) {
+    const middle = (low + high) / 2
+    if (inGamut({ ...color, c: middle })) low = middle
+    else high = middle
+  }
+  return { ...color, c: low }
+}
+
 const encode = (value: number) =>
   value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055
 
+/** Gamut-map, convert and quantize once to the 8-bit sRGB color that is rendered. */
 export function toSrgbHex(color: OklchColor): string {
-  return `#${oklchToLinearSrgb(color)
+  return `#${oklchToLinearSrgb(toGamut(color))
     .map(channel => Math.round(Math.min(1, Math.max(0, encode(channel))) * 255).toString(16).padStart(2, "0"))
     .join("")}`
 }
