@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs"
 import { marked, type Tokens } from "marked"
 import { expect, it } from "vitest"
-import { ERROR_CODES, resolveDesign } from "../src/core/index.ts"
+import { ERROR_CODES, MIGRATION_ERROR_CODES, PRESET_ERROR_CODES, resolveDesign } from "../src/core/index.ts"
+import { PUBLICATION_ACTIONS, PUBLICATION_ERROR_CODES } from "../src/publication/index.ts"
 import { toCssVariables } from "../src/css/index.ts"
 import { input, profiles } from "./fixtures.ts"
 
@@ -51,4 +52,24 @@ it("documents that a malformed host input throws, as resolveDesign does (issue #
   expect(() => resolveDesign(null as never)).toThrow(TypeError)
   const inputs = section("docs/core.md", "Inputs").map(token => token.raw).join("")
   expect(inputs).toContain("throws a `TypeError`")
+})
+
+it("documents the publication example verbatim and runs it (C12)", async () => {
+  const code = section("docs/publication.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/publication.ts"))
+  await expect(import("../examples/publication.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(publication.md)")
+})
+
+it("lists exactly the publication, preset and migration codes and the policy actions (C12)", () => {
+  expect(firstColumn(section("docs/publication.md", "Error codes")).sort()).toEqual([...PUBLICATION_ERROR_CODES].sort())
+  expect(firstColumn(section("docs/publication.md", "Policy actions")).sort()).toEqual([...PUBLICATION_ACTIONS].sort())
+  expect(firstColumn(section("docs/core.md", "Preset and migration error codes")).sort())
+    .toEqual([...PRESET_ERROR_CODES, ...MIGRATION_ERROR_CODES].sort())
+})
+
+it("warns that relayEvents is for host infrastructure only (C12)", () => {
+  const events = section("docs/publication.md", "Events").map(token => token.raw).join("")
+  expect(events).toContain("`relayEvents` is for host infrastructure only")
 })
