@@ -36,12 +36,21 @@ Alfredo aprovou a [spec 002](../specs/002-design-core.md#decisões-aprovadas-d-0
 
 Alfredo aprovou a [spec 003](../specs/003-design-publication.md#decisões-aprovadas) com todas as recomendações. Motivo: contrato mínimo compatível com a 0.2.0 e com D01/D03, e prova de concorrência real numa entrega própria com banco.
 
-- O núcleo segue sem persistência nem autenticação. `./publication` define as portas (repositório, política, relógio, sink de eventos) e traz um adapter em memória e uma suíte de conformidade exportada. O adapter PostgreSQL fica para a 0.4.0.
+- O núcleo segue sem persistência nem autenticação. `./publication` define as portas (repositório, política, relógio, sink de eventos) e traz um adapter em memória e uma suíte de conformidade exportada. O adapter PostgreSQL de referência saiu na 0.4.0, em `./postgres`.
 - Rascunho: um por contexto, com `draftVersion` contínuo. Gravar e publicar são comparar-e-gravar atômicos na porta. Conflito explícito, sem três vias nem rebase.
 - Eventos: outbox gravada no commit, tentativa imediata e `relayEvents` só para a infraestrutura do host. Entrega pelo menos uma vez, com deduplicação por organização, superfície e revisão.
 - Presets materializados no perfil; migrações de padrão num registro separado do manifesto; novos códigos em uniões próprias; `ERROR_CODES` inalterado.
 - Versões de dados guardados: mais antiga que a suportada → `migration.required`; mais nova que a biblioteca → `schema.unsupported-version`.
 - A correção das origens do Hybrid exigirem versão sai na 0.3.0, com nota de migração.
+
+### Seguimentos da 0.4.0 (2026-12-21)
+
+Alfredo decidiu os itens 2–4 da [issue #4](https://github.com/alfredo-petri/morphic/issues/4#issuecomment-7909667806); a [spec 004](../specs/004-design-follow-ups.md) registra a emenda à 003. Motivo: rastreabilidade e não comparar dados que a biblioteca não entende.
+
+- `compare` do serviço confere os dois lados contra o manifesto: versão mais nova → `schema.unsupported-version`, mesmo com os lados iguais. `diffDesign` não muda.
+- `restoredFrom` aponta para a restauração mais recente; edições, presets e migrações do rascunho aberto o preservam até a revisão e o evento.
+- Na porta, `before` ou `limit` fora de inteiro seguro dão página vazia, com paridade memória × PostgreSQL na suíte de conformidade.
+- `effective` com Hybrid ativo: decidido, implementação em consulta (ver a spec 004).
 
 ## Por que separar
 

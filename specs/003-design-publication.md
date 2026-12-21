@@ -230,7 +230,7 @@ runDesignRepositoryConformance(create: () => DesignRepository | Promise<DesignRe
   2. `migration.required` ou `schema.unsupported-version`;
   3. `publication.invalid` (esquema ou contexto);
   4. `draft.conflict`.
-- **Comparar.** `from` e `to` aceitam `"draft"`, `"head"` ou um número. Os erros possíveis são `draft.not-found`, `revision.not-found`, `migration.required` e `publication.invalid`.
+- **Comparar.** `from` e `to` aceitam `"draft"`, `"head"` ou um número. Os erros possíveis são `draft.not-found`, `revision.not-found`, `migration.required`, `schema.unsupported-version` e `publication.invalid`. Desde a [spec 004](004-design-follow-ups.md#emendas) (E1), cada lado é conferido contra o manifesto antes de `diffDesign`.
 - **Códigos.** `PUBLICATION_ERROR_CODES`:
   - `publication.unauthorized`, `publication.conflict`, `publication.invalid`, `publication.unchanged` e `publication.context-mismatch`;
   - `draft.conflict`, `draft.not-found` e `draft.exists`;

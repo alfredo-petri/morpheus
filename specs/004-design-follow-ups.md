@@ -19,11 +19,15 @@ Aplicar as três decisões da #4 sobre comparação, `effective` e `restoredFrom
 
 Cada critério com mudança de comportamento tem um commit `test(...)` vermelho antes da correção.
 
-- [ ] **F1 · Versões mais novas em `compare` (E1).** Revisões gravadas direto na porta com a mesma versão de padrão `1.1.0` nos dois lados, ou só num deles, dão `schema.unsupported-version` com os erros de cada lado. Versão mais antiga igual nos dois lados continua comparável. `diffDesign` dos mesmos snapshots continua devolvendo as mudanças.
+- [x] **F1 · Versões mais novas em `compare` (E1).** Revisões gravadas direto na porta com a mesma versão de padrão `1.1.0` nos dois lados, ou só num deles, dão `schema.unsupported-version` com os erros de cada lado. Versão mais antiga igual nos dois lados continua comparável. `diffDesign` dos mesmos snapshots continua devolvendo as mudanças.
+  - Evidência: [publication-service](../test/publication-service.test.ts).
 - [ ] **F2 · `effective` com Hybrid (E2).** Aguarda consulta.
-- [ ] **F3 · `restoredFrom` (E3).** Restaurar `k1`, editar, aplicar preset, restaurar `k2` com `replace` e publicar: o rascunho mantém `k1` até a segunda restauração; revisão e evento trazem `k2`. A edição seguinte à publicação traz `null`. Sem vermelho esperado: o comportamento já existe e o teste o fixa.
-- [ ] **F4 · Guarda de página na porta (E4).** Caso novo na suíte de conformidade com `before` `1.5`, `NaN`, `Infinity`, `1e19`, `0` e `-1`, e `limit` `1.5`, `NaN` e `Infinity`, em `revisions` e `pendingEvents`; memória e PostgreSQL passam.
-- [ ] **F5 · Documentação.** Comando de promoção com banco no [desenvolvimento](../aicontext/desenvolvimento.md); linha da 0.4.0 na [arquitetura](../aicontext/arquitetura.md#publicação-presets-e-migração-2026-12-21); `before` não inteiro no `CHANGELOG.md` e em `releases.md`; cabeçalho da spec 003; manual com E1, E3 e E4.
+- [x] **F3 · `restoredFrom` (E3).** Restaurar `k1`, editar, aplicar preset, restaurar `k2` com `replace` e publicar: o rascunho mantém `k1` até a segunda restauração; revisão e evento trazem `k2`. A edição seguinte à publicação traz `null`. Sem vermelho esperado: o comportamento já existe e o teste o fixa.
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **F4 · Guarda de página na porta (E4).** Caso novo na suíte de conformidade com `before` `1.5`, `NaN`, `Infinity`, `1e19`, `0` e `-1`, e `limit` `1.5`, `NaN` e `Infinity`, em `revisions` e `pendingEvents`; memória e PostgreSQL passam.
+  - Evidência: [conformance](../src/publication/conformance.ts), [memória](../test/conformance.test.ts) e [PostgreSQL](../test/postgres/conformance.test.ts).
+- [x] **F5 · Documentação.** Comando de promoção com banco no [desenvolvimento](../aicontext/desenvolvimento.md); linha da 0.4.0 na [arquitetura](../aicontext/arquitetura.md#publicação-presets-e-migração-2026-12-21); `before` não inteiro no `CHANGELOG.md` (o `releases.md` já estava certo); cabeçalho da spec 003; manual com E1, E3 e E4.
+  - Evidência: [publication.md](../docs/publication.md), [desenvolvimento](../aicontext/desenvolvimento.md), [arquitetura](../aicontext/arquitetura.md) e [CHANGELOG](../CHANGELOG.md).
 - [ ] **F6 · Versão.** Changeset `minor` (0.5.0) e `dist/` igual ao build limpo. A data entra no `CHANGELOG.md` só na promoção.
 
 ## Versão

@@ -89,6 +89,7 @@ Pass the ports to `createDesignPublication({ repository, policy, clock, events, 
 - **`DesignRepository`** stores revisions, the draft and pending events per organization and surface. Two methods **must be atomic compare-and-set operations**, or concurrent sessions overwrite each other:
   - `saveDraft(context, draft, { draftVersion })` writes only if the stored draft version is the expected one (`null`: no draft yet) and increments it.
   - `commitPublication(context, commit)` checks the expected head and draft version, requires the revision number to be the head plus one, appends the revision, closes the draft (version plus one, `base` set to the new revision, same content) and stores the event as pending, all in one step.
+  - `revisions(context, { before, limit })` and `pendingEvents({ limit })` return an empty page when `before` is not a positive safe integer or `limit` is not a safe integer (since v0.5.0). The service validates both before calling, so this matters only to direct calls.
   - Return copies, never live objects. Run `runDesignRepositoryConformance(() => createYourRepository())` in your tests: it returns `{ passed, failed }` and needs no test framework.
 - **`PublicationPolicy`** answers `authorize({ action, context, actor })` with `{ allowed }`. It is asked on every call, before any data is read, so revoking a permission takes effect on the next call.
 - **`Clock`** returns the publication instant; revisions store it as ISO 8601 UTC.
@@ -125,7 +126,11 @@ Revision numbers and draft versions are positive safe integers. Any other number
 
 `restore` checks `publication.unauthorized`, `revision.not-found`, `draft.conflict` (the expected draft version differs), then `draft.exists` (an open draft needs `replace: true` to be discarded), then versions. A stale session must reread before it can confirm discarding a draft. The restored draft has the revision's content, `base` at the current head and `restoredFrom`; publishing it appends a new revision. Revisions never change.
 
+`restoredFrom` names the most recent restore: restoring another revision into the open draft replaces it, while edits, presets and migrations of that draft keep it, so the revision and its event carry the value the draft has when published. After a publication the next save starts a draft with `restoredFrom: null`.
+
 `applyPreset` checks `publication.unauthorized`, `draft.conflict`, `draft.not-found` (no open draft and no head), versions, then `publication.invalid` with preset or validation errors. `saveDraft` checks `publication.unauthorized`, versions, `publication.invalid` and `draft.conflict`.
+
+`compare` checks `publication.unauthorized`, `draft.not-found` or `revision.not-found` for each side, then `schema.unsupported-version` when either side has a `schemaVersion` or pattern version newer than your manifest, even if both sides agree (since v0.5.0); each error has `reason.side`, `from` or `to`. Then come the checks of `diffDesign` between the two sides: `migration.required` when their versions differ, and `publication.invalid` for schema or context errors. Two sides with the same older version are still compared.
 
 ## Events
 
@@ -147,7 +152,7 @@ Every read and write is keyed by the trusted organization and surface. A configu
 
 ## Versions
 
-Stored data with an older `schemaVersion` or pattern version than this release supports returns `migration.required`; a newer one returns `schema.unsupported-version`. A missing pattern version is a validation error (`pattern.version-mismatch` inside `publication.invalid`). Revisions are never migrated in place.
+Stored data with an older `schemaVersion` or pattern version than this release supports returns `migration.required`; a newer one returns `schema.unsupported-version`. `compare` is the exception for older data: it compares two sides of the same older version and requires a migration only when their versions differ. A missing pattern version is a validation error (`pattern.version-mismatch` inside `publication.invalid`). Revisions are never migrated in place.
 
 When you upgrade to a release or manifest with new pattern versions, the published head stays blocked until you migrate it:
 
