@@ -111,7 +111,7 @@ The resolution contains `context`, `pattern`, a copy of `identity`, `tokens`, `c
 - Every stored profile is validated, active or not. A suspended preference is kept; an invalid one is an error. Requesting bento in the Editorial profile fails; keeping bento in the Product profile while Editorial is active succeeds.
 - Defaults fill absent choices only. They never replace an invalid choice. If the renderer cannot draw a default the active pattern needs, choose a drawable variant in the profile.
 - Versions are exact. A configuration that names another pattern version or schema version is blocked until you migrate it explicitly.
-- Hybrid never references itself or another hybrid. Its own controls apply; the profiles of its sources are suspended. Typography and rhythm come from the shared identity.
+- Hybrid never references itself or another hybrid. Its own controls apply; the profiles of its sources are suspended. The shared identity prevails: identity requirements of a source pattern, such as the Editorial `radius` limit, apply only when that pattern is active, not to its sections inside Hybrid. Typography and rhythm come from the shared identity.
 - Configuration never contains code, free CSS, unknown keys or non-finite numbers. IDs start with a letter and use letters, digits, `_` and `-`.
 - Contrast is measured on the emitted 8-bit sRGB colors in both themes and compared unrounded: text on background and text on brand at 4.5:1, brand used as large text on background at 3:1, and the focus indicator on the background at 3:1. A failing pair rejects the identity; colors are never adjusted automatically.
 

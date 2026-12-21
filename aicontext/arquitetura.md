@@ -20,7 +20,7 @@
 Alfredo aprovou a [spec 002](../specs/002-design-core.md#decisões-aprovadas-d-002) e o plano com a opção A em D01–D08. Motivo: reversibilidade apenas com a configuração validada, contrato mínimo e uma única coordenada Git.
 
 - Preferências autocontidas por contexto, padrão e seção; resolvedor puro com sucesso ou erros tipados (D01).
-- Hybrid com escolhas próprias que referenciam um padrão concreto por seção, sem recursão (D02).
+- Hybrid com escolhas próprias que referenciam um padrão concreto por seção, sem recursão (D02). A identidade comum prevalece: requisitos de identidade das origens não se aplicam às seções Hybrid (decisão posterior de Alfredo, 2026-12-20).
 - Versões exatas de esquema e padrões; preferências guardadas validadas; obsoletas bloqueadas até migração explícita (D03).
 - Cores OKLCH opacas, saída sRGB, pares explícitos; contraste insuficiente rejeitado com diagnóstico, sem ajuste automático (D04). Texto sobre a marca: branco ou preto puro, o de maior contraste (decisão posterior de Alfredo, 2026-12-20).
 - Adapter CSS devolve mapas de variáveis por tema e movimento; o host aplica e remove no contêiner da superfície (D05).

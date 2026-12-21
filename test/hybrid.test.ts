@@ -73,6 +73,15 @@ it("restores the mixed composition after visiting Editorial", () => {
   expect(ok(resolveDesign(input(withActive(mixed, "hybrid"))))).toEqual(first)
 })
 
+it("keeps the shared identity in Hybrid: Editorial sections do not apply Editorial identity limits", () => {
+  const wide = { ...mixed, identity: { ...mixed.identity, radius: 24 } }
+  const hybrid = ok(resolveDesign(input(wide)))
+  expect(hybrid.sections.find(section => section.id === "notes")).toMatchObject({ pattern: "editorial", variant: "list" })
+  expect(hybrid.tokens.radius.$value.value).toBe(24)
+  const editorial = resolveDesign(input(withActive(wide, "editorial")))
+  expect(!editorial.ok && editorial.errors).toContainEqual(expect.objectContaining({ code: "identity.incompatible", path: ["identity", "radius"] }))
+})
+
 it("uses the hybrid defaults for sections without a choice", () => {
   const config = { ...mixed, preferences: { hybrid: {} } }
   expect(ok(resolveDesign(input(config))).sections.map(({ pattern, variant }) => [pattern, variant])).toEqual([
