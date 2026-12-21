@@ -10,6 +10,9 @@ export interface RehearsalArgs {
 
 export function parseRehearsalArgs(argv: readonly string[]): RehearsalArgs {
   const source = argv.find(arg => arg.startsWith("--source="))?.slice("--source=".length)
+  if (source?.includes("#")) {
+    throw new Error("--source must not have a fragment: the rehearsal installs the tag v<version> of package.json")
+  }
   return { keep: argv.includes("--keep"), ...(source === undefined ? {} : { source }) }
 }
 
