@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { DesignConfig, DesignContext, HostCapabilities } from "../src/core/index.ts"
+import type { DesignConfig, DesignContext, HostCapabilities, PresetRegistry } from "../src/core/index.ts"
 import { diffDesign, referenceManifest } from "../src/core/index.ts"
 import type {
   DesignEventSink,
@@ -12,7 +12,7 @@ import { createDesignPublication, createInMemoryDesignRepository } from "../src/
 import { capabilities, context, deepFreeze, profiles } from "./fixtures.ts"
 import { allow, barrier, clock, collect, editedX } from "./publication-helpers.ts"
 
-function setup(overrides: { repository?: DesignRepository; policy?: PublicationPolicy; events?: DesignEventSink } = {}) {
+function setup(overrides: { repository?: DesignRepository; policy?: PublicationPolicy; events?: DesignEventSink; presets?: PresetRegistry } = {}) {
   const repository = overrides.repository ?? createInMemoryDesignRepository()
   const events = collect()
   const service = createDesignPublication({
@@ -21,6 +21,7 @@ function setup(overrides: { repository?: DesignRepository; policy?: PublicationP
     clock,
     events: overrides.events ?? events,
     manifest: referenceManifest,
+    ...(overrides.presets ? { presets: overrides.presets } : {}),
   })
   return { repository, service, events }
 }
@@ -206,6 +207,38 @@ describe("C5: restore", () => {
     const published = await service.publish({ context, actor: "ana", capabilities, expectedHead: 2, expectedDraftVersion: 5 })
     expect(published).toMatchObject({ ok: true, value: { revision: { number: 3, previous: 2, restoredFrom: 1, config: profiles } } })
     expect(events.delivered.at(-1)).toMatchObject({ revision: 3, previous: 2, restoredFrom: 1 })
+  })
+
+  it("F3 (spec 004): keeps restoredFrom through edits, presets and migrations and points it to the latest restore", async () => {
+    const presets = { presets: [{ id: "calm-reading", version: "1.0.0", pattern: "editorial", patternVersion: "1.0.0", activate: true, controls: { readingWidth: 64 } }] }
+    const { service, events } = setup({ presets })
+    const session = { context, actor: "ana" }
+    const rounder = (radius: number) => deepFreeze({ ...profiles, identity: { ...profiles.identity, radius } })
+    await publishFirst(service)
+    await service.saveDraft({ ...session, config: editedX, expectedDraftVersion: 2 })
+    await service.publish({ ...session, capabilities, expectedHead: 1, expectedDraftVersion: 3 })
+
+    const steps = [
+      await service.restore({ ...session, revision: 1, expectedDraftVersion: 4 }),
+      await service.saveDraft({ ...session, config: rounder(8), expectedDraftVersion: 5 }),
+      await service.applyPreset({ ...session, capabilities, preset: { id: "calm-reading", version: "1.0.0" }, mode: "merge", expectedDraftVersion: 6 }),
+      await service.saveDraft({ ...session, config: rounder(10), expectedDraftVersion: 7, origin: "migration" }),
+      await service.restore({ ...session, revision: 2, expectedDraftVersion: 8, replace: true }),
+      await service.saveDraft({ ...session, config: rounder(12), expectedDraftVersion: 9 }),
+    ]
+    expect(steps.map(step => step.ok && [step.value.origin, step.value.restoredFrom])).toEqual([
+      ["restore", 1], ["edit", 1], ["preset", 1], ["migration", 1], ["restore", 2], ["edit", 2],
+    ])
+    const published = await service.publish({ ...session, capabilities, expectedHead: 2, expectedDraftVersion: 10 })
+    expect(published).toMatchObject({ ok: true, value: { revision: { number: 3, restoredFrom: 2 } } })
+    expect(events.delivered.at(-1)).toMatchObject({ revision: 3, restoredFrom: 2 })
+
+    // The closed draft mirrors revision 3; the next edit starts a draft that was not restored.
+    const next = await service.saveDraft({ ...session, config: rounder(14), expectedDraftVersion: 11 })
+    expect(next.ok && next.value.restoredFrom).toBe(null)
+    const fourth = await service.publish({ ...session, capabilities, expectedHead: 3, expectedDraftVersion: 12 })
+    expect(fourth).toMatchObject({ ok: true, value: { revision: { number: 4, restoredFrom: null } } })
+    expect(events.delivered.at(-1)).toMatchObject({ revision: 4, restoredFrom: null })
   })
 
   it("requires a migration to restore a revision of an older pattern version", async () => {
