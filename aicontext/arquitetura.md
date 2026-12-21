@@ -60,6 +60,14 @@ Alfredo decidiu que a biblioteca passa a se chamar Morpheus e que todas as refer
 - Linhas e JSON persistidos não mudam. Configurações, revisões e eventos guardados não contêm o nome; tabelas `design_*`, colunas, chaves de trava (a linha de rascunho), hashes, discriminadores e papéis ficam inalterados. O nome padrão do schema PostgreSQL muda para `morpheus` e localiza os dados: quem usa o schema padrão anterior precisa renomeá-lo antes de aplicar o DDL padrão ou iniciar a 0.6.0, ou continuar passando o nome explicitamente nas duas chamadas; aplicar o DDL padrão antes cria um schema novo vazio, e o guia da 0.6.0 documenta detecção, recuperação e rollback. Papéis e grants existentes acompanham o schema no rename. A extensão DTCG dos tokens passa a ser `io.github.alfredo-petri.morpheus`.
 - A 0.6.0 documenta a migração em inglês no manual e declara a quebra de contrato em 0.x.
 
+### Propostas da M3 (spec 005) — aguardando aprovação
+
+A [spec 005](../specs/005-editor-adapters.md) está em proposta consolidada para revalidação; nada disto é decisão vigente nem aprovação integral, e cada ponto só vale depois de aprovação explícita.
+
+- **Q03 · Emenda proposta à D05:** `toCssText` (`./css`) aceita seletores do código do host em gramática restrita própria, separada da mídia estruturada, sem emitir seletor padrão nem `:root`. Mantém o princípio da D05 (o host escolhe o contêiner e aplica), ampliando a letra para permitir a folha de estilo do host.
+- **Q20 · `fromSrgbHex` proposto em `./core`:** função pura aditiva, sem novo código de erro, entrada `#rrggbb`, retorno de resultado, conversão sRGB→OKLCH documentada e testada. A API pública de `./core` da 0.5.0 não muda de comportamento.
+- **D-029 · Preferências do editor propostas:** `EditorPreferences`, fora de `DesignConfig`, em camadas host → organização → usuário, com escopos, valores permitidos, padrão recomendado, validação, fallback e testes de padrão, override e inválido; garantias de contraste AA, movimento reduzido do sistema, isolamento, autorização e confirmação prevalecem sobre qualquer preferência. Reaproveita os controles e tokens existentes, sem duplicar implementação.
+
 ## Por que separar
 
 2026-12-20: repositório próprio desde o início para não impor banco, estilos ou framework do consumidor. O módulo `/tema` de `@nandobfer/integracoes` é candidato a adapter opcional; avaliar por testes antes de importar. O leitor documental nasce aqui para evitar três cópias do mesmo protocolo, fora do núcleo visual.
