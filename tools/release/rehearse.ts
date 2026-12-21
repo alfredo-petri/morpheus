@@ -24,6 +24,9 @@ function check(condition: unknown, message: string): asserts condition {
 }
 
 if (!source) check(run(root, "git", ["status", "--porcelain"]) === "", "the working tree must be clean so HEAD is what gets installed")
+// The PostgreSQL example needs a disposable database; locally: node tools/postgres/run.ts -- pnpm release:rehearse
+const database = process.env.MORPHIC_TEST_DATABASE_URL
+check(database, "MORPHIC_TEST_DATABASE_URL must point at a disposable PostgreSQL 18 database for the PostgreSQL example")
 const work = mkdtempSync(join(tmpdir(), "morphic-rehearsal-"))
 let commit = ""
 const report: string[] = []
@@ -65,7 +68,9 @@ try {
   check(JSON.stringify(examples.sort()) === JSON.stringify(Object.keys(EXAMPLES).sort()), `examples in ${tag} differ from the rehearsal markers`)
   for (const file of examples) writeFileSync(join(consumer, file.slice("examples/".length)), readExample(remote, tag, file))
   run(consumer, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
-  run(consumer, "pnpm", ["add", store, "--save-dev", `typescript@${pkg.devDependencies.typescript}`, `@types/node@${pkg.devDependencies["@types/node"]}`])
+  // The host's own driver for the PostgreSQL example; a dev dependency here so it is not counted as Morphic's cost.
+  const exact = (name: string) => `${name}@${pkg.devDependencies[name]?.replace(/^\^/, "")}`
+  run(consumer, "pnpm", ["add", store, "--save-dev", exact("typescript"), exact("@types/node"), exact("pg"), exact("@types/pg")])
 
   const installed = join(consumer, "node_modules", pkg.name)
   const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"))
@@ -101,7 +106,8 @@ try {
   const verify = (label: string) => {
     run(consumer, "pnpm", ["exec", "tsc", "-p", "."])
     for (const [file, marker] of Object.entries(EXAMPLES)) {
-      const output = run(consumer, process.execPath, [file.slice("examples/".length)])
+      const output = execFileSync(process.execPath, [file.slice("examples/".length)],
+        { cwd: consumer, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, DATABASE_URL: database } })
       check(output.includes(marker), `${label}: ${file} did not print ${marker}`)
     }
     report.push(`${label}: types checked, ${Object.keys(EXAMPLES).length} examples ran with their markers`)

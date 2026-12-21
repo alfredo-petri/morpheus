@@ -1,5 +1,6 @@
 // Local database tests: starts a disposable PostgreSQL with `docker --context rootless`, runs
-// `pnpm test:postgres` against it and removes the container. Usage: node tools/postgres/run.ts
+// `pnpm test:postgres` (or the command after `--`) with MORPHIC_TEST_DATABASE_URL and removes the
+// container. Usage: node tools/postgres/run.ts [-- pnpm release:rehearse]
 import { execFileSync, spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 
@@ -31,7 +32,10 @@ if (import.meta.main) {
       execFileSync("sleep", ["0.5"])
     }
     const url = `postgres://postgres:${password}@127.0.0.1:${port}/postgres`
-    status = spawnSync("pnpm", ["test:postgres", ...process.argv.slice(2)], {
+    // Default: the database tests. After `--`, any command, such as `pnpm release:rehearse`.
+    const separator = process.argv.indexOf("--")
+    const [command = "pnpm", ...args] = separator >= 0 ? process.argv.slice(separator + 1) : ["pnpm", "test:postgres", ...process.argv.slice(2)]
+    status = spawnSync(command, args, {
       stdio: "inherit",
       env: { ...process.env, MORPHIC_TEST_DATABASE_URL: url },
     }).status ?? 1

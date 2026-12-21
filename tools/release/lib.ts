@@ -19,6 +19,7 @@ export function parseRehearsalArgs(argv: readonly string[]): RehearsalArgs {
 export const EXAMPLES: Readonly<Record<string, string>> = {
   "examples/reversible.ts": "--morphic-duration",
   "examples/publication.ts": "DesignRevisionPublished example-org/public #3",
+  "examples/postgres.ts": "published revision 1 on PostgreSQL; 1 event delivered",
 }
 
 /** Compiled files behind every `exports` entry; they must be in the tagged tree and the installation. */
