@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS ${s}.design_revision (
   organization text NOT NULL,
   surface text NOT NULL CHECK (surface IN ('public', 'admin')),
   number integer NOT NULL CHECK (number > 0),
-  previous integer CHECK ((number = 1 AND previous IS NULL) OR previous = number - 1),
+  previous integer CHECK ((number = 1 AND previous IS NULL) OR (number > 1 AND previous IS NOT NULL AND previous = number - 1)),
   config jsonb NOT NULL,
   published_at timestamptz NOT NULL,
   actor text NOT NULL,
