@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { dependencyCountFailures, hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
+import { dependencyCountFailures, ENTRY_POINTS, EXAMPLES, hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
 
 const root = join(import.meta.dirname, "../..")
 const { keep, source } = parseRehearsalArgs(process.argv.slice(2))
@@ -42,7 +42,7 @@ try {
     report.push(`commit ${commit}`, `tag ${tag} (temporary repository only)`)
   }
   const tree = run(remote, "git", ["ls-tree", "-r", "--name-only", tag]).split("\n")
-  for (const file of ["dist/core/index.js", "dist/core/index.d.ts", "dist/css/index.js", "dist/css/index.d.ts"]) {
+  for (const file of ENTRY_POINTS) {
     check(tree.includes(file), `${file} is missing from ${tag}`)
   }
   const tagged = JSON.parse(run(remote, "git", ["show", `${tag}:package.json`]))
@@ -58,9 +58,12 @@ try {
   writeFileSync(join(consumer, "package.json"), `${JSON.stringify({ name: "rehearsal-consumer", private: true, type: "module" }, null, 2)}\n`)
   writeFileSync(join(consumer, "tsconfig.json"), `${JSON.stringify({
     compilerOptions: { strict: true, target: "ES2024", module: "NodeNext", noEmit: true, skipLibCheck: false, types: ["node"] },
-    include: ["index.ts"],
+    include: ["*.ts"],
   }, null, 2)}\n`)
-  writeFileSync(join(consumer, "index.ts"), readExample(remote, tag, "examples/reversible.ts"))
+  // Every example comes from the tagged tree, so the rehearsal proves the tag, not the local checkout.
+  const examples = tree.filter(file => /^examples\/[^/]+\.ts$/.test(file))
+  check(JSON.stringify(examples.sort()) === JSON.stringify(Object.keys(EXAMPLES).sort()), `examples in ${tag} differ from the rehearsal markers`)
+  for (const file of examples) writeFileSync(join(consumer, file.slice("examples/".length)), readExample(remote, tag, file))
   run(consumer, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
   run(consumer, "pnpm", ["add", store, "--save-dev", `typescript@${pkg.devDependencies.typescript}`, `@types/node@${pkg.devDependencies["@types/node"]}`])
 
@@ -77,7 +80,7 @@ try {
     [...readFileSync(join(installed, file), "utf8").matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map(match => match[1] ?? ""))
   const external = [...new Set(specifiers.filter(specifier => !specifier.startsWith(".")))]
   check(external.every(specifier => specifier === "zod"), `entry points import ${external.join(", ")}`)
-  report.push(`import graph of core and css: relative modules and ${external.join(", ")}`)
+  report.push(`import graph of the entry points: relative modules and ${external.join(", ")}`)
 
   // Installed dependency cost (D06), separate from the import graph.
   const tree2 = JSON.parse(run(consumer, "pnpm", ["list", "--prod", "--json", "--depth", "Infinity"]))
@@ -97,9 +100,11 @@ try {
 
   const verify = (label: string) => {
     run(consumer, "pnpm", ["exec", "tsc", "-p", "."])
-    const output = run(consumer, process.execPath, ["index.ts"])
-    check(output.includes("--morphic-duration"), `${label}: example output lacks CSS variables`)
-    report.push(`${label}: types checked, example ran`)
+    for (const [file, marker] of Object.entries(EXAMPLES)) {
+      const output = run(consumer, process.execPath, [file.slice("examples/".length)])
+      check(output.includes(marker), `${label}: ${file} did not print ${marker}`)
+    }
+    report.push(`${label}: types checked, ${Object.keys(EXAMPLES).length} examples ran with their markers`)
   }
   verify("git tag install")
   rmSync(join(consumer, "node_modules"), { recursive: true, force: true })
