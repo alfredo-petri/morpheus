@@ -73,3 +73,11 @@ it("warns that relayEvents is for host infrastructure only (C12)", () => {
   const events = section("docs/publication.md", "Events").map(token => token.raw).join("")
   expect(events).toContain("`relayEvents` is for host infrastructure only")
 })
+
+it("documents the PostgreSQL example verbatim; the database project runs it (C16)", () => {
+  const code = section("docs/postgres.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/postgres.ts"))
+  expect(read("docs/INDEX.md")).toContain("(postgres.md)")
+  expect(read("test/postgres/example.test.ts")).toContain("examples/postgres.ts")
+})
