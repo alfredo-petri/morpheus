@@ -1,6 +1,6 @@
 # Releases
 
-## 0.3.0
+## 0.3.0 — 2026-12-21
 
 ### Minor Changes
 
