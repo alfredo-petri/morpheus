@@ -47,12 +47,14 @@ describe("C15: real concurrency on PostgreSQL", () => {
   })
 
   it("serializes N publications and N draft writes against the same state without gaps", async () => {
+    // Every writer proposes a different configuration, so no round can be unchanged.
+    const distinct = (motion: number) => ({ ...profiles, identity: { ...profiles.identity, motion } })
     const { service, repository } = await setup()
     let version: number | null = null
     let head: number | null = null
     for (let round = 0; round < 3; round++) {
       const saves = await Promise.all(Array.from({ length: N }, (_, index) =>
-        service.saveDraft({ context, actor: `writer-${index}`, config: configFor(context, round + index), expectedDraftVersion: version })))
+        service.saveDraft({ context, actor: `writer-${index}`, config: distinct(round * N + index), expectedDraftVersion: version })))
       expect(winners(saves)).toBe(1)
       const saved = saves.find(result => result.ok)
       if (!saved?.ok) throw new Error("no winner")
