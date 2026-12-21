@@ -47,6 +47,16 @@ it("describes the packaged version in the release notes and migration guide", ()
   expect(read("docs/INDEX.md")).toContain("(core.md)")
 })
 
+it("pins the install and clone commands of the README and core guide to the packaged version", () => {
+  const tag = `v${pkg.version}`
+  const install = `git+https://github.com/alfredo-petri/morphic.git#${tag}`
+  const commands = (text: string) => [...text.matchAll(/pnpm add '([^']+)'/g)].map(match => match[1])
+  expect(read("README.md")).toContain(`**${tag}**`)
+  expect(commands(read("README.md"))).toEqual([install])
+  expect([...read("README.md").matchAll(/git clone --branch (\S+)/g)].map(match => match[1])).toEqual([tag])
+  expect(commands(read("docs/core.md"))).toEqual([install])
+})
+
 it("documents that a malformed host input throws, as resolveDesign does (issue #2, item 11)", () => {
   // Only `config` is deserialized data; the input object itself comes from the host.
   expect(() => resolveDesign(null as never)).toThrow(TypeError)
