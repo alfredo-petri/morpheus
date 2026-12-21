@@ -5,13 +5,13 @@
 // Promotion: node tools/release/rehearse.ts --source=git+https://github.com/alfredo-petri/morphic.git
 // installs the real tag v<version> from that URL instead of a temporary copy of HEAD.
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
 
 const root = join(import.meta.dirname, "../..")
-const keep = process.argv.includes("--keep")
-const source = process.argv.find(arg => arg.startsWith("--source="))?.slice("--source=".length)
+const { keep, source } = parseRehearsalArgs(process.argv.slice(2))
 const pkg: { name: string; version: string; devDependencies: Record<string, string> } =
   JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const tag = `v${pkg.version}`
@@ -47,7 +47,7 @@ try {
   }
   const tagged = JSON.parse(run(remote, "git", ["show", `${tag}:package.json`]))
   check(tagged.version === pkg.version, `package.json in ${tag} has ${tagged.version}`)
-  check(new RegExp(`^## ${pkg.version.replaceAll(".", "\\.")}\\b`, "m").test(run(remote, "git", ["show", `${tag}:CHANGELOG.md`])),
+  check(hasReleaseHeading(run(remote, "git", ["show", `${tag}:CHANGELOG.md`]), pkg.version),
     `CHANGELOG.md in ${tag} has no ${pkg.version} note`)
 
   // Clean consumer outside the workspace: no links, none of the producer's dev dependencies.
@@ -59,7 +59,7 @@ try {
     compilerOptions: { strict: true, target: "ES2024", module: "NodeNext", noEmit: true, skipLibCheck: false, types: ["node"] },
     include: ["index.ts"],
   }, null, 2)}\n`)
-  copyFileSync(join(root, "examples/reversible.ts"), join(consumer, "index.ts"))
+  writeFileSync(join(consumer, "index.ts"), readExample(root, remote, tag, "examples/reversible.ts"))
   run(consumer, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
   run(consumer, "pnpm", ["add", store, "--save-dev", `typescript@${pkg.devDependencies.typescript}`, `@types/node@${pkg.devDependencies["@types/node"]}`])
 
