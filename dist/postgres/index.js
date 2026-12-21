@@ -59,6 +59,8 @@ CREATE OR REPLACE TRIGGER design_revision_no_truncate BEFORE TRUNCATE ON ${s}.de
 const json = (value) => (typeof value === "string" ? JSON.parse(value) : value);
 const integer = (value) => (value === null || value === undefined ? null : Number(value));
 const UTC = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
+/** Revision numbers and draft versions are positive safe integers; anything else matches no row. */
+const isNumber = (value) => Number.isSafeInteger(value) && value > 0;
 function isUniqueViolation(error) {
     return typeof error === "object" && error !== null && error.code === "23505";
 }
@@ -100,6 +102,8 @@ export function createPostgresDesignRepository(client, options = {}) {
             return rows[0] ? revision(rows[0]) : null;
         },
         async revision({ organization, surface }, number) {
+            if (!isNumber(number))
+                return null;
             const { rows } = await client.query(`SELECT ${revisionColumns}, config FROM ${s}.design_revision WHERE organization = $1 AND surface = $2 AND number = $3::bigint`, [organization, surface, number]);
             return rows[0] ? revision(rows[0]) : null;
         },
@@ -114,6 +118,8 @@ export function createPostgresDesignRepository(client, options = {}) {
             return rows[0] ? draft(rows[0]) : null;
         },
         async saveDraft({ organization, surface }, data, expected) {
+            if (expected.draftVersion !== null && !isNumber(expected.draftVersion))
+                return conflict(client, organization, surface);
             const values = [organization, surface, JSON.stringify(data.config), data.base, data.state, data.origin, data.restoredFrom];
             const { rows } = expected.draftVersion === null
                 ? await client.query(`INSERT INTO ${s}.design_draft (organization, surface, draft_version, config, base, state, origin, restored_from)
@@ -160,6 +166,8 @@ export function createPostgresDesignRepository(client, options = {}) {
             return deepFreeze(rows.map(row => json(row.event)));
         },
         async markDelivered({ organization, surface, revision: number }) {
+            if (!isNumber(number))
+                return;
             await client.query(`UPDATE ${s}.design_outbox SET delivered_at = now()
           WHERE organization = $1 AND surface = $2 AND revision = $3 AND delivered_at IS NULL`, [organization, surface, number]);
         },
