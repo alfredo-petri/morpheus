@@ -142,7 +142,9 @@ Errors in the trusted context, the manifest or the capabilities stop validation 
 
 ## Comparison
 
-`diffDesign(before, after)` compares two stored configurations of the same organization, surface, schema and pattern versions. It returns `{ ok: true, value }` with changes sorted by path, each `{ path, kind, before?, after?, effective }`, where `kind` is `added`, `removed` or `changed`. A change stops at the first level missing on one side, such as a whole new profile. `effective` is true for identity, `activePattern`, versions and the profile of the active pattern; a change to a suspended profile is not effective.
+`diffDesign(before, after, options?)` compares two stored configurations of the same organization, surface, schema and pattern versions. It returns `{ ok: true, value }` with changes sorted by path, each `{ path, kind, before?, after?, effective }`, where `kind` is `added`, `removed` or `changed`. A change stops at the first level missing on one side, such as a whole new profile. `effective` is true for identity, `activePattern`, versions and the profile of the active pattern; a change to a suspended profile is not effective.
+
+Since v0.5.0 you may pass `options` as `{ manifest }`. With an active Hybrid, `effective` is also true for changes to the profiles of the sources used by its sections: those named by the Hybrid's section defaults in the manifest or chosen in the Hybrid profile's `sections`. A control of a source keeps the ID of a control the Hybrid defines itself, so changes to that source control are not effective. The shared identity keeps its priority. Without `manifest`, or with a concrete active pattern, the rule above applies unchanged; `resolveDesign` and its `suspended` list are not affected.
 
 Different contexts return `context.mismatch`. A different `schemaVersion`, or one pattern at two versions, returns `migration.required`; migrate first. A `schemaVersion` newer than this release returns `schema.unsupported-version`.
 

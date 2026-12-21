@@ -126,7 +126,7 @@ Alfredo aprovou em 2026-12-21 todas as recomendações. Motivo geral: contrato m
 ### Funções puras em `./core`
 
 ```ts
-diffDesign(before: unknown, after: unknown): DiffResult
+diffDesign(before: unknown, after: unknown, options?: { manifest: DesignManifest }): DiffResult
 applyPreset(input: DesignInput & { presets: PresetRegistry; preset: { id: string; version: string }; mode: "merge" | "replace" }): PresetResult
 planMigration(input: { config: unknown; manifest: DesignManifest; migrations: MigrationRegistry }): MigrationPlanResult
 applyMigration(plan: MigrationPlan, confirmation?: { losses: readonly MigrationLoss[] }): MigrationResult
@@ -136,7 +136,7 @@ applyMigration(plan: MigrationPlan, confirmation?: { losses: readonly MigrationL
   - Os dois lados passam pela regra V1 entre si: `schemaVersion` diferente ou a mesma origem em versões diferentes → `migration.required`; `schemaVersion` mais novo que o suportado → `schema.unsupported-version`.
   - Em seguida vêm o esquema e o contexto (`context.mismatch`).
   - `DesignChange` é `{ path, kind: "added" | "removed" | "changed", before?, after?, effective }`. O caminho para no primeiro nível ausente de um dos lados. A ordem é estável.
-  - `effective` vale para identidade, `activePattern`, versões e o perfil do padrão ativo resultante.
+  - `effective` vale para identidade, `activePattern`, versões e o perfil do padrão ativo resultante. A partir da [spec 004](004-design-follow-ups.md#emendas) (E2), com `{ manifest }` e Hybrid ativo, vale também para os perfis das origens usadas pelas seções; controle com o mesmo ID no Hybrid prevalece.
 - **Presets.**
   - `Preset` é `{ id, version, pattern, patternVersion, activate, controls?, sections? }`, em esquema estrito.
   - Modos: `merge` preserva o que o preset não cobre; `replace` substitui o perfil.

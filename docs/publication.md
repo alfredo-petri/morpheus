@@ -130,7 +130,7 @@ Revision numbers and draft versions are positive safe integers. Any other number
 
 `applyPreset` checks `publication.unauthorized`, `draft.conflict`, `draft.not-found` (no open draft and no head), versions, then `publication.invalid` with preset or validation errors. `saveDraft` checks `publication.unauthorized`, versions, `publication.invalid` and `draft.conflict`.
 
-`compare` checks `publication.unauthorized`, `draft.not-found` or `revision.not-found` for each side, then `schema.unsupported-version` when either side has a `schemaVersion` or pattern version newer than your manifest, even if both sides agree (since v0.5.0); each error has `reason.side`, `from` or `to`. Then come the checks of `diffDesign` between the two sides: `migration.required` when their versions differ, and `publication.invalid` for schema or context errors. Two sides with the same older version are still compared.
+`compare` checks `publication.unauthorized`, `draft.not-found` or `revision.not-found` for each side, then `schema.unsupported-version` when either side has a `schemaVersion` or pattern version newer than your manifest, even if both sides agree (since v0.5.0); each error has `reason.side`, `from` or `to`. Then come the checks of `diffDesign` between the two sides, with your manifest, so an active Hybrid marks changes to the profiles of its used sources as `effective` (since v0.5.0): `migration.required` when their versions differ, and `publication.invalid` for schema or context errors. Two sides with the same older version are still compared.
 
 ## Events
 

@@ -281,7 +281,7 @@ export function createDesignPublication(ports) {
                 .map(error => ({ ...error, reason: { ...error.reason, side } })));
             if (newer.length > 0)
                 return versionFailure(newer);
-            const changes = diffDesign(before, after);
+            const changes = diffDesign(before, after, { manifest });
             if (changes.ok)
                 return { ok: true, value: changes.value };
             const versioned = changes.errors.some(error => error.code === "migration.required" || error.code === "schema.unsupported-version");

@@ -278,7 +278,7 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
         .filter(error => error.code === "schema.unsupported-version")
         .map(error => ({ ...error, reason: { ...error.reason, side } })))
       if (newer.length > 0) return versionFailure(newer)
-      const changes = diffDesign(before, after)
+      const changes = diffDesign(before, after, { manifest })
       if (changes.ok) return { ok: true, value: changes.value }
       const versioned = changes.errors.some(error => error.code === "migration.required" || error.code === "schema.unsupported-version")
       return versioned ? versionFailure(changes.errors) : fail("publication.invalid", {}, changes.errors)
