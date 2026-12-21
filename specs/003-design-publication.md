@@ -1,6 +1,6 @@
 # 003 — Publicação de design, presets e compatibilidade de esquema
 
-**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a implementada para a 0.3.0, aguardando revisão independente e CI verde no PR; M2b (0.4.0) só começa depois do merge da 0.3.0.** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
+**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a publicada na 0.3.0 (tag `v0.3.0`); M2b (0.4.0) em implementação; pendências da revisão da 0.3.0 na [issue #4](https://github.com/alfredo-petri/morphic/issues/4), das quais 1, 5 e 7 entram na M2b.** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
 
 ## Objetivo e limites
 
