@@ -114,7 +114,7 @@ Each organization and surface has one draft with a `draftVersion` that grows wit
 
 A stale write never overwrites. Reread and write again with the current version:
 
-- `draft.conflict` has `reason.draftVersion` and, if the actor may read drafts, `reason.changes` from the current draft to the proposed configuration.
+- `draft.conflict` has `reason.draftVersion` and, if the actor may read drafts, `reason.changes` from the current draft to the proposed configuration. For `applyPreset` the proposal is the preset applied to the current draft (or head); for `restore`, the restored revision.
 - `publication.conflict` has `reason.head` and `reason.draftVersion` and, if the actor may read revisions, `reason.published` with the changes published since the expected head (empty when the head did not move, absent when no head was expected).
 
 Without read permission a conflict carries only the numbers.
@@ -131,9 +131,15 @@ After a confirmed publication the service delivers `{ type: "DesignRevisionPubli
 
 `relayEvents` is for host infrastructure only. Call `relayEvents({ limit })` from a worker, a schedule or start-up to deliver pending events of every organization and surface, oldest first. It takes no actor, asks no policy and crosses contexts, so never expose it to user sessions. Delivery is at least once: if the process stops after delivering and before marking, the event is delivered again. Deduplicate by organization, surface and revision.
 
+Each call reads one page of at most `limit` pending events. It returns `delivered`, the events of that page delivered and marked, and `pending`, the events of that page left undelivered; `pending` is not the size of the whole backlog. When `pending` is 0 and `delivered` equals `limit`, more events may wait: call again.
+
+The relay stops at the first event the sink rejects, to keep the order, so one event your sink always rejects blocks every later one, across organizations and surfaces. Make the sink reject only on transient failures and resolve after moving a malformed event to your own dead-letter store. Call the relay with backoff and alert when `pending` stays above 0 across runs.
+
 ## Isolation
 
-Every read and write is keyed by the trusted organization and surface. A configuration whose `context` differs is rejected, and data your repository returns for another context fails with `publication.context-mismatch`. Keep admin and public drafts and revisions apart; there is no copy between surfaces. Errors never echo configuration, organization or actor.
+Every read and write is keyed by the trusted organization and surface. A configuration whose `context` differs is rejected, and data your repository returns for another context fails with `publication.context-mismatch`. Keep admin and public drafts and revisions apart; there is no copy between surfaces.
+
+`publication.context-mismatch` from `publish` can arrive after the repository committed: the revision is stored and its event stays pending, but the service does not return or deliver data labelled with another context. It means your adapter is defective. Stop publishing in that context, fix the adapter with `runDesignRepositoryConformance`, check the stored revision, then run the relay. Errors never echo configuration, organization or actor.
 
 ## Versions
 

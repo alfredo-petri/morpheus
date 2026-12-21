@@ -196,7 +196,7 @@ runDesignRepositoryConformance(create: () => DesignRepository | Promise<DesignRe
   `relayEvents({ limit })` é **só para a infraestrutura do host** (worker, agendamento, inicialização): não recebe ator, não consulta política e atravessa contextos. Nunca deve ser exposto a sessões de usuário.
 - **Relatórios de conflito.**
   - `publication.conflict` traz `{ head, draftVersion }` e, se o ator tiver `revision.read`, `published = diff(revisão esperada → cabeça)`. Fica vazio se a cabeça não mudou e é omitido se `expectedHead` era `null`.
-  - `draft.conflict` traz `{ draftVersion }` e, se o ator tiver `draft.read`, `changes = diff(rascunho atual → configuração proposta)`.
+  - `draft.conflict` traz `{ draftVersion }` e, se o ator tiver `draft.read`, `changes = diff(rascunho atual → configuração proposta)`. Em `applyPreset`, a proposta é o preset aplicado ao estado atual (rascunho aberto ou cabeça); em `restore`, a revisão restaurada.
   - Sem a permissão de leitura, o relatório traz só os números.
 - **Publicar.** Ordem dos erros:
   1. `publication.unauthorized`;
@@ -345,7 +345,9 @@ M2b (0.4.0, depois do merge da 0.3.0):
 Escolhas feitas dentro das decisões aprovadas durante a implementação:
 
 - O resultado do serviço é `{ ok: true, value }` ou `{ ok: false, error: { code, reason, errors? } }`. `errors` traz os erros de validação, de preset ou de versão.
-- Na publicação, se o sink entrega mas `markDelivered` falha, o resultado é `delivery: "pending"`: o evento continua na outbox e será reentregue com a mesma chave. `relayEvents` para no primeiro evento que falha, para manter a ordem.
+- Na publicação, se o sink entrega mas `markDelivered` falha, o resultado é `delivery: "pending"`: o evento continua na outbox e será reentregue com a mesma chave. `relayEvents` lê uma página de até `limit` eventos; `pending` conta os eventos dessa página não entregues, não o total. O relay para no primeiro evento que falha, para manter a ordem, e um evento sempre rejeitado trava a fila; o manual recomenda que o sink rejeite só falhas transitórias, com fila de descarte própria, backoff e alerta.
+- `publication.context-mismatch` em `publish` pode chegar depois do commit, quando o adapter devolve outro contexto: a revisão fica gravada e o evento pendente, sem entrega. O manual trata isso como defeito do adapter.
+- A igualdade de `publication.unchanged`, de `diffDesign` e da suíte de conformidade ignora a ordem das chaves.
 - `createDesignPublication` não recebe registro de migrações. O host migra com `planMigration`/`applyMigration` e grava com `saveDraft({ origin: "migration" })`, sem nova porta.
 - Em `planMigration`, versão de padrão antiga gera um plano. `schemaVersion` antigo dá `migration.unavailable`, porque não existe conversão de esquema (só há o 1). Os motivos trazem `stored`/`registered`; em `diffDesign`, `before`/`after`.
 - `applyPreset` acrescenta as versões registradas que faltam do padrão e das origens Hybrid citadas, para cumprir a correção do item 3.
