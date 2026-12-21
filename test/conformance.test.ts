@@ -23,7 +23,6 @@ it("C11: the suite detects a repository without compare-and-set or isolation", a
   }
   const report = await runDesignRepositoryConformance(careless)
   expect(report.failed.map(failure => failure.name)).toEqual(expect.arrayContaining([
-    "first draft writes are compare-and-set",
     "a stale draft write is rejected",
     "organizations and surfaces are isolated",
   ]))

@@ -22,6 +22,10 @@
       "types": "./dist/publication/index.d.ts",
       "default": "./dist/publication/index.js"
     },
+    "./publication/conformance": {
+      "types": "./dist/publication/conformance.d.ts",
+      "default": "./dist/publication/conformance.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

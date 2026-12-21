@@ -19,6 +19,9 @@
       ],
       "@alfredo-petri/morphic/publication": [
         "./src/publication/index.ts"
+      ],
+      "@alfredo-petri/morphic/publication/conformance": [
+        "./src/publication/conformance.ts"
       ]
     }
   },
