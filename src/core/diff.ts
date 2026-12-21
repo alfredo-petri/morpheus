@@ -30,7 +30,7 @@ export function diffDesign(before: unknown, after: unknown, options?: DiffOption
       kind,
       ...(from === undefined ? {} : { before: structuredClone(from) }),
       ...(to === undefined ? {} : { after: structuredClone(to) }),
-      effective: effective(path, right, options),
+      effective: effective(path, kind, from, to, right, options),
     })
   })
   changes.sort((a, b) => comparePaths(a.path, b.path))
@@ -55,23 +55,43 @@ function walk(before: JsonValue, after: JsonValue, path: Path, emit: Emit) {
   if (!sameData(before, after)) emit(path, "changed", before, after)
 }
 
-function effective(path: Path, after: DesignConfig, options?: DiffOptions): boolean {
+function effective(
+  path: Path,
+  kind: DesignChange["kind"],
+  beforeValue: JsonValue | undefined,
+  afterValue: JsonValue | undefined,
+  after: DesignConfig,
+  options?: DiffOptions,
+): boolean {
   const [root, profile] = path
   if (root === "preferences") {
     if (profile === undefined || profile === after.activePattern || typeof profile !== "string") return true
-    return sourceEffective(path, profile, after, options)
+    return sourceEffective(path, profile, kind, beforeValue, afterValue, after, options)
   }
   return root === "identity" || root === "activePattern" || root === "patterns"
 }
 
 /** With the manifest, an active Hybrid also makes the profiles of its used sources effective. */
-function sourceEffective(path: Path, profile: string, after: DesignConfig, options?: DiffOptions): boolean {
+function sourceEffective(
+  path: Path,
+  profile: string,
+  kind: DesignChange["kind"],
+  beforeValue: JsonValue | undefined,
+  afterValue: JsonValue | undefined,
+  after: DesignConfig,
+  options?: DiffOptions,
+): boolean {
   if (!options || typeof profile !== "string") return false
   const active = options.manifest.patterns.find(pattern => pattern.id === after.activePattern)
   if (active?.kind !== "hybrid" || !usedSources(active, after).has(profile)) return false
   // A control the Hybrid defines itself prevails over a source control with the same ID.
-  const [, , kind, id] = path
-  return !(kind === "controls" && id !== undefined && Object.hasOwn(active.controls, String(id)))
+  const [, , field, id] = path
+  if (field !== "controls") return true
+  if (id !== undefined) return !Object.hasOwn(active.controls, String(id))
+  // Without an ID in the path the change adds or removes the whole controls object: it is
+  // effective only when at least one of its control IDs is not shadowed by the Hybrid.
+  const controls = kind === "removed" ? beforeValue : afterValue
+  return isRecord(controls) && Object.keys(controls).some(controlId => !Object.hasOwn(active.controls, controlId))
 }
 
 /** Sources named by the Hybrid's section defaults or by the configuration's Hybrid section choices. */
