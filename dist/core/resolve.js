@@ -1,3 +1,4 @@
+import { own } from "./own.js";
 import { checkContrast, deriveTokens } from "./tokens.js";
 import { effectiveControls, validate } from "./validate.js";
 /** Pure projection of a validated configuration. Never mutates the input. */
@@ -34,10 +35,10 @@ export function resolveDesign(input) {
     };
 }
 function resolveSections({ capabilities, active, config }) {
-    const preferences = config.preferences[active.id]?.sections ?? {};
+    const preferences = own(config.preferences, active.id)?.sections;
     return capabilities.sections.map(({ id, type }) => {
-        const preference = preferences[id];
-        const fallback = active.sections[type];
+        const preference = own(preferences, id);
+        const fallback = own(active.sections, type);
         if (!fallback)
             throw new Error(`Invariant: ${active.id} has no ${type} section after validation`);
         const choice = "variants" in fallback ? { pattern: active.id, variant: fallback.default } : fallback.default;
@@ -45,12 +46,12 @@ function resolveSections({ capabilities, active, config }) {
     });
 }
 function resolveControls(pattern, config) {
-    const preferences = config.preferences[pattern.id]?.controls ?? {};
+    const preferences = own(config.preferences, pattern.id)?.controls ?? {};
     const effective = effectiveControls(pattern, preferences);
     const controls = {};
     for (const [id, definition] of Object.entries(pattern.controls)) {
         const value = effective.get(id);
-        const source = id in preferences ? "preference" : "default";
+        const source = Object.hasOwn(preferences, id) ? "preference" : "default";
         if (definition.kind === "choice" && typeof value === "string") {
             const values = definition.values.filter(option => allowedBy(pattern, effective, id, option));
             controls[id] = { kind: "choice", value, values, source };

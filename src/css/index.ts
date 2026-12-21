@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { controlProperty, isMorphicProperty } from "../core/own.ts"
 import { checkContrast } from "../core/tokens.ts"
 import type { DesignResolution, DesignTokens } from "../core/types.ts"
 
@@ -33,7 +34,7 @@ const resolutionSchema = z.object({
     z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
     z.union([
       z.object({ kind: z.literal("choice") }),
-      z.object({ kind: z.literal("range"), value: finite, unit: z.enum(["ch", "px"]) }),
+      z.object({ kind: z.literal("range"), value: z.number().finite(), unit: z.enum(["ch", "px"]) }),
     ]),
   ),
 })
@@ -46,8 +47,6 @@ const GENERIC = new Set([
 const fontList = (families: readonly string[]) =>
   families.map(name => (GENERIC.has(name) ? name : `"${name}"`)).join(", ")
 
-const NAME = /^--morphic-[a-z0-9]+(-[a-z0-9]+)*$/
-const kebab = (id: string) => id.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/_/g, "-").toLowerCase()
 
 /**
  * Variable maps for each theme and motion preference (D05). The host applies one map to the
@@ -68,8 +67,8 @@ export function toCssVariables(resolution: DesignResolution): CssVariableSets {
   for (const [step, token] of Object.entries(tokens.space)) shared[`--morphic-space-${step}`] = `${token.$value.value}px`
   for (const [id, control] of Object.entries(resolution.controls)) {
     if (control.kind !== "range") continue
-    const name = `--morphic-control-${kebab(id)}`
-    if (!NAME.test(name) || name in shared) throw new TypeError("Control IDs must map to distinct CSS names")
+    const name = controlProperty(id)
+    if (!name || Object.hasOwn(shared, name)) throw new TypeError("Control IDs must map to distinct CSS names")
     shared[name] = `${control.value}${control.unit}`
   }
 
@@ -93,9 +92,9 @@ export function toCssVariables(resolution: DesignResolution): CssVariableSets {
 
 /** Replace the variables of one surface: set `next` and remove names only `previous` had. */
 export function applyCssVariables(target: StyleTarget, next: CssVariables, previous: CssVariables = {}): void {
-  for (const name of Object.keys(previous)) if (!(name in next)) target.removeProperty(name)
+  for (const name of Object.keys(previous)) if (!Object.hasOwn(next, name)) target.removeProperty(name)
   for (const [name, value] of Object.entries(next)) {
-    if (!NAME.test(name)) throw new TypeError("Only --morphic- custom properties can be applied")
+    if (!isMorphicProperty(name)) throw new TypeError("Only --morphic- custom properties can be applied")
     target.setProperty(name, value)
   }
 }

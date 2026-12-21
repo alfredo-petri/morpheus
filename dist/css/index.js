@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { controlProperty, isMorphicProperty } from "../core/own.js";
 import { checkContrast } from "../core/tokens.js";
 const finite = z.number().finite().nonnegative();
 const color = z.object({ $value: z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/) }) });
@@ -15,7 +16,7 @@ const resolutionSchema = z.object({
     }),
     controls: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/), z.union([
         z.object({ kind: z.literal("choice") }),
-        z.object({ kind: z.literal("range"), value: finite, unit: z.enum(["ch", "px"]) }),
+        z.object({ kind: z.literal("range"), value: z.number().finite(), unit: z.enum(["ch", "px"]) }),
     ])),
 });
 const GENERIC = new Set([
@@ -23,8 +24,6 @@ const GENERIC = new Set([
     "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded",
 ]);
 const fontList = (families) => families.map(name => (GENERIC.has(name) ? name : `"${name}"`)).join(", ");
-const NAME = /^--morphic-[a-z0-9]+(-[a-z0-9]+)*$/;
-const kebab = (id) => id.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/_/g, "-").toLowerCase();
 /**
  * Variable maps for each theme and motion preference (D05). The host applies one map to the
  * container of a surface and removes the previous one; nothing global is emitted.
@@ -47,8 +46,8 @@ export function toCssVariables(resolution) {
     for (const [id, control] of Object.entries(resolution.controls)) {
         if (control.kind !== "range")
             continue;
-        const name = `--morphic-control-${kebab(id)}`;
-        if (!NAME.test(name) || name in shared)
+        const name = controlProperty(id);
+        if (!name || Object.hasOwn(shared, name))
             throw new TypeError("Control IDs must map to distinct CSS names");
         shared[name] = `${control.value}${control.unit}`;
     }
@@ -72,10 +71,10 @@ export function toCssVariables(resolution) {
 /** Replace the variables of one surface: set `next` and remove names only `previous` had. */
 export function applyCssVariables(target, next, previous = {}) {
     for (const name of Object.keys(previous))
-        if (!(name in next))
+        if (!Object.hasOwn(next, name))
             target.removeProperty(name);
     for (const [name, value] of Object.entries(next)) {
-        if (!NAME.test(name))
+        if (!isMorphicProperty(name))
             throw new TypeError("Only --morphic- custom properties can be applied");
         target.setProperty(name, value);
     }

@@ -1,6 +1,9 @@
+import { own } from "./own.ts"
 import { checkContrast, deriveTokens } from "./tokens.ts"
 import type {
   AppliedControl,
+  ConcretePattern,
+  HybridPattern,
   DesignConfig,
   DesignInput,
   DesignResult,
@@ -44,10 +47,10 @@ export function resolveDesign(input: DesignInput): DesignResult {
 }
 
 function resolveSections({ capabilities, active, config }: ValidInput): ResolvedSection[] {
-  const preferences = config.preferences[active.id]?.sections ?? {}
+  const preferences = own(config.preferences, active.id)?.sections
   return capabilities.sections.map(({ id, type }) => {
-    const preference = preferences[id]
-    const fallback = active.sections[type]
+    const preference = own(preferences, id)
+    const fallback = own<ConcretePattern["sections"][string] | HybridPattern["sections"][string]>(active.sections, type)
     if (!fallback) throw new Error(`Invariant: ${active.id} has no ${type} section after validation`)
     const choice = "variants" in fallback ? { pattern: active.id, variant: fallback.default } : fallback.default
     return { id, type, pattern: preference?.pattern ?? choice.pattern, variant: preference?.variant ?? choice.variant }
@@ -55,12 +58,12 @@ function resolveSections({ capabilities, active, config }: ValidInput): Resolved
 }
 
 function resolveControls(pattern: PatternDefinition, config: DesignConfig): Record<string, AppliedControl> {
-  const preferences = config.preferences[pattern.id]?.controls ?? {}
+  const preferences = own(config.preferences, pattern.id)?.controls ?? {}
   const effective = effectiveControls(pattern, preferences)
   const controls: Record<string, AppliedControl> = {}
   for (const [id, definition] of Object.entries(pattern.controls)) {
     const value = effective.get(id)
-    const source = id in preferences ? "preference" : "default"
+    const source = Object.hasOwn(preferences, id) ? "preference" : "default"
     if (definition.kind === "choice" && typeof value === "string") {
       const values = definition.values.filter(option => allowedBy(pattern, effective, id, option))
       controls[id] = { kind: "choice", value, values, source }

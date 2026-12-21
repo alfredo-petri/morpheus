@@ -175,7 +175,7 @@ Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palet
 | `--morphic-duration` | `ms`; `0ms` in reduced maps, which suppress non-essential motion |
 | `--morphic-control-<id>` | Range control of the active pattern in kebab case, such as `--morphic-control-reading-width: 72ch` |
 
-Keep separate containers for each organization and surface so variables never inherit across them. Choice controls such as `density` are data for your renderers and are not emitted.
+Range control IDs must convert to a valid, distinct name (no `__` and no trailing `_` or `-`); otherwise `resolveDesign` rejects the manifest with `manifest.invalid`. Keep separate containers for each organization and surface so variables never inherit across them. Choice controls such as `density` are data for your renderers and are not emitted.
 
 ## Limits
 

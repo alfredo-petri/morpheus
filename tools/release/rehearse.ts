@@ -2,6 +2,8 @@
 // repository, install it by Git tag in a clean project outside the workspace, check types,
 // run the documented example, inspect what was installed, then reinstall from the lockfile.
 // Usage: node tools/release/rehearse.ts [--keep]
+// Promotion: node tools/release/rehearse.ts --source=git+https://github.com/alfredo-petri/morphic.git
+// installs the real tag v<version> from that URL instead of a temporary copy of HEAD.
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -9,6 +11,7 @@ import { join } from "node:path"
 
 const root = join(import.meta.dirname, "../..")
 const keep = process.argv.includes("--keep")
+const source = process.argv.find(arg => arg.startsWith("--source="))?.slice("--source=".length)
 const pkg: { name: string; version: string; devDependencies: Record<string, string> } =
   JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const tag = `v${pkg.version}`
@@ -20,16 +23,24 @@ function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Rehearsal failed: ${message}`)
 }
 
-check(run(root, "git", ["status", "--porcelain"]) === "", "the working tree must be clean so HEAD is what gets installed")
-const commit = run(root, "git", ["rev-parse", "HEAD"]).trim()
+if (!source) check(run(root, "git", ["status", "--porcelain"]) === "", "the working tree must be clean so HEAD is what gets installed")
 const work = mkdtempSync(join(tmpdir(), "morphic-rehearsal-"))
-const report: string[] = [`commit ${commit}`, `tag ${tag} (temporary repository only)`]
+let commit = ""
+const report: string[] = []
 
 try {
   // Tag content: version, release note and compiled entry points belong to the tagged tree.
   const remote = join(work, "morphic.git")
-  run(work, "git", ["init", "--bare", "--quiet", remote])
-  run(root, "git", ["push", "--quiet", remote, `HEAD:refs/heads/main`, `HEAD:refs/tags/${tag}`])
+  if (source) {
+    run(work, "git", ["clone", "--bare", "--quiet", "--depth", "1", "--branch", tag, source.replace(/^git\+/, ""), remote])
+    commit = run(remote, "git", ["rev-parse", `${tag}^{commit}`]).trim()
+    report.push(`commit ${commit}`, `tag ${tag} from ${source}`)
+  } else {
+    commit = run(root, "git", ["rev-parse", "HEAD"]).trim()
+    run(work, "git", ["init", "--bare", "--quiet", remote])
+    run(root, "git", ["push", "--quiet", remote, `HEAD:refs/heads/main`, `HEAD:refs/tags/${tag}`])
+    report.push(`commit ${commit}`, `tag ${tag} (temporary repository only)`)
+  }
   const tree = run(remote, "git", ["ls-tree", "-r", "--name-only", tag]).split("\n")
   for (const file of ["dist/core/index.js", "dist/core/index.d.ts", "dist/css/index.js", "dist/css/index.d.ts"]) {
     check(tree.includes(file), `${file} is missing from ${tag}`)
@@ -49,7 +60,7 @@ try {
     include: ["index.ts"],
   }, null, 2)}\n`)
   copyFileSync(join(root, "examples/reversible.ts"), join(consumer, "index.ts"))
-  run(consumer, "pnpm", ["add", store, `git+file://${remote}#${tag}`])
+  run(consumer, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
   run(consumer, "pnpm", ["add", store, "--save-dev", `typescript@${pkg.devDependencies.typescript}`, `@types/node@${pkg.devDependencies["@types/node"]}`])
 
   const installed = join(consumer, "node_modules", pkg.name)

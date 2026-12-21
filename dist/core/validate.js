@@ -1,3 +1,4 @@
+import { controlProperty, own } from "./own.js";
 import { capabilitiesSchema, configSchema, contextSchema, manifestSchema, parse, SCHEMA_VERSIONS } from "./schema.js";
 class Errors {
     list = [];
@@ -20,7 +21,7 @@ export function validate(input) {
     if (errors.list.length > 0)
         return { ok: false, errors: errors.list };
     const version = isRecord(input.config) ? input.config.schemaVersion : undefined;
-    if (version !== undefined && !SCHEMA_VERSIONS.some(supported => supported === version)) {
+    if (typeof version === "number" && !SCHEMA_VERSIONS.some(supported => supported === version)) {
         return { ok: false, errors: [{ code: "schema.unsupported-version", path: ["schemaVersion"], reason: { supported: [...SCHEMA_VERSIONS] } }] };
     }
     const parsed = parse(configSchema, input.config, "schema.invalid");
@@ -32,7 +33,7 @@ export function validate(input) {
         return { ok: false, errors: [{ code: "context.mismatch", path: ["context"], reason: { fields } }] };
     checkConfig(config, capabilities.data, patterns, errors);
     const active = patterns.get(config.activePattern);
-    const fonts = capabilities.data.fonts[config.identity.fonts];
+    const fonts = own(capabilities.data.fonts, config.identity.fonts);
     if (errors.list.length > 0 || !active || !fonts)
         return { ok: false, errors: errors.list };
     return { ok: true, value: { config, capabilities: capabilities.data, patterns, active, fonts } };
@@ -47,8 +48,16 @@ function checkManifest(list, errors) {
     });
     list.forEach((pattern, index) => {
         const at = ["manifest", "patterns", index];
+        const names = new Set();
         for (const [id, definition] of Object.entries(pattern.controls)) {
             checkDefinition(definition, [...at, "controls", id], errors);
+            if (definition.kind !== "range")
+                continue;
+            const name = controlProperty(id);
+            if (!name || names.has(name))
+                errors.add("manifest.invalid", [...at, "controls", id], { issue: "css-name" });
+            else
+                names.add(name);
         }
         pattern.constraints.forEach((constraint, position) => checkConstraint(pattern, constraint, [...at, "constraints", position], errors));
         if (pattern.kind === "concrete") {
@@ -74,8 +83,8 @@ function checkManifest(list, errors) {
             if (!pattern.sources.includes(choice.pattern) || source?.kind !== "concrete") {
                 errors.add(source?.kind === "hybrid" ? "hybrid.cycle" : "manifest.invalid", [...path, "pattern"], { sources: [...pattern.sources] });
             }
-            else if (!source.sections[type]?.variants.includes(choice.variant)) {
-                errors.add("manifest.invalid", [...path, "variant"], { allowed: [...(source.sections[type]?.variants ?? [])] });
+            else if (!own(source.sections, type)?.variants.includes(choice.variant)) {
+                errors.add("manifest.invalid", [...path, "variant"], { allowed: [...(own(source.sections, type)?.variants ?? [])] });
             }
         }
     });
@@ -97,8 +106,8 @@ function checkDefinition(definition, path, errors) {
         errors.add("manifest.invalid", [...path, "default"], domain(definition));
 }
 function checkConstraint(pattern, constraint, path, errors) {
-    const source = pattern.controls[constraint.control];
-    const target = pattern.controls[constraint.target];
+    const source = own(pattern.controls, constraint.control);
+    const target = own(pattern.controls, constraint.target);
     if (!source)
         errors.add("manifest.invalid", [...path, "control"], { issue: "unknown-control" });
     else if (!inDomain(source, constraint.equals))
@@ -123,14 +132,15 @@ function checkCapabilities(capabilities, patterns, errors) {
         if (seen.has(id))
             errors.add("capabilities.invalid", ["capabilities", "sections", index, "id"], { issue: "duplicate" });
         seen.add(id);
-        const offered = capabilities.renderers[type];
+        const offered = own(capabilities.renderers, type);
         if (!offered?.length) {
             errors.add("capabilities.invalid", ["capabilities", "renderers", type], { issue: "missing-renderer" });
             return;
         }
         for (const [position, pattern] of [...patterns.values()].entries()) {
-            const variants = pattern.kind === "concrete" ? pattern.sections[type]?.variants : undefined;
-            if (!pattern.sections[type])
+            const section = pattern.kind === "concrete" ? own(pattern.sections, type) : own(pattern.sections, type);
+            const variants = section && "variants" in section ? section.variants : undefined;
+            if (!section)
                 errors.add("section.unknown", ["capabilities", "sections", index, "type"], { pattern: pattern.id });
             else if (variants && !variants.some(variant => offered.includes(variant))) {
                 errors.add("variant.unsupported", ["manifest", "patterns", position, "sections", type, "variants"], { type, offered: [...offered] });
@@ -154,7 +164,7 @@ function checkConfig(config, capabilities, patterns, errors) {
         for (const source of active.sources)
             used.add(source);
     for (const id of used) {
-        if (patterns.has(id) && !(id in config.patterns)) {
+        if (patterns.has(id) && !Object.hasOwn(config.patterns, id)) {
             errors.add("pattern.version-mismatch", ["patterns", id], { expected: patterns.get(id)?.version, issue: "missing" });
         }
     }
@@ -195,7 +205,7 @@ function checkConfig(config, capabilities, patterns, errors) {
     }
     if (active)
         checkDefaults(active, config, capabilities, errors);
-    if (!capabilities.fonts[config.identity.fonts]) {
+    if (!own(capabilities.fonts, config.identity.fonts)) {
         errors.add("font.unavailable", ["identity", "fonts"], { available: Object.keys(capabilities.fonts).sort() });
     }
     if (active?.kind === "concrete") {
@@ -207,30 +217,30 @@ function checkConfig(config, capabilities, patterns, errors) {
 }
 /** A default fills an absent choice only if the renderer can draw it; it is never replaced silently. */
 function checkDefaults(active, config, capabilities, errors) {
-    const chosen = config.preferences[active.id]?.sections ?? {};
+    const chosen = own(config.preferences, active.id)?.sections;
     for (const { id, type } of capabilities.sections) {
-        if (chosen[id])
+        if (own(chosen, id))
             continue;
-        const section = active.sections[type];
-        const variant = section && ("variants" in section ? section.default : section.default.variant);
-        const offered = capabilities.renderers[type] ?? [];
+        const section = own(active.sections, type);
+        const variant = section && (typeof section.default === "string" ? section.default : section.default.variant);
+        const offered = own(capabilities.renderers, type) ?? [];
         if (variant !== undefined && !offered.includes(variant)) {
             errors.add("variant.unsupported", ["preferences", active.id, "sections", id], { type, offered: [...offered], default: variant });
         }
     }
 }
 function checkVariant(pattern, type, variant, capabilities, path, errors) {
-    const allowed = pattern.sections[type]?.variants ?? [];
+    const allowed = own(pattern.sections, type)?.variants ?? [];
     if (!allowed.includes(variant))
         errors.add("variant.not-allowed", path, { pattern: pattern.id, type, allowed: [...allowed] });
-    else if (!capabilities.renderers[type]?.includes(variant)) {
-        errors.add("variant.unsupported", path, { type, offered: [...(capabilities.renderers[type] ?? [])] });
+    else if (!own(capabilities.renderers, type)?.includes(variant)) {
+        errors.add("variant.unsupported", path, { type, offered: [...(own(capabilities.renderers, type) ?? [])] });
     }
 }
 function checkControls(pattern, values, path, errors) {
     let valid = true;
     for (const [id, value] of Object.entries(values)) {
-        const definition = pattern.controls[id];
+        const definition = own(pattern.controls, id);
         if (!definition) {
             errors.add("control.unknown", [...path, id], { pattern: pattern.id });
             valid = false;
@@ -255,7 +265,7 @@ function checkControls(pattern, values, path, errors) {
     }
 }
 export function effectiveControls(pattern, values) {
-    return new Map(Object.entries(pattern.controls).map(([id, definition]) => [id, values[id] ?? definition.default]));
+    return new Map(Object.entries(pattern.controls).map(([id, definition]) => [id, own(values, id) ?? definition.default]));
 }
 export function inDomain(definition, value) {
     if (definition.kind === "choice")
