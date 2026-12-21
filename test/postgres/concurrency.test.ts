@@ -92,7 +92,7 @@ describe("C15: real concurrency on PostgreSQL", () => {
       }
     }
 
-    async function race(hooks: Parameters<typeof gated>[1], during: (save: () => Promise<unknown>) => Promise<void>) {
+    async function race(hooks: Parameters<typeof gated>[1], during: (save: () => Promise<unknown>, schema: string) => Promise<void>) {
       const { service, repository, schema } = await setup()
       await service.saveDraft({ context, actor: "ana", config: x, expectedDraftVersion: null })
       const publisher = createDesignPublication({
@@ -101,7 +101,7 @@ describe("C15: real concurrency on PostgreSQL", () => {
       })
       let saving: Promise<Awaited<ReturnType<typeof service.saveDraft>>> | undefined
       const publishing = publisher.publish({ context, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 })
-      await during(() => (saving = service.saveDraft({ context, actor: "bruno", config: y, expectedDraftVersion: 1 })))
+      await during(() => (saving = service.saveDraft({ context, actor: "bruno", config: y, expectedDraftVersion: 1 })), schema)
       const [published, saved] = await Promise.all([publishing, saving])
       const { rows } = await database.query(`SELECT count(*)::int AS events FROM "${schema}".design_outbox`)
       return { published, saved, head: await repository.head(context), draft: await repository.draft(context), events: rows[0]?.events }
@@ -116,13 +116,14 @@ describe("C15: real concurrency on PostgreSQL", () => {
     it("publication first: the write waits on the draft row lock and gets a conflict", async () => {
       const locked = signal()
       const release = signal()
-      const result = await race({ afterLock: async () => { locked.open(); await release.opened } }, async save => {
+      const result = await race({ afterLock: async () => { locked.open(); await release.opened } }, async (save, schema) => {
         await locked.opened
         void save()
-        // Release the publication only once the write is blocked on the draft row.
+        // Release the publication only once this test's write is blocked on its draft row; other
+        // files run in parallel on the same server, so match the statement on this schema only.
         for (let attempt = 0; ; attempt++) {
           const { rows } = await database.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock' AND query LIKE 'UPDATE%design_draft%'`)
+            WHERE wait_event_type = 'Lock' AND position($1 in query) > 0`, [`UPDATE "${schema}".design_draft`])
           if (rows[0]?.waiting > 0) break
           if (attempt > 200) throw new Error("the draft write never waited on the lock")
           await new Promise(resolve => setTimeout(resolve, 10))
