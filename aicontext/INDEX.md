@@ -6,11 +6,12 @@
 | --- | --- | --- |
 | **Geral** | [Constituição](../constitution.md) | Princípios e precedência |
 | **Geral** | [Desenvolvimento](desenvolvimento.md) | Processo, qualidade e release |
-| Projetar tokens, patterns, publicação ou adapters | [Arquitetura](arquitetura.md) | Domínios, decisões (inclui D-040: renomear para Morpheus) |
+| Projetar tokens, patterns, publicação ou adapters | [Arquitetura](arquitetura.md) | Domínios e decisões (inclui D-040: renomear para Morpheus) |
 | Alterar a fundação ou o leitor | [Spec 001](../specs/001-foundation.md) | Aceite e sequência |
 | Alterar o núcleo de design | [Spec 002](../specs/002-design-core.md) | Aprovada (D-002) e implementada: resolução, tokens, padrões e adapter CSS |
 | Projetar publicação, presets ou migração | [Spec 003](../specs/003-design-publication.md) | Aprovada; M2a publicada na 0.3.0 e M2b na 0.4.0: Parte 0 da 0.2.0, portas de publicação, concorrência e isolamento |
 | Alterar comparação, `effective`, `restoredFrom` ou páginas da porta | [Spec 004](../specs/004-design-follow-ups.md) | Emenda à 003 com as decisões da issue #4 e os seguimentos da #6; implementada para a 0.5.0, sem merge nem tag |
+| Projetar editor, prévia, adapters React, Astro e Tailwind ou MCP de design | [Spec 005](../specs/005-editor-adapters.md) | Proposta consolidada (M3), aguardando aprovação; nada implementado |
 | Orientar consumidores | [Manual](../docs/INDEX.md) | Uso, contrato público e migração para a 0.6.0 |
 | Conferir compatibilidade | [Histórico](../CHANGELOG.md) | Versões entregues |
 | Entender o produto | [README](../README.md) | Escopo atual e início rápido |
