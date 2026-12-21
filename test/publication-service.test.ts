@@ -145,6 +145,20 @@ describe("C3: full validation and current authorization", () => {
     expect(await service.publish({ context, actor: "ana", capabilities, expectedHead: 1, expectedDraftVersion: 3 }))
       .toEqual({ ok: false, error: { code: "publication.unchanged", reason: { head: 1 } } })
   })
+
+  it("treats a configuration with reordered keys as unchanged", async () => {
+    const { service } = setup()
+    await publishFirst(service)
+    const reordered = {
+      ...profiles,
+      patterns: { product: "1.0.0", editorial: "1.0.0" },
+      preferences: { product: profiles.preferences.product, editorial: profiles.preferences.editorial },
+    }
+    expect(Object.keys(reordered.patterns)).not.toEqual(Object.keys(profiles.patterns))
+    await service.saveDraft({ context, actor: "ana", config: reordered, expectedDraftVersion: 2 })
+    expect(await service.publish({ context, actor: "ana", capabilities, expectedHead: 1, expectedDraftVersion: 3 }))
+      .toEqual({ ok: false, error: { code: "publication.unchanged", reason: { head: 1 } } })
+  })
 })
 
 describe("C4: concurrent drafts", () => {
