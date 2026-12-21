@@ -1,6 +1,6 @@
 # 004 — Seguimentos da 0.4.0 e decisões da issue #4
 
-**Estado: emenda à [spec 003](003-design-publication.md), implementada na branch `fix/design-follow-ups` para a 0.5.0, sem merge nem tag. As decisões vêm de Alfredo, registradas na [issue #4](https://github.com/alfredo-petri/morphic/issues/4#issuecomment-7909667806), reunidas na [issue #6](https://github.com/alfredo-petri/morphic/issues/6) e completadas pela decisão de Alfredo sobre `effective` com Hybrid: o manifesto entra como argumento opcional de `diffDesign`, e o `compare` do serviço sempre o passa.** Os itens 2, 3 e 4 dos seguimentos da #6 e os itens 6 e 8 da #4 seguem abertos.
+**Estado: emenda à [spec 003](003-design-publication.md), aprovada e publicada na 0.5.0 (tag `v0.5.0`, `main` em `fb805f5`). As decisões vêm de Alfredo, registradas na [issue #4](https://github.com/alfredo-petri/morphic/issues/4#issuecomment-7909667806), reunidas na [issue #6](https://github.com/alfredo-petri/morphic/issues/6) e completadas pela decisão de Alfredo sobre `effective` com Hybrid: o manifesto entra como argumento opcional de `diffDesign`, e o `compare` do serviço sempre o passa.** Os itens 2, 3 e 4 dos seguimentos da #6 e os itens 6 e 8 da #4 seguem abertos.
 
 ## Objetivo e limites
 
