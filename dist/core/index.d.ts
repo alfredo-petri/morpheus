@@ -1,5 +1,6 @@
 export { contrastRatio, meetsContrast, toSrgbHex } from "./color.ts";
 export { diffDesign } from "./diff.ts";
+export { applyMigration, planMigration } from "./migrate.ts";
 export { applyPreset } from "./preset.ts";
 export { referenceManifest } from "./reference.ts";
 export { resolveDesign } from "./resolve.ts";

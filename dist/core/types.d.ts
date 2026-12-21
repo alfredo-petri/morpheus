@@ -296,3 +296,71 @@ export type PresetResult = {
     readonly ok: false;
     readonly errors: readonly (DesignError | PresetError | MigrationError)[];
 };
+/** Declarative steps of a pattern migration. Never code. */
+export type MigrationStep = {
+    readonly op: "renameControl";
+    readonly from: string;
+    readonly to: string;
+} | {
+    readonly op: "mapControlValue";
+    readonly control: string;
+    readonly from: ControlValue;
+    readonly to: ControlValue;
+} | {
+    readonly op: "mapVariant";
+    readonly from: string;
+    readonly to: string;
+} | {
+    readonly op: "dropControl";
+    readonly control: string;
+} | {
+    readonly op: "dropVariant";
+    readonly variant: string;
+};
+export interface PatternMigration {
+    readonly pattern: string;
+    readonly from: string;
+    readonly to: string;
+    readonly steps: readonly MigrationStep[];
+}
+/** Host registry of pattern migrations, kept apart from the manifest. */
+export interface MigrationRegistry {
+    readonly patterns: readonly PatternMigration[];
+}
+/** A stored choice a migration removes or merges with another. */
+export interface MigrationLoss {
+    readonly pattern: string;
+    /** Profile holding the choice: the pattern itself or a hybrid profile. */
+    readonly profile: string;
+    readonly kind: "control" | "section";
+    readonly id: string;
+    readonly value: ControlValue;
+}
+export interface MigrationPlan {
+    /** Copy of the stored configuration; never changed. */
+    readonly from: DesignConfig;
+    /** Migrated configuration, applied only by `applyMigration`. */
+    readonly config: DesignConfig;
+    readonly steps: readonly {
+        readonly pattern: string;
+        readonly from: string;
+        readonly to: string;
+    }[];
+    readonly losses: readonly MigrationLoss[];
+}
+export type MigrationPlanResult = {
+    readonly ok: true;
+    readonly value: MigrationPlan;
+} | {
+    readonly ok: false;
+    readonly errors: readonly (DesignError | MigrationError)[];
+};
+export type MigrationResult = {
+    readonly ok: true;
+    readonly value: {
+        readonly config: DesignConfig;
+    };
+} | {
+    readonly ok: false;
+    readonly errors: readonly MigrationError[];
+};

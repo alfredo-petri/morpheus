@@ -75,6 +75,33 @@ export declare const presetRegistrySchema: z.ZodObject<{
         }, z.core.$strict>>>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
+export declare const migrationRegistrySchema: z.ZodObject<{
+    patterns: z.ZodArray<z.ZodObject<{
+        pattern: z.ZodString;
+        from: z.ZodString;
+        to: z.ZodString;
+        steps: z.ZodArray<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            op: z.ZodLiteral<"renameControl">;
+            from: z.ZodString;
+            to: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            op: z.ZodLiteral<"mapControlValue">;
+            control: z.ZodString;
+            from: z.ZodUnion<readonly [z.ZodString, z.ZodNumber]>;
+            to: z.ZodUnion<readonly [z.ZodString, z.ZodNumber]>;
+        }, z.core.$strict>, z.ZodObject<{
+            op: z.ZodLiteral<"mapVariant">;
+            from: z.ZodString;
+            to: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            op: z.ZodLiteral<"dropControl">;
+            control: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            op: z.ZodLiteral<"dropVariant">;
+            variant: z.ZodString;
+        }, z.core.$strict>], "op">>;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
 export declare const manifestSchema: z.ZodObject<{
     patterns: z.ZodArray<z.ZodDiscriminatedUnion<[z.ZodObject<{
         kind: z.ZodLiteral<"concrete">;

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest"
-import type { DesignManifest, MigrationRegistry } from "../src/core/index.ts"
+import type { DesignManifest, MigrationLoss, MigrationRegistry } from "../src/core/index.ts"
 import { applyMigration, planMigration, referenceManifest, resolveDesign } from "../src/core/index.ts"
 import { deepFreeze, input, profiles } from "./fixtures.ts"
 
@@ -51,7 +51,7 @@ it("C8: requires the exact list of losses before dropping stored choices", () =>
   })
   const plan = planMigration({ config: lossy, manifest: referenceManifest, migrations })
   if (!plan.ok) throw new Error(JSON.stringify(plan.errors))
-  const losses = [{ pattern: "editorial", profile: "editorial", kind: "control", id: "fontScale", value: 2 }]
+  const losses: MigrationLoss[] = [{ pattern: "editorial", profile: "editorial", kind: "control", id: "fontScale", value: 2 }]
   expect(plan.value.losses).toEqual(losses)
   expect(applyMigration(plan.value)).toEqual({
     ok: false, errors: [{ code: "migration.loss-unconfirmed", path: [], reason: { losses } }],

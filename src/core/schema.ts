@@ -54,6 +54,21 @@ export const presetRegistrySchema = z.strictObject({
   })),
 })
 
+export const migrationRegistrySchema = z.strictObject({
+  patterns: z.array(z.strictObject({
+    pattern: id,
+    from: version,
+    to: version,
+    steps: z.array(z.discriminatedUnion("op", [
+      z.strictObject({ op: z.literal("renameControl"), from: id, to: id }),
+      z.strictObject({ op: z.literal("mapControlValue"), control: id, from: controlValue, to: controlValue }),
+      z.strictObject({ op: z.literal("mapVariant"), from: id, to: id }),
+      z.strictObject({ op: z.literal("dropControl"), control: id }),
+      z.strictObject({ op: z.literal("dropVariant"), variant: id }),
+    ])),
+  })),
+})
+
 const control = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("choice"), values: z.array(id), default: id }),
   z.strictObject({
