@@ -17,3 +17,16 @@ export function controlProperty(id: string): `--morphic-control-${string}` | und
 export function isMorphicProperty(name: string): boolean {
   return NAME.test(name)
 }
+
+/** Freeze a value and everything it contains. */
+export function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const item of Object.values(value)) deepFreeze(item)
+    Object.freeze(value)
+  }
+  return value
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}

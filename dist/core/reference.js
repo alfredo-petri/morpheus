@@ -1,3 +1,4 @@
+import { deepFreeze } from "./own.js";
 /** Reference definitions of the three Morphic patterns. Register them explicitly in `resolveDesign`. */
 export const referenceManifest = deepFreeze({
     patterns: [
@@ -49,11 +50,3 @@ export const referenceManifest = deepFreeze({
         },
     ],
 });
-function deepFreeze(value) {
-    if (value && typeof value === "object") {
-        for (const item of Object.values(value))
-            deepFreeze(item);
-        Object.freeze(value);
-    }
-    return value;
-}

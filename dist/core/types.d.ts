@@ -229,3 +229,29 @@ export type DesignResult = {
     readonly ok: false;
     readonly errors: readonly DesignError[];
 };
+export declare const MIGRATION_ERROR_CODES: readonly ["migration.required", "migration.unavailable", "migration.ambiguous", "migration.loss-unconfirmed"];
+export type MigrationErrorCode = (typeof MIGRATION_ERROR_CODES)[number];
+export interface MigrationError {
+    readonly code: MigrationErrorCode;
+    readonly path: Path;
+    readonly reason: Readonly<Record<string, unknown>>;
+}
+export type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
+    readonly [key: string]: JsonValue;
+};
+/** One structural difference between two configurations. */
+export interface DesignChange {
+    readonly path: Path;
+    readonly kind: "added" | "removed" | "changed";
+    readonly before?: JsonValue;
+    readonly after?: JsonValue;
+    /** True when the change affects the identity, the active pattern, versions or the active profile. */
+    readonly effective: boolean;
+}
+export type DiffResult = {
+    readonly ok: true;
+    readonly value: readonly DesignChange[];
+} | {
+    readonly ok: false;
+    readonly errors: readonly (DesignError | MigrationError)[];
+};

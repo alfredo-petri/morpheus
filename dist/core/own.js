@@ -14,3 +14,15 @@ export function controlProperty(id) {
 export function isMorphicProperty(name) {
     return NAME.test(name);
 }
+/** Freeze a value and everything it contains. */
+export function deepFreeze(value) {
+    if (value && typeof value === "object") {
+        for (const item of Object.values(value))
+            deepFreeze(item);
+        Object.freeze(value);
+    }
+    return value;
+}
+export function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
