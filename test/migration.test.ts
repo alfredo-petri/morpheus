@@ -90,3 +90,29 @@ it("C8: plans nothing for current versions", () => {
   const plan = planMigration({ config: profiles, manifest: referenceManifest, migrations })
   expect(plan.ok && [plan.value.steps, plan.value.losses, plan.value.config]).toEqual([[], [], profiles])
 })
+
+it("C8: rejects sparse confirmations that hold no loss at some position", () => {
+  const one = deepFreeze({
+    ...profiles,
+    patterns: { editorial: "0.9.0", product: "1.0.0" },
+    preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 72, fontScale: 2 } } },
+  })
+  const single = planMigration({ config: one, manifest: referenceManifest, migrations })
+  if (!single.ok) throw new Error(JSON.stringify(single.errors))
+  expect(applyMigration(single.value, { losses: new Array<MigrationLoss>(1) }).ok || "rejected").toBe("rejected")
+
+  const two = deepFreeze({ ...one, preferences: { ...one.preferences, editorial: { controls: { readingWidth: 72, fontScale: 2, motion: "none" } } } })
+  const dropping = { patterns: [{ pattern: "editorial", from: "0.9.0", to: "1.0.0", steps: [{ op: "dropControl", control: "fontScale" }, { op: "dropControl", control: "motion" }] }] } as const
+  const plan = planMigration({ config: two, manifest: referenceManifest, migrations: dropping as unknown as MigrationRegistry })
+  if (!plan.ok) throw new Error(JSON.stringify(plan.errors))
+  expect(plan.value.losses).toHaveLength(2)
+  const partial = new Array<MigrationLoss>(2)
+  partial[0] = plan.value.losses[0]!
+  for (const losses of [partial, new Array<MigrationLoss>(2)]) {
+    expect(applyMigration(plan.value, { losses })).toEqual({
+      ok: false, errors: [{ code: "migration.loss-unconfirmed", path: [], reason: { losses: plan.value.losses } }],
+    })
+  }
+  const reordered = plan.value.losses.map(loss => Object.fromEntries(Object.entries(loss).reverse())) as MigrationLoss[]
+  expect(applyMigration(plan.value, { losses: reordered }).ok).toBe(true)
+})
