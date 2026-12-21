@@ -1,5 +1,17 @@
 # Releases
 
+## 0.3.0
+
+### Minor Changes
+
+- e358e4d: Add design publication and version tools.
+
+  - `@alfredo-petri/morphic/publication`: host ports for revisions, policy, clock and events; one draft per organization and surface with a continuous `draftVersion`; immutable revisions published against the expected head with explicit conflicts; restore into a draft; `DesignRevisionPublished` stored with the revision and delivered at least once, with `relayEvents` for host infrastructure. Includes an in-memory repository.
+  - `@alfredo-petri/morphic/publication/conformance`: `runDesignRepositoryConformance` checks a host repository against the port contract.
+  - Core: `diffDesign` compares stored configurations, `applyPreset` materializes host presets in a profile, `planMigration` and `applyMigration` convert older pattern versions with confirmed losses. Older stored versions need a migration; newer ones are unsupported.
+  - Breaking: a source pattern named in a `hybrid` profile now needs its exact version in `patterns`, even when the profile is inactive. See the 0.3.0 migration notes.
+  - The release rehearsal runs every example from the tag and checks the documented dependency count; GitHub Actions are pinned by commit SHA; the 0.2.0 changelog entry is dated.
+
 ## 0.2.0 — 2026-12-20
 
 ### Minor Changes

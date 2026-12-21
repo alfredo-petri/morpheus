@@ -1,6 +1,6 @@
 {
   "name": "@alfredo-petri/morphic",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Framework-independent design core, CSS variable adapter and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
