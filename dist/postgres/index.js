@@ -100,12 +100,12 @@ export function createPostgresDesignRepository(client, options = {}) {
             return rows[0] ? revision(rows[0]) : null;
         },
         async revision({ organization, surface }, number) {
-            const { rows } = await client.query(`SELECT ${revisionColumns}, config FROM ${s}.design_revision WHERE organization = $1 AND surface = $2 AND number = $3`, [organization, surface, number]);
+            const { rows } = await client.query(`SELECT ${revisionColumns}, config FROM ${s}.design_revision WHERE organization = $1 AND surface = $2 AND number = $3::bigint`, [organization, surface, number]);
             return rows[0] ? revision(rows[0]) : null;
         },
         async revisions({ organization, surface }, { before, limit }) {
             const { rows } = await client.query(`SELECT ${revisionColumns} FROM ${s}.design_revision
-          WHERE organization = $1 AND surface = $2 AND ($3::integer IS NULL OR number < $3)
+          WHERE organization = $1 AND surface = $2 AND ($3::bigint IS NULL OR number < $3::bigint)
           ORDER BY number DESC LIMIT $4`, [organization, surface, before ?? null, Math.max(0, limit)]);
             return deepFreeze(rows.map(summary));
         },
