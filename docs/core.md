@@ -12,7 +12,7 @@ pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.2.0'
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
 
-Installing the package also installs the dependencies of the documentation server, because both ship from one root package. The core and the adapter only import `zod` at runtime; `@modelcontextprotocol/server` and `marked` are installed but never loaded by these entry points.
+Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages in v0.2.0. The core and the adapter only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
 
 ## Imports
 

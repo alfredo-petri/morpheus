@@ -42,9 +42,11 @@ if (pending.length > 0) {
     failures.push("changeset status failed")
   }
 } else {
+  // On the base itself (main after merge, or a tag on it) only the notes can be checked.
+  const sameCommit = run("git", ["rev-parse", base]) === run("git", ["rev-parse", "HEAD"])
   const previous: { version: string } = JSON.parse(run("git", ["show", `${base}:package.json`]))
   const heading = new RegExp(`^## ${pkg.version.replaceAll(".", "\\.")}\\b`, "m")
-  if (previous.version === pkg.version) failures.push(`No changeset and version ${pkg.version} equals ${base}`)
+  if (!sameCommit && previous.version === pkg.version) failures.push(`No changeset and version ${pkg.version} equals ${base}`)
   if (!heading.test(readFileSync(join(root, "CHANGELOG.md"), "utf8"))) failures.push(`CHANGELOG.md lacks ## ${pkg.version}`)
   if (!heading.test(readFileSync(join(root, "docs/releases.md"), "utf8"))) failures.push(`docs/releases.md lacks ## ${pkg.version}`)
 }
