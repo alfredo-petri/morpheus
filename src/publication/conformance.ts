@@ -170,6 +170,22 @@ const CASES: readonly Case[] = [
     }
     check((await repository.pendingEvents({ limit: 10 })).length === 1, "an odd number changed the outbox")
   }],
+  ["safe integers beyond 32 bits never match", async repository => {
+    await repository.saveDraft(MAIN, draft(MAIN), { draftVersion: null })
+    await repository.commitPublication(MAIN, publication(MAIN, 1, null, 1))
+    for (const large of [2147483648, Number.MAX_SAFE_INTEGER]) {
+      check((await repository.revision(MAIN, large)) === null, `revision ${large} is not absent`)
+      check(same((await repository.revisions(MAIN, { before: large, limit: 10 })).map(item => item.number), [1]), `before ${large} does not list revision 1`)
+      const saved = await repository.saveDraft(MAIN, draft(MAIN, 8), { draftVersion: large })
+      check(!saved.ok && saved.conflict.draftVersion === 2, `a draft write expecting version ${large} is not a conflict`)
+      for (const [label, attempt] of [["head", publication(MAIN, 2, large, 2)], ["draft version", publication(MAIN, 2, 1, large)]] as const) {
+        const result = await repository.commitPublication(MAIN, attempt)
+        check(!result.ok && result.conflict.head === 1 && result.conflict.draftVersion === 2, `a publication expecting ${label} ${large} is not a conflict`)
+      }
+      await repository.markDelivered({ ...MAIN, revision: large })
+    }
+    check((await repository.pendingEvents({ limit: 10 })).length === 1, "a large number changed the outbox")
+  }],
   ["delivery marks are idempotent and per key", async repository => {
     for (const context of CONTEXTS.slice(0, 2)) {
       await repository.saveDraft(context, draft(context), { draftVersion: null })
