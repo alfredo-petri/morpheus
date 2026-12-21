@@ -292,6 +292,27 @@ describe("C9: isolation", () => {
   })
 })
 
+describe("C9: defective adapter after a commit", () => {
+  it("answers context-mismatch, keeps the stored revision and leaves its event pending", async () => {
+    const memory = createInMemoryDesignRepository()
+    const other = { organization: "globex", surface: "public" } as const
+    const defective: DesignRepository = {
+      ...memory,
+      commitPublication: async (at, commit) => {
+        const result = await memory.commitPublication(at, commit)
+        return result.ok ? { ok: true, value: { ...result.value, context: other } } : result
+      },
+    }
+    const { service, events } = setup({ repository: defective })
+    await service.saveDraft({ context, actor: "ana", config: profiles, expectedDraftVersion: null })
+    expect(await service.publish({ context, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 }))
+      .toEqual({ ok: false, error: { code: "publication.context-mismatch", reason: {} } })
+    expect(await memory.head(context)).toMatchObject({ number: 1 })
+    expect(events.delivered).toEqual([])
+    expect(await memory.pendingEvents({ limit: 5 })).toMatchObject([{ revision: 1 }])
+  })
+})
+
 describe("C10: events", () => {
   it("carries no configuration or actor and keeps the revision when the sink fails", async () => {
     const failing: DesignEventSink = { deliver: async () => { throw new Error("bus down") } }
@@ -340,6 +361,18 @@ describe("C10a: failure between confirmation and delivery", () => {
     expect(await relay.service.relayEvents({ limit: 5 })).toEqual({ delivered: 0, pending: 0 })
     const keys = first.events.delivered.map(event => [event.organization, event.surface, event.revision])
     expect(keys).toEqual([["acme", "public", 1], ["acme", "public", 1]])
+  })
+
+  it("reports pending events of the page read, and stops at the first failure", async () => {
+    const memory = createInMemoryDesignRepository()
+    const down = setup({ repository: memory, events: { deliver: async () => { throw new Error("down") } } }).service
+    const contexts = ["a", "b", "c"].map(organization => ({ organization, surface: "public" }) as const)
+    for (const at of contexts) await publishFirst(down, { ...profiles, context: at }, at)
+    expect(await down.relayEvents({ limit: 2 })).toEqual({ delivered: 0, pending: 2 })
+    let calls = 0
+    const flaky = setup({ repository: memory, events: { deliver: async event => { calls++; if (event.organization === "b") throw new Error("rejected") } } }).service
+    expect(await flaky.relayEvents({ limit: 10 })).toEqual({ delivered: 1, pending: 2 })
+    expect(calls).toBe(2)
   })
 
   it("relays pending events of several contexts, each with its own key", async () => {
