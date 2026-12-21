@@ -1,3 +1,4 @@
+import { sameData } from "../core/own.ts"
 import type { DesignConfig, DesignContext } from "../core/types.ts"
 import type { DesignRepository, DesignRevisionPublished, DraftData, NewRevision } from "./types.ts"
 
@@ -12,7 +13,7 @@ function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Violation(message)
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const same = sameData
 
 const CONTEXTS: readonly DesignContext[] = [
   { organization: "conformance-a", surface: "public" },

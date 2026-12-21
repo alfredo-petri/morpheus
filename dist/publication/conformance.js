@@ -1,10 +1,11 @@
+import { sameData } from "../core/own.js";
 class Violation extends Error {
 }
 function check(condition, message) {
     if (!condition)
         throw new Violation(message);
 }
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const same = sameData;
 const CONTEXTS = [
     { organization: "conformance-a", surface: "public" },
     { organization: "conformance-a", surface: "admin" },
