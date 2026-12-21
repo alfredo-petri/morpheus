@@ -285,6 +285,11 @@ export type DiffResult =
   | { readonly ok: true; readonly value: readonly DesignChange[] }
   | { readonly ok: false; readonly errors: readonly (DesignError | MigrationError)[] }
 
+/** Optional context of a comparison. With the manifest, an active Hybrid marks its used sources. */
+export interface DiffOptions {
+  readonly manifest: DesignManifest
+}
+
 /** Declarative, versioned choices for an exact version of one pattern. Never contains identity. */
 export interface Preset {
   readonly id: string

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { DesignConfig, DesignContext, HostCapabilities } from "../src/core/index.ts"
-import { referenceManifest } from "../src/core/index.ts"
+import type { DesignConfig, DesignContext, HostCapabilities, PresetRegistry } from "../src/core/index.ts"
+import { diffDesign, referenceManifest } from "../src/core/index.ts"
 import type {
   DesignEventSink,
   DesignPublication,
@@ -12,7 +12,7 @@ import { createDesignPublication, createInMemoryDesignRepository } from "../src/
 import { capabilities, context, deepFreeze, profiles } from "./fixtures.ts"
 import { allow, barrier, clock, collect, editedX } from "./publication-helpers.ts"
 
-function setup(overrides: { repository?: DesignRepository; policy?: PublicationPolicy; events?: DesignEventSink } = {}) {
+function setup(overrides: { repository?: DesignRepository; policy?: PublicationPolicy; events?: DesignEventSink; presets?: PresetRegistry } = {}) {
   const repository = overrides.repository ?? createInMemoryDesignRepository()
   const events = collect()
   const service = createDesignPublication({
@@ -21,6 +21,7 @@ function setup(overrides: { repository?: DesignRepository; policy?: PublicationP
     clock,
     events: overrides.events ?? events,
     manifest: referenceManifest,
+    ...(overrides.presets ? { presets: overrides.presets } : {}),
   })
   return { repository, service, events }
 }
@@ -208,6 +209,38 @@ describe("C5: restore", () => {
     expect(events.delivered.at(-1)).toMatchObject({ revision: 3, previous: 2, restoredFrom: 1 })
   })
 
+  it("F3 (spec 004): keeps restoredFrom through edits, presets and migrations and points it to the latest restore", async () => {
+    const presets = { presets: [{ id: "calm-reading", version: "1.0.0", pattern: "editorial", patternVersion: "1.0.0", activate: true, controls: { readingWidth: 64 } }] }
+    const { service, events } = setup({ presets })
+    const session = { context, actor: "ana" }
+    const rounder = (radius: number) => deepFreeze({ ...profiles, identity: { ...profiles.identity, radius } })
+    await publishFirst(service)
+    await service.saveDraft({ ...session, config: editedX, expectedDraftVersion: 2 })
+    await service.publish({ ...session, capabilities, expectedHead: 1, expectedDraftVersion: 3 })
+
+    const steps = [
+      await service.restore({ ...session, revision: 1, expectedDraftVersion: 4 }),
+      await service.saveDraft({ ...session, config: rounder(8), expectedDraftVersion: 5 }),
+      await service.applyPreset({ ...session, capabilities, preset: { id: "calm-reading", version: "1.0.0" }, mode: "merge", expectedDraftVersion: 6 }),
+      await service.saveDraft({ ...session, config: rounder(10), expectedDraftVersion: 7, origin: "migration" }),
+      await service.restore({ ...session, revision: 2, expectedDraftVersion: 8, replace: true }),
+      await service.saveDraft({ ...session, config: rounder(12), expectedDraftVersion: 9 }),
+    ]
+    expect(steps.map(step => step.ok && [step.value.origin, step.value.restoredFrom])).toEqual([
+      ["restore", 1], ["edit", 1], ["preset", 1], ["migration", 1], ["restore", 2], ["edit", 2],
+    ])
+    const published = await service.publish({ ...session, capabilities, expectedHead: 2, expectedDraftVersion: 10 })
+    expect(published).toMatchObject({ ok: true, value: { revision: { number: 3, restoredFrom: 2 } } })
+    expect(events.delivered.at(-1)).toMatchObject({ revision: 3, restoredFrom: 2 })
+
+    // The closed draft mirrors revision 3; the next edit starts a draft that was not restored.
+    const next = await service.saveDraft({ ...session, config: rounder(14), expectedDraftVersion: 11 })
+    expect(next.ok && next.value.restoredFrom).toBe(null)
+    const fourth = await service.publish({ ...session, capabilities, expectedHead: 3, expectedDraftVersion: 12 })
+    expect(fourth).toMatchObject({ ok: true, value: { revision: { number: 4, restoredFrom: null } } })
+    expect(events.delivered.at(-1)).toMatchObject({ revision: 4, restoredFrom: null })
+  })
+
   it("requires a migration to restore a revision of an older pattern version", async () => {
     const { service, repository } = setup()
     const old = { ...profiles, patterns: { ...profiles.patterns, product: "0.9.0" } }
@@ -249,6 +282,134 @@ describe("C6: comparison and version rule in the service", () => {
     const invalid = await service.publish({ context, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 })
     expect(invalid.ok || [invalid.error.code, invalid.error.errors?.map(error => error.code)])
       .toEqual(["publication.invalid", ["pattern.version-mismatch"]])
+  })
+})
+
+/** Appends revisions written by another release straight through the port, as a shared database would. */
+async function storeRevisions(repository: DesignRepository, configs: readonly DesignConfig[]) {
+  let draftVersion: number | null = null
+  for (const [index, config] of configs.entries()) {
+    const saved = await repository.saveDraft(context, { config, base: index === 0 ? null : index, state: "open", origin: "edit", restoredFrom: null }, { draftVersion })
+    if (!saved.ok) throw new Error("draft write failed")
+    const number = index + 1
+    const previous = index === 0 ? null : index
+    const at = "2026-01-01T00:00:00.000Z"
+    const committed = await repository.commitPublication(context, {
+      expectedHead: previous,
+      expectedDraftVersion: saved.value.draftVersion,
+      revision: { number, previous, config, publishedAt: at, actor: "ana", restoredFrom: null },
+      event: { type: "DesignRevisionPublished", ...context, revision: number, previous, restoredFrom: null, publishedAt: at },
+    })
+    if (!committed.ok) throw new Error("commit failed")
+    draftVersion = saved.value.draftVersion + 1
+  }
+}
+
+describe("F1 (spec 004): newer versions in compare", () => {
+  const newer = (config: DesignConfig, radius: number): DesignConfig =>
+    ({ ...config, identity: { ...config.identity, radius }, patterns: { ...config.patterns, editorial: "1.1.0" } })
+  const unsupported = { code: "schema.unsupported-version", path: ["patterns", "editorial"], reason: { stored: "1.1.0", registered: "1.0.0" } }
+
+  it("rejects snapshots whose pattern version is newer than the manifest, even when both sides agree", async () => {
+    const { service, repository } = setup()
+    await storeRevisions(repository, [newer(profiles, 4), newer(profiles, 8), profiles])
+    expect(diffDesign(newer(profiles, 4), newer(profiles, 8)).ok).toBe(true)
+    expect(await service.compare({ context, actor: "ana", from: 1, to: 2 })).toEqual({
+      ok: false,
+      error: {
+        code: "schema.unsupported-version",
+        reason: {},
+        errors: [{ ...unsupported, reason: { ...unsupported.reason, side: "from" } }, { ...unsupported, reason: { ...unsupported.reason, side: "to" } }],
+      },
+    })
+    expect(await service.compare({ context, actor: "ana", from: 3, to: 2 })).toEqual({
+      ok: false,
+      error: { code: "schema.unsupported-version", reason: {}, errors: [{ ...unsupported, reason: { ...unsupported.reason, side: "to" } }] },
+    })
+  })
+
+  it("still compares two snapshots of the same older version", async () => {
+    const { service, repository } = setup()
+    const older = (radius: number): DesignConfig =>
+      ({ ...profiles, identity: { ...profiles.identity, radius }, patterns: { ...profiles.patterns, editorial: "0.9.0" } })
+    await storeRevisions(repository, [older(4), older(8)])
+    const compared = await service.compare({ context, actor: "ana", from: 1, to: 2 })
+    expect(compared.ok && compared.value.map(change => change.path.join("."))).toEqual(["identity.radius"])
+  })
+})
+
+describe("F2 (spec 004): effective with an active Hybrid in the service", () => {
+  it("compare passes the manifest so changes to the profiles of used sources are effective", async () => {
+    const { service } = setup()
+    const hybrid: DesignConfig = deepFreeze({
+      ...profiles,
+      activePattern: "hybrid",
+      patterns: { ...profiles.patterns, hybrid: "1.0.0" },
+      preferences: {
+        editorial: { controls: { readingWidth: 72, motion: "subtle" } },
+        product: { controls: { density: "comfortable", previewEffects: "on" }, sections: { work: { variant: "grid" } } },
+        hybrid: { controls: { readingWidth: 64 } },
+      },
+    })
+    const changed: DesignConfig = deepFreeze({
+      ...hybrid,
+      preferences: {
+        editorial: { controls: { readingWidth: 70, motion: "none" } },
+        product: { controls: { density: "compact", previewEffects: "off" }, sections: { work: { variant: "bento" } } },
+        hybrid: { controls: { readingWidth: 60 } },
+      },
+    })
+    await publishFirst(service, hybrid)
+    const saved = await service.saveDraft({ context, actor: "ana", config: changed, expectedDraftVersion: 2 })
+    expect(saved.ok).toBe(true)
+    const compared = await service.compare({ context, actor: "ana", from: "head", to: "draft" })
+    expect(compared.ok && compared.value.filter(change => change.effective).map(change => change.path.join("."))).toEqual([
+      "preferences.editorial.controls.motion",
+      "preferences.hybrid.controls.readingWidth",
+      "preferences.product.controls.density",
+      "preferences.product.controls.previewEffects",
+      "preferences.product.sections.work.variant",
+    ])
+  })
+
+  it("judges a whole controls object by its IDs, with compare passing the manifest", async () => {
+    const hybrid: DesignConfig = deepFreeze({
+      ...profiles,
+      activePattern: "hybrid",
+      patterns: { ...profiles.patterns, hybrid: "1.0.0" },
+      preferences: {
+        product: { sections: { work: { variant: "grid" } } },
+        hybrid: { controls: { readingWidth: 64 } },
+      },
+    })
+    const plain: DesignConfig = deepFreeze({
+      ...hybrid,
+      preferences: { ...hybrid.preferences, editorial: { sections: { work: { variant: "list" } } } },
+    })
+    const shadowed: DesignConfig = deepFreeze({
+      ...plain,
+      preferences: { ...plain.preferences, editorial: { sections: { work: { variant: "list" } }, controls: { readingWidth: 72 } } },
+    })
+    const mixed: DesignConfig = deepFreeze({
+      ...plain,
+      preferences: { ...plain.preferences, editorial: { sections: { work: { variant: "list" } }, controls: { readingWidth: 72, motion: "none" } } },
+    })
+
+    const removed = setup()
+    await publishFirst(removed.service, shadowed)
+    expect((await removed.service.saveDraft({ context, actor: "ana", config: plain, expectedDraftVersion: 2 })).ok).toBe(true)
+    const removal = await removed.service.compare({ context, actor: "ana", from: "head", to: "draft" })
+    expect(removal.ok && removal.value).toEqual([
+      { path: ["preferences", "editorial", "controls"], kind: "removed", before: { readingWidth: 72 }, effective: false },
+    ])
+
+    const added = setup()
+    await publishFirst(added.service, plain)
+    expect((await added.service.saveDraft({ context, actor: "ana", config: mixed, expectedDraftVersion: 2 })).ok).toBe(true)
+    const addition = await added.service.compare({ context, actor: "ana", from: "head", to: "draft" })
+    expect(addition.ok && addition.value).toEqual([
+      { path: ["preferences", "editorial", "controls"], kind: "added", after: { readingWidth: 72, motion: "none" }, effective: true },
+    ])
   })
 })
 

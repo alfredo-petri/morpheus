@@ -173,6 +173,20 @@ const CASES = [
             }
             check((await repository.pendingEvents({ limit: 10 })).length === 1, "a large number changed the outbox");
         }],
+    ["page arguments that are not safe integers read as empty pages", async (repository) => {
+            for (const [number, radius] of [[1, 4], [2, 8]]) {
+                const saved = await repository.saveDraft(MAIN, draft(MAIN, radius), { draftVersion: number === 1 ? null : 2 });
+                check(saved.ok, "a draft write failed");
+                check((await repository.commitPublication(MAIN, publication(MAIN, number, number === 1 ? null : 1, saved.value.draftVersion, radius))).ok, `revision ${number} was not appended`);
+            }
+            for (const before of [1.5, 2.5, Number.NaN, Number.POSITIVE_INFINITY, 1e19, 0, -1]) {
+                check((await repository.revisions(MAIN, { before, limit: 10 })).length === 0, `before ${before} does not read as an empty page`);
+            }
+            for (const limit of [1.5, Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+                check((await repository.revisions(MAIN, { limit })).length === 0, `limit ${limit} does not read as an empty page of revisions`);
+                check((await repository.pendingEvents({ limit })).length === 0, `limit ${limit} does not read as an empty page of events`);
+            }
+        }],
     ["delivery marks are idempotent and per key", async (repository) => {
             for (const context of CONTEXTS.slice(0, 2)) {
                 await repository.saveDraft(context, draft(context), { draftVersion: null });

@@ -275,7 +275,13 @@ export function createDesignPublication(ports) {
             const after = await load(request.to);
             if (isFailure(after))
                 return after;
-            const changes = diffDesign(before, after);
+            // Snapshots written by a newer release are unsupported even when both sides agree.
+            const newer = Object.entries({ from: before, to: after }).flatMap(([side, config]) => checkStoredVersions(config, manifest)
+                .filter(error => error.code === "schema.unsupported-version")
+                .map(error => ({ ...error, reason: { ...error.reason, side } })));
+            if (newer.length > 0)
+                return versionFailure(newer);
+            const changes = diffDesign(before, after, { manifest });
             if (changes.ok)
                 return { ok: true, value: changes.value };
             const versioned = changes.errors.some(error => error.code === "migration.required" || error.code === "schema.unsupported-version");

@@ -1,6 +1,6 @@
 # 003 — Publicação de design, presets e compatibilidade de esquema
 
-**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a publicada na 0.3.0 (tag `v0.3.0`); M2b implementada para a 0.4.0 no [PR #5](https://github.com/alfredo-petri/morphic/pull/5), em revisão independente (rodada 3), sem merge nem tag; pendências da revisão da 0.3.0 na [issue #4](https://github.com/alfredo-petri/morphic/issues/4), das quais 1, 5 e 7 entram na M2b.** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
+**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a publicada na 0.3.0 (tag `v0.3.0`); M2b publicada na 0.4.0 (tag `v0.4.0`, [PR #5](https://github.com/alfredo-petri/morphic/pull/5)); pendências da revisão da 0.3.0 na [issue #4](https://github.com/alfredo-petri/morphic/issues/4), das quais 1, 5 e 7 entraram na M2b; decisões sobre 2, 3 e 4 e seguimentos da 0.4.0 na [spec 004](004-design-follow-ups.md).** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
 
 ## Objetivo e limites
 
@@ -126,7 +126,7 @@ Alfredo aprovou em 2026-12-21 todas as recomendações. Motivo geral: contrato m
 ### Funções puras em `./core`
 
 ```ts
-diffDesign(before: unknown, after: unknown): DiffResult
+diffDesign(before: unknown, after: unknown, options?: { manifest: DesignManifest }): DiffResult
 applyPreset(input: DesignInput & { presets: PresetRegistry; preset: { id: string; version: string }; mode: "merge" | "replace" }): PresetResult
 planMigration(input: { config: unknown; manifest: DesignManifest; migrations: MigrationRegistry }): MigrationPlanResult
 applyMigration(plan: MigrationPlan, confirmation?: { losses: readonly MigrationLoss[] }): MigrationResult
@@ -136,7 +136,7 @@ applyMigration(plan: MigrationPlan, confirmation?: { losses: readonly MigrationL
   - Os dois lados passam pela regra V1 entre si: `schemaVersion` diferente ou a mesma origem em versões diferentes → `migration.required`; `schemaVersion` mais novo que o suportado → `schema.unsupported-version`.
   - Em seguida vêm o esquema e o contexto (`context.mismatch`).
   - `DesignChange` é `{ path, kind: "added" | "removed" | "changed", before?, after?, effective }`. O caminho para no primeiro nível ausente de um dos lados. A ordem é estável.
-  - `effective` vale para identidade, `activePattern`, versões e o perfil do padrão ativo resultante.
+  - `effective` vale para identidade, `activePattern`, versões e o perfil do padrão ativo resultante. A partir da [spec 004](004-design-follow-ups.md#emendas) (E2), com `{ manifest }` e Hybrid ativo, vale também para os perfis das origens usadas pelas seções; controle com o mesmo ID no Hybrid prevalece.
 - **Presets.**
   - `Preset` é `{ id, version, pattern, patternVersion, activate, controls?, sections? }`, em esquema estrito.
   - Modos: `merge` preserva o que o preset não cobre; `replace` substitui o perfil.
@@ -230,7 +230,7 @@ runDesignRepositoryConformance(create: () => DesignRepository | Promise<DesignRe
   2. `migration.required` ou `schema.unsupported-version`;
   3. `publication.invalid` (esquema ou contexto);
   4. `draft.conflict`.
-- **Comparar.** `from` e `to` aceitam `"draft"`, `"head"` ou um número. Os erros possíveis são `draft.not-found`, `revision.not-found`, `migration.required` e `publication.invalid`.
+- **Comparar.** `from` e `to` aceitam `"draft"`, `"head"` ou um número. Os erros possíveis são `draft.not-found`, `revision.not-found`, `migration.required`, `schema.unsupported-version` e `publication.invalid`. Desde a [spec 004](004-design-follow-ups.md#emendas) (E1), cada lado é conferido contra o manifesto antes de `diffDesign`.
 - **Códigos.** `PUBLICATION_ERROR_CODES`:
   - `publication.unauthorized`, `publication.conflict`, `publication.invalid`, `publication.unchanged` e `publication.context-mismatch`;
   - `draft.conflict`, `draft.not-found` e `draft.exists`;

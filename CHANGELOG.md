@@ -1,5 +1,16 @@
 # Releases
 
+## 0.5.0 — 2026-12-21
+
+### Minor Changes
+
+- fd91ec7: Apply the decisions on comparison and restores, and guard page arguments in the repositories.
+  
+  - `compare` in the publication service checks both snapshots against your manifest and returns `schema.unsupported-version` when either side has a pattern or schema version newer than this release, even if both sides agree. Each error carries `reason.side` (`from` or `to`). `diffDesign` keeps its pairwise version check and does not take a manifest for it.
+  - The in-memory and PostgreSQL repositories return an empty page when `revisions` gets a `before` that is not a positive safe integer, or when `revisions` or `pendingEvents` gets a `limit` that is not a non-negative safe integer. PostgreSQL threw for a fractional `before`, and memory truncated a fractional `limit`. The exported conformance suite checks it. The service already rejected these values, so only direct repository calls change.
+  - `restoredFrom` is documented and tested: it names the most recent restore, and edits, presets and migrations of the restored draft keep it until the revision and its event.
+  - `diffDesign` accepts an optional third argument `{ manifest }`. With an active Hybrid, changes to the profiles of the sources used by its sections are marked `effective`; a control the Hybrid defines itself prevails over a source control with the same ID, and the shared identity keeps its priority. Without the manifest, or with a concrete active pattern, nothing changes. A control the Hybrid defines itself shadows the same ID in a source; a whole `controls` object added or removed is effective only when at least one of its IDs is not shadowed, and changes to a source profile's `sections` or to the whole used profile are effective. `resolveDesign` and `suspended` are unchanged. The publication service's `compare` always passes the manifest.
+
 ## 0.4.0 — 2026-12-21
 
 ### Minor Changes
@@ -8,7 +19,7 @@
 
   - `@alfredo-petri/morphic/postgres`: `createPostgresDesignRepository` over a `SqlClient` your host implements with its own driver, and `postgresSchemaSql` with idempotent DDL (immutable revisions by trigger, one draft row as the lock of each organization and surface, outbox in the same transaction). No new production dependency. It passes the exported conformance suite and is tested against PostgreSQL 18 with parallel first drafts, first publications and publications against the same head.
   - `applyMigration` compares confirmed losses structurally, regardless of key order.
-  - `revisions` rejects a `limit` outside 1–1000 or a non-positive `before` with `publication.invalid`; `relayEvents` throws a `RangeError` for an invalid `limit`.
+  - `revisions` rejects a `limit` outside 1–1000 or a `before` that is not a positive safe integer with `publication.invalid`; `relayEvents` throws a `RangeError` for an invalid `limit`.
 
 ## 0.3.0 — 2026-12-21
 

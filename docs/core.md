@@ -7,12 +7,12 @@ Available since v0.2.0; comparison, presets and migrations since v0.3.0. The cor
 Use Node 26 LTS and pnpm 11.8.0. Morphic is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.4.0'
+pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.5.0'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
 
-Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages in v0.4.0. The core, the adapters and the publication entry points only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
+Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages. The core, the adapters and the publication entry points only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
 
 ## Imports
 
@@ -142,7 +142,9 @@ Errors in the trusted context, the manifest or the capabilities stop validation 
 
 ## Comparison
 
-`diffDesign(before, after)` compares two stored configurations of the same organization, surface, schema and pattern versions. It returns `{ ok: true, value }` with changes sorted by path, each `{ path, kind, before?, after?, effective }`, where `kind` is `added`, `removed` or `changed`. A change stops at the first level missing on one side, such as a whole new profile. `effective` is true for identity, `activePattern`, versions and the profile of the active pattern; a change to a suspended profile is not effective.
+`diffDesign(before, after, options?)` compares two stored configurations of the same organization, surface, schema and pattern versions. It returns `{ ok: true, value }` with changes sorted by path, each `{ path, kind, before?, after?, effective }`, where `kind` is `added`, `removed` or `changed`. A change stops at the first level missing on one side, such as a whole new profile. `effective` is true for identity, `activePattern`, versions and the profile of the active pattern; a change to a suspended profile is not effective.
+
+Since v0.5.0 you may pass `options` as `{ manifest }`. With an active Hybrid, `effective` is also true for changes to the profiles of the sources used by its sections: those named by the Hybrid's section defaults in the manifest or chosen in the Hybrid profile's `sections`. A control the Hybrid defines itself prevails over a source control with the same ID, so a per-control change to that shadowed ID is not effective. A whole `controls` object added or removed is effective only when at least one of its IDs is not shadowed; if every ID is shadowed, or the object is empty, it is not effective. Changes to a source profile's `sections` and to the whole profile of a used source are effective. The shared identity keeps its priority. Without `manifest`, or with a concrete active pattern, a profile other than the active one is never effective; `resolveDesign` and its `suspended` list are not affected.
 
 Different contexts return `context.mismatch`. A different `schemaVersion`, or one pattern at two versions, returns `migration.required`; migrate first. A `schemaVersion` newer than this release returns `schema.unsupported-version`.
 

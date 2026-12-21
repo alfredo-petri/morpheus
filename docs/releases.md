@@ -1,5 +1,16 @@
 # Versions and migration
 
+## 0.5.0
+
+Follow-ups from the 0.4.0 review and the decisions recorded in the [comparison notes](core.md#comparison) and [publication guide](publication.md#versions). No stored configuration or revision needs migration.
+
+- `diffDesign(before, after, { manifest }?)` accepts an optional manifest. With an active Hybrid, changes to the profiles of the sources used by its sections are marked `effective`; a control the Hybrid defines itself prevails over a source control with the same ID (a whole `controls` object added or removed is effective only if some ID is not shadowed), and the shared identity keeps its priority. Changes to a source profile's `sections` and to the whole profile of a used source are effective. Without the manifest, or with a concrete active pattern, nothing changes. `resolveDesign` and `suspended` are unchanged. The publication service's `compare` always passes the manifest.
+- `compare` checks both sides against your manifest and returns `schema.unsupported-version` when either has a pattern or schema version newer than this release, even when both sides agree. Each error carries `reason.side` (`from` or `to`); `diffDesign` keeps its checks between the two sides.
+- `restoredFrom` names the most recent restore, and edits, presets and migrations of the restored draft keep it until the revision and its event. After a publication the next save starts a draft with `restoredFrom: null`.
+- Direct calls to the repositories return an empty page for a `before` that is not a positive safe integer or a `limit` that is not a non-negative safe integer; PostgreSQL previously threw for a fractional `before`. The service already rejected these values. The exported conformance suite checks it.
+
+Install with `pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.5.0'`.
+
 ## 0.4.0
 
 Adds the [PostgreSQL reference repository](postgres.md) (`@alfredo-petri/morphic/postgres`): `createPostgresDesignRepository` over a `SqlClient` you implement with your driver, and `postgresSchemaSql` with idempotent DDL to apply with your migration tool. It adds no production dependency. Adopting it is optional; the in-memory repository and your own adapters keep working.
