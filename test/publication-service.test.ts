@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { DesignConfig, DesignContext, HostCapabilities } from "../src/core/index.ts"
-import { referenceManifest } from "../src/core/index.ts"
+import { diffDesign, referenceManifest } from "../src/core/index.ts"
 import type {
   DesignEventSink,
   DesignPublication,
@@ -249,6 +249,59 @@ describe("C6: comparison and version rule in the service", () => {
     const invalid = await service.publish({ context, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 })
     expect(invalid.ok || [invalid.error.code, invalid.error.errors?.map(error => error.code)])
       .toEqual(["publication.invalid", ["pattern.version-mismatch"]])
+  })
+})
+
+/** Appends revisions written by another release straight through the port, as a shared database would. */
+async function storeRevisions(repository: DesignRepository, configs: readonly DesignConfig[]) {
+  let draftVersion: number | null = null
+  for (const [index, config] of configs.entries()) {
+    const saved = await repository.saveDraft(context, { config, base: index === 0 ? null : index, state: "open", origin: "edit", restoredFrom: null }, { draftVersion })
+    if (!saved.ok) throw new Error("draft write failed")
+    const number = index + 1
+    const previous = index === 0 ? null : index
+    const at = "2026-01-01T00:00:00.000Z"
+    const committed = await repository.commitPublication(context, {
+      expectedHead: previous,
+      expectedDraftVersion: saved.value.draftVersion,
+      revision: { number, previous, config, publishedAt: at, actor: "ana", restoredFrom: null },
+      event: { type: "DesignRevisionPublished", ...context, revision: number, previous, restoredFrom: null, publishedAt: at },
+    })
+    if (!committed.ok) throw new Error("commit failed")
+    draftVersion = saved.value.draftVersion + 1
+  }
+}
+
+describe("F1 (spec 004): newer versions in compare", () => {
+  const newer = (config: DesignConfig, radius: number): DesignConfig =>
+    ({ ...config, identity: { ...config.identity, radius }, patterns: { ...config.patterns, editorial: "1.1.0" } })
+  const unsupported = { code: "schema.unsupported-version", path: ["patterns", "editorial"], reason: { stored: "1.1.0", registered: "1.0.0" } }
+
+  it("rejects snapshots whose pattern version is newer than the manifest, even when both sides agree", async () => {
+    const { service, repository } = setup()
+    await storeRevisions(repository, [newer(profiles, 4), newer(profiles, 8), profiles])
+    expect(diffDesign(newer(profiles, 4), newer(profiles, 8)).ok).toBe(true)
+    expect(await service.compare({ context, actor: "ana", from: 1, to: 2 })).toEqual({
+      ok: false,
+      error: {
+        code: "schema.unsupported-version",
+        reason: {},
+        errors: [{ ...unsupported, reason: { ...unsupported.reason, side: "from" } }, { ...unsupported, reason: { ...unsupported.reason, side: "to" } }],
+      },
+    })
+    expect(await service.compare({ context, actor: "ana", from: 3, to: 2 })).toEqual({
+      ok: false,
+      error: { code: "schema.unsupported-version", reason: {}, errors: [{ ...unsupported, reason: { ...unsupported.reason, side: "to" } }] },
+    })
+  })
+
+  it("still compares two snapshots of the same older version", async () => {
+    const { service, repository } = setup()
+    const older = (radius: number): DesignConfig =>
+      ({ ...profiles, identity: { ...profiles.identity, radius }, patterns: { ...profiles.patterns, editorial: "0.9.0" } })
+    await storeRevisions(repository, [older(4), older(8)])
+    const compared = await service.compare({ context, actor: "ana", from: 1, to: 2 })
+    expect(compared.ok && compared.value.map(change => change.path.join("."))).toEqual(["identity.radius"])
   })
 })
 
