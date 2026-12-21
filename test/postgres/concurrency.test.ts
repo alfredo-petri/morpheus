@@ -193,6 +193,59 @@ describe("C15: real concurrency on PostgreSQL", () => {
   })
 })
 
+describe("C15: outbox order", () => {
+  it("orders pending events by allocation inside the publishing transaction, not by commit time across contexts", async () => {
+    const { schema, service } = await setup()
+    const first = at("first-org")
+    const second = at("second-org")
+    for (const where of [first, second]) await service.saveDraft({ context: where, actor: "ana", config: configFor(where), expectedDraftVersion: null })
+
+    let written!: () => void
+    const outboxWritten = new Promise<void>(resolve => { written = resolve })
+    let release!: () => void
+    const released = new Promise<void>(resolve => { release = resolve })
+    const base = pgClient(database)
+    const slow: SqlClient = {
+      ...base,
+      transaction: run => base.transaction(sql => run({
+        ...sql,
+        query: async (text, values) => {
+          const result = await sql.query(text, values)
+          if (text.includes("INSERT INTO") && text.includes("design_outbox")) { written(); await released }
+          return result
+        },
+      })),
+    }
+    const down: DesignEventSink = { deliver: async () => { throw new Error("bus down") } }
+    const slowService = createDesignPublication({ repository: createPostgresDesignRepository(slow, { schema }), policy: allow, clock, events: down, manifest: referenceManifest })
+    const fastService = createDesignPublication({ repository: createPostgresDesignRepository(base, { schema }), policy: allow, clock, events: down, manifest: referenceManifest })
+    const relay = createPostgresDesignRepository(base, { schema })
+
+    const slowPublish = slowService.publish({ context: first, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 })
+    await outboxWritten
+    expect(await fastService.publish({ context: second, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: 1 }))
+      .toMatchObject({ ok: true, value: { delivery: "pending" } })
+    // The first transaction allocated its sequence earlier but has not committed: only the second is visible.
+    expect((await relay.pendingEvents({ limit: 10 })).map(event => event.organization)).toEqual(["second-org"])
+    release()
+    expect(await slowPublish).toMatchObject({ ok: true })
+    expect((await relay.pendingEvents({ limit: 10 })).map(event => event.organization)).toEqual(["first-org", "second-org"])
+  })
+
+  it("keeps the revision order of one organization and surface", async () => {
+    const down: DesignEventSink = { deliver: async () => { throw new Error("bus down") } }
+    const { service, repository } = await setup(pgClient(database), down)
+    let version: number | null = null
+    for (const [index, motion] of [100, 200, 300].entries()) {
+      const saved = await service.saveDraft({ context, actor: "ana", config: { ...profiles, identity: { ...profiles.identity, motion } }, expectedDraftVersion: version })
+      if (!saved.ok) throw new Error(JSON.stringify(saved.error))
+      await service.publish({ context, actor: "ana", capabilities, expectedHead: index === 0 ? null : index, expectedDraftVersion: saved.value.draftVersion })
+      version = saved.value.draftVersion + 1
+    }
+    expect((await repository.pendingEvents({ limit: 10 })).map(event => event.revision)).toEqual([1, 2, 3])
+  })
+})
+
 describe("C15: delivery after a lost connection", () => {
   it("relays the pending event once from another connection after the publishing one is gone", async () => {
     const lostPool = pool(2)
