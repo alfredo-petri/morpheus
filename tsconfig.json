@@ -22,6 +22,9 @@
       ],
       "@alfredo-petri/morphic/publication/conformance": [
         "./src/publication/conformance.ts"
+      ],
+      "@alfredo-petri/morphic/postgres": [
+        "./src/postgres/index.ts"
       ]
     }
   },

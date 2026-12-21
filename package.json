@@ -1,7 +1,7 @@
 {
   "name": "@alfredo-petri/morphic",
   "version": "0.3.0",
-  "description": "Framework-independent design core, CSS variable adapter and read-only MCP documentation server",
+  "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -25,6 +25,10 @@
     "./publication/conformance": {
       "types": "./dist/publication/conformance.d.ts",
       "default": "./dist/publication/conformance.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres/index.d.ts",
+      "default": "./dist/postgres/index.js"
     },
     "./package.json": "./package.json"
   },
