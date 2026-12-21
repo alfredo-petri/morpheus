@@ -44,7 +44,7 @@ describe("variable maps", () => {
       for (const map of [theme.full, theme.reduced]) {
         expect(Object.keys(map).sort()).toEqual(Object.keys(light).sort())
         for (const [name, value] of Object.entries(map)) {
-          expect(name).toMatch(/^--morphic-[a-z]+(-[a-z]+)*$/)
+          expect(name).toMatch(/^--morphic-[a-z0-9]+(-[a-z0-9]+)*$/)
           expect(value).toMatch(VALUE)
         }
       }
