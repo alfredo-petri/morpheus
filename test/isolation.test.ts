@@ -60,7 +60,7 @@ it("refuses a configuration from any other organization or surface, never fallin
 
 it("rejects an invalid trusted context and unsupported versions", () => {
   const bad = resolveDesign(input(profiles, { context: { organization: "", surface: "public" } }))
-  expect(!bad.ok && bad.errors).toContainEqual(expect.objectContaining({ code: "schema.invalid", path: ["context", "organization"] }))
+  expect(!bad.ok && bad.errors).toContainEqual(expect.objectContaining({ code: "context.invalid", path: ["context", "organization"] }))
   const outdated = resolveDesign(input({ ...profiles, patterns: { ...profiles.patterns, product: "0.9.0" } }))
   expect(!outdated.ok && outdated.errors).toEqual([
     { code: "pattern.version-mismatch", path: ["patterns", "product"], reason: { expected: "1.0.0" } },

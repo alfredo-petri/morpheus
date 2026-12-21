@@ -129,6 +129,7 @@ export interface DesignInput {
 export type ErrorCode =
   | "schema.invalid"
   | "schema.unsupported-version"
+  | "context.invalid"
   | "context.mismatch"
   | "manifest.invalid"
   | "capabilities.invalid"

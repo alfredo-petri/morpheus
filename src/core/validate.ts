@@ -1,4 +1,4 @@
-import { capabilitiesSchema, configSchema, manifestSchema, parse, SCHEMA_VERSIONS } from "./schema.ts"
+import { capabilitiesSchema, configSchema, contextSchema, manifestSchema, parse, SCHEMA_VERSIONS } from "./schema.ts"
 import type {
   ConcretePattern,
   ControlConstraint,
@@ -32,6 +32,8 @@ class Errors {
 }
 
 export function validate(input: DesignInput): Validation {
+  const context = parse(contextSchema, input.context, "context.invalid", ["context"])
+  if (!context.ok) return context
   const manifest = parse(manifestSchema, input.manifest, "manifest.invalid", ["manifest"])
   const capabilities = parse(capabilitiesSchema, input.capabilities, "capabilities.invalid", ["capabilities"])
   if (!manifest.ok || !capabilities.ok) {
@@ -49,6 +51,8 @@ export function validate(input: DesignInput): Validation {
   const parsed = parse(configSchema, input.config, "schema.invalid")
   if (!parsed.ok) return parsed
   const config = parsed.data
+  const fields = (["organization", "surface"] as const).filter(field => config.context[field] !== context.data[field])
+  if (fields.length > 0) return { ok: false, errors: [{ code: "context.mismatch", path: ["context"], reason: { fields } }] }
   checkConfig(config, capabilities.data, patterns, errors)
   const active = patterns.get(config.activePattern)
   const fonts = capabilities.data.fonts[config.identity.fonts]
