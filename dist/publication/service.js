@@ -1,6 +1,6 @@
 import { diffDesign } from "../core/diff.js";
 import { applyPreset } from "../core/preset.js";
-import { deepFreeze } from "../core/own.js";
+import { deepFreeze, sameData } from "../core/own.js";
 import { resolveDesign } from "../core/resolve.js";
 import { configSchema, contextSchema, parse } from "../core/schema.js";
 import { checkStoredVersions } from "../core/versions.js";
@@ -189,7 +189,7 @@ export function createDesignPublication(ports) {
             }
             if (!draft || draft.state === "closed")
                 return fail("draft.not-found");
-            if (head && JSON.stringify(head.config) === JSON.stringify(draft.config))
+            if (head && sameData(head.config, draft.config))
                 return fail("publication.unchanged", { head: headNumber });
             const versions = checkStoredVersions(draft.config, manifest);
             if (versions.length > 0)

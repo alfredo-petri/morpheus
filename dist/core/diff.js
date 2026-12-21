@@ -1,4 +1,4 @@
-import { deepFreeze, isRecord } from "./own.js";
+import { deepFreeze, isRecord, sameData } from "./own.js";
 import { configSchema, parse } from "./schema.js";
 import { checkComparableVersions } from "./versions.js";
 /**
@@ -53,11 +53,8 @@ function walk(before, after, path, emit) {
         }
         return;
     }
-    if (!equal(before, after))
+    if (!sameData(before, after))
         emit(path, "changed", before, after);
-}
-function equal(a, b) {
-    return JSON.stringify(a) === JSON.stringify(b);
 }
 function effective(path, after) {
     const [root, profile] = path;

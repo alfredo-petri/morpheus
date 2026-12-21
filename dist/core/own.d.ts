@@ -9,3 +9,5 @@ export declare function isMorphicProperty(name: string): boolean;
 /** Freeze a value and everything it contains. */
 export declare function deepFreeze<T>(value: T): T;
 export declare function isRecord(value: unknown): value is Record<string, unknown>;
+/** Structural equality of JSON data: object key order is ignored, array order is not. */
+export declare function sameData(a: unknown, b: unknown): boolean;

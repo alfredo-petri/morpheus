@@ -1,6 +1,6 @@
 import { diffDesign } from "../core/diff.ts"
 import { applyPreset } from "../core/preset.ts"
-import { deepFreeze } from "../core/own.ts"
+import { deepFreeze, sameData } from "../core/own.ts"
 import { resolveDesign } from "../core/resolve.ts"
 import { configSchema, contextSchema, parse } from "../core/schema.ts"
 import type { DesignConfig, DesignContext, DesignError, MigrationError, PresetError } from "../core/types.ts"
@@ -196,7 +196,7 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
         return publicationConflict(context, request.actor, request.expectedHead, { head: headNumber, draftVersion })
       }
       if (!draft || draft.state === "closed") return fail("draft.not-found")
-      if (head && JSON.stringify(head.config) === JSON.stringify(draft.config)) return fail("publication.unchanged", { head: headNumber })
+      if (head && sameData(head.config, draft.config)) return fail("publication.unchanged", { head: headNumber })
       const versions = checkStoredVersions(draft.config, manifest)
       if (versions.length > 0) return versionFailure(versions)
       const resolved = resolveDesign({ context, capabilities: request.capabilities, manifest, config: draft.config })

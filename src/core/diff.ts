@@ -1,4 +1,4 @@
-import { deepFreeze, isRecord } from "./own.ts"
+import { deepFreeze, isRecord, sameData } from "./own.ts"
 import { configSchema, parse } from "./schema.ts"
 import type { DesignChange, DesignConfig, DesignError, DiffResult, JsonValue, Path } from "./types.ts"
 import { checkComparableVersions } from "./versions.ts"
@@ -51,11 +51,7 @@ function walk(before: JsonValue, after: JsonValue, path: Path, emit: Emit) {
     }
     return
   }
-  if (!equal(before, after)) emit(path, "changed", before, after)
-}
-
-function equal(a: JsonValue, b: JsonValue): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+  if (!sameData(before, after)) emit(path, "changed", before, after)
 }
 
 function effective(path: Path, after: DesignConfig): boolean {
