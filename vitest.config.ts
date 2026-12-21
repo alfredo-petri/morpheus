@@ -1,8 +1,12 @@
 import { fileURLToPath } from "node:url"
-import { defineConfig } from "vitest/config"
+import { configDefaults, defineConfig } from "vitest/config"
 
 // Documented examples import the public entry points; tests run them against the sources.
+// Database tests are a separate project (`pnpm test:postgres`), selected by path, never skipped.
 export default defineConfig({
+  test: {
+    exclude: [...configDefaults.exclude, "test/postgres/**"],
+  },
   resolve: {
     alias: {
       "@alfredo-petri/morphic/core": fileURLToPath(new URL("src/core/index.ts", import.meta.url)),
