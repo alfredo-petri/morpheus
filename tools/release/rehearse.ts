@@ -47,8 +47,9 @@ try {
   }
   const tagged = JSON.parse(run(remote, "git", ["show", `${tag}:package.json`]))
   check(tagged.version === pkg.version, `package.json in ${tag} has ${tagged.version}`)
-  check(hasReleaseHeading(run(remote, "git", ["show", `${tag}:CHANGELOG.md`]), pkg.version),
-    `CHANGELOG.md in ${tag} has no ${pkg.version} note`)
+  // A promoted tag carries the dated section of its own version; a rehearsal of HEAD may not be dated yet.
+  check(hasReleaseHeading(run(remote, "git", ["show", `${tag}:CHANGELOG.md`]), pkg.version, { dated: source !== undefined }),
+    `CHANGELOG.md in ${tag} has no ${source ? "dated " : ""}${pkg.version} note`)
 
   // Clean consumer outside the workspace: no links, none of the producer's dev dependencies.
   const consumer = join(work, "consumer")

@@ -36,6 +36,7 @@ export function dependencyCountFailures(manual: string, measured: number): strin
 const NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
 
 /** Whether the changelog has a section for `version`. */
-export function hasReleaseHeading(changelog: string, version: string, _options: { dated?: boolean } = {}): boolean {
-  return new RegExp(`^## ${version.replaceAll(".", "\\.")}\\b`, "m").test(changelog)
+export function hasReleaseHeading(changelog: string, version: string, options: { dated?: boolean } = {}): boolean {
+  const escaped = version.replaceAll(".", "\\.")
+  return new RegExp(options.dated ? `^## ${escaped} — \\d{4}-\\d{2}-\\d{2}$` : `^## ${escaped}\\b`, "m").test(changelog)
 }
