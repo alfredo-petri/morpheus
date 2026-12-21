@@ -45,3 +45,41 @@ it("C11: the suite accepts equivalent values returned in another key order", asy
   const report = await runDesignRepositoryConformance(reordering)
   expect(report.failed).toEqual([])
 })
+
+it("C11: the suite detects a repository that reads, awaits and only then writes", async () => {
+  const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+  const racy = (): DesignRepository => {
+    const memory = createInMemoryDesignRepository()
+    return {
+      ...memory,
+      // Checks the version it read before the pause, then overwrites whatever is stored by then.
+      saveDraft: async (context, draft, expected) => {
+        const seen = (await memory.draft(context))?.draftVersion ?? null
+        await pause()
+        if (seen !== expected.draftVersion) return { ok: false, conflict: { head: null, draftVersion: seen } }
+        const now = (await memory.draft(context))?.draftVersion ?? null
+        return memory.saveDraft(context, draft, { draftVersion: now })
+      },
+      commitPublication: async (context, commit) => {
+        const head = (await memory.head(context))?.number ?? null
+        await pause()
+        if (head !== commit.expectedHead) return { ok: false, conflict: { head, draftVersion: null } }
+        const current = await memory.head(context)
+        const draft = await memory.draft(context)
+        const number = (current?.number ?? 0) + 1
+        return memory.commitPublication(context, {
+          ...commit,
+          expectedHead: current?.number ?? null,
+          expectedDraftVersion: draft?.draftVersion ?? 0,
+          revision: { ...commit.revision, number },
+          event: { ...commit.event, revision: number },
+        })
+      },
+    }
+  }
+  const report = await runDesignRepositoryConformance(racy)
+  expect(report.failed.map(failure => failure.name)).toEqual(expect.arrayContaining([
+    "first draft writes are compare-and-set",
+    "first publications are compare-and-set",
+  ]))
+})
