@@ -91,8 +91,13 @@ const json = (value: unknown): unknown => (typeof value === "string" ? JSON.pars
 const integer = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value))
 const UTC = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`
 
-/** Revision numbers and draft versions are positive safe integers; anything else matches no row. */
+/**
+ * Revision numbers and draft versions are positive safe integers; anything else matches no row.
+ * Valid ones may exceed the 32-bit columns, so every comparison casts its parameter to `bigint`.
+ */
 const isNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
+/** Page sizes as a non-negative safe integer, like `Array.prototype.slice` in the memory adapter. */
+const pageSize = (limit: number) => (Number.isSafeInteger(limit) ? Math.max(0, limit) : 0)
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "23505"
@@ -155,8 +160,8 @@ export function createPostgresDesignRepository(client: SqlClient, options: Postg
       const { rows } = await client.query(
         `SELECT ${revisionColumns} FROM ${s}.design_revision
           WHERE organization = $1 AND surface = $2 AND ($3::bigint IS NULL OR number < $3::bigint)
-          ORDER BY number DESC LIMIT $4`,
-        [organization, surface, before ?? null, Math.max(0, limit)])
+          ORDER BY number DESC LIMIT $4::bigint`,
+        [organization, surface, before ?? null, pageSize(limit)])
       return deepFreeze(rows.map(summary))
     },
 
@@ -176,7 +181,7 @@ export function createPostgresDesignRepository(client: SqlClient, options: Postg
         : await client.query(
           `UPDATE ${s}.design_draft
               SET draft_version = draft_version + 1, config = $3::jsonb, base = $4, state = $5, origin = $6, restored_from = $7
-            WHERE organization = $1 AND surface = $2 AND draft_version = $8 RETURNING *`, [...values, expected.draftVersion])
+            WHERE organization = $1 AND surface = $2 AND draft_version = $8::bigint RETURNING *`, [...values, expected.draftVersion])
       return rows[0] ? { ok: true, value: draft(rows[0]) } : conflict(client, organization, surface)
     },
 
@@ -219,7 +224,7 @@ export function createPostgresDesignRepository(client: SqlClient, options: Postg
 
     async pendingEvents({ limit }) {
       const { rows } = await client.query(
-        `SELECT event FROM ${s}.design_outbox WHERE delivered_at IS NULL ORDER BY sequence LIMIT $1`, [Math.max(0, limit)])
+        `SELECT event FROM ${s}.design_outbox WHERE delivered_at IS NULL ORDER BY sequence LIMIT $1::bigint`, [pageSize(limit)])
       return deepFreeze(rows.map(row => json(row.event) as DesignRevisionPublished))
     },
 
@@ -227,7 +232,7 @@ export function createPostgresDesignRepository(client: SqlClient, options: Postg
       if (!isNumber(number)) return
       await client.query(
         `UPDATE ${s}.design_outbox SET delivered_at = now()
-          WHERE organization = $1 AND surface = $2 AND revision = $3 AND delivered_at IS NULL`,
+          WHERE organization = $1 AND surface = $2 AND revision = $3::bigint AND delivered_at IS NULL`,
         [organization, surface, number])
     },
   }
