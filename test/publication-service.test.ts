@@ -292,6 +292,24 @@ describe("C9: isolation", () => {
   })
 })
 
+describe("page arguments (issue #4, item 5)", () => {
+  it("rejects a limit or before that is not a positive integer, before reading", async () => {
+    const reads: string[] = []
+    const memory = createInMemoryDesignRepository()
+    const spied: DesignRepository = { ...memory, revisions: (...args) => { reads.push("revisions"); return memory.revisions(...args) } }
+    const { service } = setup({ repository: spied })
+    for (const page of [{ limit: Number.NaN }, { limit: -1 }, { limit: 0 }, { limit: 2.5 }, { limit: 1001 }, { limit: 5, before: 0 }, { limit: 5, before: Number.POSITIVE_INFINITY }]) {
+      const result = await service.revisions({ context, actor: "ana", ...page })
+      expect(result.ok || [result.error.code, result.error.errors?.map(error => error.code)], JSON.stringify(page))
+        .toEqual(["publication.invalid", ["schema.invalid"]])
+    }
+    expect(reads).toEqual([])
+    expect((await service.revisions({ context, actor: "ana", limit: 1000, before: 3 })).ok).toBe(true)
+    for (const limit of [Number.NaN, -1, 0, 1.5, 1001]) await expect(service.relayEvents({ limit })).rejects.toThrow(RangeError)
+    await expect(service.relayEvents({ limit: 1000 })).resolves.toEqual({ delivered: 0, pending: 0 })
+  })
+})
+
 describe("C9: defective adapter after a commit", () => {
   it("answers context-mismatch, keeps the stored revision and leaves its event pending", async () => {
     const memory = createInMemoryDesignRepository()

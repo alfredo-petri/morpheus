@@ -19,6 +19,7 @@ export function parseRehearsalArgs(argv: readonly string[]): RehearsalArgs {
 export const EXAMPLES: Readonly<Record<string, string>> = {
   "examples/reversible.ts": "--morphic-duration",
   "examples/publication.ts": "DesignRevisionPublished example-org/public #3",
+  "examples/postgres.ts": "published revision 1 on PostgreSQL; 1 event delivered",
 }
 
 /** Compiled files behind every `exports` entry; they must be in the tagged tree and the installation. */
@@ -31,6 +32,8 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/publication/index.d.ts",
   "dist/publication/conformance.js",
   "dist/publication/conformance.d.ts",
+  "dist/postgres/index.js",
+  "dist/postgres/index.d.ts",
 ]
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */

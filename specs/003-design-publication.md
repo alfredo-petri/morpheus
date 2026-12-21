@@ -1,6 +1,6 @@
 # 003 — Publicação de design, presets e compatibilidade de esquema
 
-**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a implementada para a 0.3.0, aguardando revisão independente e CI verde no PR; M2b (0.4.0) só começa depois do merge da 0.3.0.** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
+**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a publicada na 0.3.0 (tag `v0.3.0`); M2b implementada para a 0.4.0 no [PR #5](https://github.com/alfredo-petri/morphic/pull/5), em revisão independente (rodada 3), sem merge nem tag; pendências da revisão da 0.3.0 na [issue #4](https://github.com/alfredo-petri/morphic/issues/4), das quais 1, 5 e 7 entram na M2b.** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
 
 ## Objetivo e limites
 
@@ -328,17 +328,20 @@ M2a:
 
 M2b (0.4.0, depois do merge da 0.3.0):
 
-- [ ] **C14 · Conformidade.** O adapter PostgreSQL passa a suíte exportada.
-- [ ] **C15 · Concorrência real** (conexões distintas, sem skip).
+- [x] **C14 · Conformidade.** O adapter PostgreSQL passa a suíte exportada.
+  - Evidência: [conformance](../test/postgres/conformance.test.ts).
+- [x] **C15 · Concorrência real** (conexões distintas, sem skip).
   - Primeiras publicações e primeiras gravações paralelas.
   - N publicações e gravações contra o mesmo estado.
   - Isolamento sob concorrência.
   - `UPDATE`/`DELETE` em revisão recusado.
   - Rollback sem evento; C10a com a conexão encerrada após o commit; relays concorrentes.
-- [ ] **C16 · CI.**
+  - Evidência: [concurrency](../test/postgres/concurrency.test.ts).
+- [x] **C16 · CI.**
   - Job obrigatório com `postgres:18` por digest; teste de regressão do digest na CI e no script local.
   - `pnpm test:postgres` falha sem banco.
   - O ensaio cobre `./postgres` sem dependência de produção nova.
+  - Evidência: [workflows](../tools/release/workflows.test.ts), [CI](../.github/workflows/package.yml), [exemplo](../test/postgres/example.test.ts) e [ensaio](../tools/release/rehearse.ts).
 
 ## Contrato implementado
 
@@ -353,6 +356,19 @@ Escolhas feitas dentro das decisões aprovadas durante a implementação:
 - `applyPreset` acrescenta as versões registradas que faltam do padrão e das origens Hybrid citadas, para cumprir a correção do item 3.
 - As resoluções e os mapas CSS de amostras da 0.2.0 foram gravados a partir da árvore da tag `v0.2.0` ([gravação](../test/compat/record.ts)) e são comparados a cada execução.
 - No commit da suíte de conformidade, o teste vermelho foi ajustado: o adapter descuidado do teste herda a comparação atômica do adapter em memória na primeira escrita, então só os casos de versão velha e de isolamento acusam a falha.
+
+### M2b (0.4.0)
+
+- `SqlClient` tem `query(text, values)` e `transaction(run)`; o adapter não importa driver. `postgresSchemaSql(schema?)` devolve DDL idempotente; o nome do esquema é validado como identificador minúsculo.
+- Rascunho: primeira escrita com `INSERT … ON CONFLICT DO NOTHING`, as seguintes com `UPDATE … WHERE draft_version = $esperado`. Publicação: uma transação `READ COMMITTED` que trava a linha do rascunho (`FOR UPDATE`), confere cabeça e versão, insere revisão, encerra o rascunho e grava a outbox; violação de chave única vira conflito.
+- Revisões imutáveis por gatilho (`UPDATE`, `DELETE`, `TRUNCATE`); outbox com chave estrangeira para a revisão e `delivered_at` gravado uma vez.
+- `pnpm test` exclui `test/postgres/**` por configuração; `pnpm test:postgres` usa projeto próprio e falha sem `MORPHIC_TEST_DATABASE_URL`. A imagem é `postgres:18-alpine@sha256:8b91ad9f…`, a mesma dos hosts, na CI e em `tools/postgres/run.ts`.
+- O ensaio exige banco e executa o exemplo PostgreSQL da tag com `pg` como dependência de desenvolvimento do consumidor, fora da contagem de dependências de produção.
+- Pendências da [issue #4](https://github.com/alfredo-petri/morphic/issues/4) incluídas: perdas comparadas estruturalmente em `applyMigration` (item 1); `limit` inteiro de 1 a 1000 e `before` inteiro positivo em `revisions` (`publication.invalid`) e `relayEvents` (`RangeError`) (item 5); adapter não atômico do teste da suíte com intercalação determinística, sem temporizador (item 7). Itens 2, 3, 4, 6 e 8 seguem abertos.
+- Revisão da 0.4.0 (rodada 1): `sameData` exige entrada própria em cada posição de array, porque `every` pulava buracos e uma confirmação esparsa de perdas passava; cursores de `revision`/`revisions` são comparados como `bigint`, porque `integer` recusava inteiros seguros acima de 2147483647 (paridade com a memória testada). Um papel de execução separado precisa de `USAGE` no esquema, verificado por teste. Testes novos: escrita do rascunho e publicação da mesma versão em disputa, nas duas ordens, e ordem da outbox (por contexto segue a revisão; entre contextos, a alocação da sequência, não o commit).
+- Revisão da 0.4.0 (rodada 2): número de revisão ou versão de rascunho que não seja inteiro seguro positivo (`1.5`, `NaN`, `1e19`, `0`) nunca casa, com resultado de contrato e sem exceção: `revision`, `restore` e `compare` dão `revision.not-found`, `publish` dá `publication.conflict` e `saveDraft` dá `draft.conflict`, com paridade memória × PostgreSQL testada e caso novo na suíte de conformidade. A restrição de `previous` exige o predecessor a partir da revisão 2; como a 0.4.0 não foi publicada, não há tabela existente a migrar (a DDL usa `CREATE TABLE IF NOT EXISTS` e não altera tabelas já criadas). A espera da corrida mista em `pg_stat_activity` filtra pelo esquema do teste.
+- Revisão da 0.4.0 (rodada 3): toda comparação SQL com número vindo do serviço (`revision`, cursor `before`, `draft_version` esperado, revisão de `markDelivered`, `LIMIT`) converte o parâmetro para `bigint`, porque inteiros seguros acima de 2147483647 lançavam `22003` nas colunas `integer`. As gravações de `number`, `previous`, `base` e `restored_from` usam números já validados contra a cabeça ou revisões existentes. Paridade memória × PostgreSQL testada para 2147483648 e `Number.MAX_SAFE_INTEGER`, com caso novo na suíte de conformidade.
+- C15 não teve vermelho: o adapter de C14 já cumpria os cenários. Um primeiro desenho do teste gerava rodadas sem mudança (`publication.unchanged`) e foi corrigido com configurações distintas por escritor.
 
 ## Plano e tarefas
 

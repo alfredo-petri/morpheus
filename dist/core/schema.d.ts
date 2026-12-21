@@ -1,6 +1,12 @@
 import { z } from "zod";
 import type { DesignError, ErrorCode, Path } from "./types.ts";
 export declare const SCHEMA_VERSIONS: readonly [1];
+/** Largest page `revisions` and `relayEvents` read at once. */
+export declare const MAX_PAGE = 1000;
+export declare const pageSchema: z.ZodObject<{
+    limit: z.ZodNumber;
+    before: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>;
 export declare const contextSchema: z.ZodObject<{
     organization: z.ZodString;
     surface: z.ZodEnum<{

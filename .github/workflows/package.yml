@@ -5,6 +5,21 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same image and digest as tools/postgres/run.ts (checked by tools/release/workflows.test.ts).
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      MORPHIC_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -17,7 +32,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm type-check
       - run: pnpm test
+      - name: Conformance, concurrency and isolation on PostgreSQL 18
+        run: pnpm test:postgres
       - name: Build matches the committed dist/ and the version is pending or prepared
         run: pnpm release:check origin/main
-      - name: Install by Git tag in a clean consumer and reinstall from its lockfile
+      - name: Install by Git tag in a clean consumer, run every example and reinstall from its lockfile
         run: pnpm release:rehearse

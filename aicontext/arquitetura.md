@@ -1,5 +1,7 @@
 # Arquitetura e decisões
 
+**Implementado na 0.4.0:** adapter PostgreSQL de referência em `src/postgres` (`./postgres`), sobre um `SqlClient` do host, sem dependência de produção; DDL idempotente com revisões imutáveis por gatilho, rascunho como trava por contexto e outbox na mesma transação. Guia: [postgres](../docs/postgres.md).
+
 **Implementado na 0.3.0:** `diffDesign`, `applyPreset`, `planMigration` e `applyMigration` em `src/core`; portas, serviço, adapter em memória e suíte de conformidade em `src/publication`, exportados como `./publication` e `./publication/conformance`. O [guia de publicação](../docs/publication.md) é o contrato público.
 
 **Implementado na 0.2.0:** núcleo em `src/core` (validação, manifesto de referência, resolução, tokens e contraste) e adapter em `src/css`, compilados para `dist/` e exportados como `./core` e `./css`. Ambos importam só módulos relativos e `zod`; o [manual](../docs/core.md) é o contrato público.

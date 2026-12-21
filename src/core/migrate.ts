@@ -1,4 +1,4 @@
-import { deepFreeze } from "./own.ts"
+import { deepFreeze, sameData } from "./own.ts"
 import { configSchema, migrationRegistrySchema, parse, SCHEMA_VERSIONS } from "./schema.ts"
 import type {
   ControlValue,
@@ -69,7 +69,7 @@ export function planMigration(input: { readonly config: unknown; readonly manife
 
 /** Returns the migrated configuration; a plan with losses needs their exact list as confirmation. */
 export function applyMigration(plan: MigrationPlan, confirmation?: { readonly losses: readonly MigrationLoss[] }): MigrationResult {
-  if (plan.losses.length > 0 && JSON.stringify(confirmation?.losses ?? null) !== JSON.stringify(plan.losses)) {
+  if (plan.losses.length > 0 && !sameData(confirmation?.losses ?? null, plan.losses)) {
     return { ok: false, errors: [{ code: "migration.loss-unconfirmed", path: [], reason: { losses: structuredClone(plan.losses) } }] }
   }
   return { ok: true, value: deepFreeze({ config: structuredClone(plan.config) }) }

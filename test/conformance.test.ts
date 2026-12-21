@@ -47,34 +47,58 @@ it("C11: the suite accepts equivalent values returned in another key order", asy
 })
 
 it("C11: the suite detects a repository that reads, awaits and only then writes", async () => {
-  const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+  // Deterministic interleaving (issue #4, item 7): each write waits until every call in flight has
+  // read, instead of relying on timers or microtask order.
   const racy = (): DesignRepository => {
     const memory = createInMemoryDesignRepository()
+    let inFlight = 0
+    let read = 0
+    let waiting: (() => void)[] = []
+    const allRead = () => new Promise<void>(resolve => {
+      waiting.push(resolve)
+      if (read === inFlight) for (const release of waiting.splice(0)) release()
+    })
+    const racing = async <T>(run: (arrive: () => Promise<void>) => Promise<T>): Promise<T> => {
+      inFlight++
+      try {
+        return await run(async () => { read++; await allRead() })
+      } finally {
+        inFlight--
+        read--
+      }
+    }
     return {
       ...memory,
-      // Checks the version it read before the pause, then overwrites whatever is stored by then.
-      saveDraft: async (context, draft, expected) => {
+      // Checks the version it read before the others wrote, then overwrites whatever is stored.
+      saveDraft: (context, draft, expected) => racing(async arrive => {
         const seen = (await memory.draft(context))?.draftVersion ?? null
-        await pause()
+        await arrive()
         if (seen !== expected.draftVersion) return { ok: false, conflict: { head: null, draftVersion: seen } }
-        const now = (await memory.draft(context))?.draftVersion ?? null
-        return memory.saveDraft(context, draft, { draftVersion: now })
-      },
-      commitPublication: async (context, commit) => {
+        // Last writer wins: retry against whatever version is stored now.
+        for (;;) {
+          const now = (await memory.draft(context))?.draftVersion ?? null
+          const written = await memory.saveDraft(context, draft, { draftVersion: now })
+          if (written.ok) return written
+        }
+      }),
+      commitPublication: (context, commit) => racing(async arrive => {
         const head = (await memory.head(context))?.number ?? null
-        await pause()
+        await arrive()
         if (head !== commit.expectedHead) return { ok: false, conflict: { head, draftVersion: null } }
-        const current = await memory.head(context)
-        const draft = await memory.draft(context)
-        const number = (current?.number ?? 0) + 1
-        return memory.commitPublication(context, {
-          ...commit,
-          expectedHead: current?.number ?? null,
-          expectedDraftVersion: draft?.draftVersion ?? 0,
-          revision: { ...commit.revision, number },
-          event: { ...commit.event, revision: number },
-        })
-      },
+        for (;;) {
+          const current = await memory.head(context)
+          const draft = await memory.draft(context)
+          const number = (current?.number ?? 0) + 1
+          const written = await memory.commitPublication(context, {
+            ...commit,
+            expectedHead: current?.number ?? null,
+            expectedDraftVersion: draft?.draftVersion ?? 0,
+            revision: { ...commit.revision, number },
+            event: { ...commit.event, revision: number },
+          })
+          if (written.ok || !draft) return written
+        }
+      }),
     }
   }
   const report = await runDesignRepositoryConformance(racy)

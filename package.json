@@ -1,7 +1,7 @@
 {
   "name": "@alfredo-petri/morphic",
-  "version": "0.3.0",
-  "description": "Framework-independent design core, CSS variable adapter and read-only MCP documentation server",
+  "version": "0.4.0",
+  "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -26,6 +26,10 @@
       "types": "./dist/publication/conformance.d.ts",
       "default": "./dist/publication/conformance.js"
     },
+    "./postgres": {
+      "types": "./dist/postgres/index.d.ts",
+      "default": "./dist/postgres/index.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -37,8 +41,10 @@
     "docs:mcp": "node tools/docs-mcp/server.ts",
     "release:check": "node tools/release/check.ts",
     "release:rehearse": "node tools/release/rehearse.ts",
-    "type-check": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:postgres": "vitest run --config vitest.postgres.config.ts",
+    "test:postgres:docker": "node tools/postgres/run.ts",
+    "type-check": "tsc --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
@@ -49,7 +55,9 @@
     "@changesets/cli": "^3.2.0",
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "^26.0.0",
+    "@types/pg": "^8.23.1",
     "github-slugger": "^2.0.0",
+    "pg": "8.23.1",
     "typescript": "^6.0.0",
     "vitest": "^4.1.7"
   }

@@ -4,6 +4,12 @@ const finite = z.number().finite();
 const version = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
 const controlValue = z.union([id, finite]);
 export const SCHEMA_VERSIONS = [1];
+/** Largest page `revisions` and `relayEvents` read at once. */
+export const MAX_PAGE = 1000;
+export const pageSchema = z.strictObject({
+    limit: z.number().int().min(1).max(MAX_PAGE),
+    before: z.number().int().min(1).optional(),
+});
 export const contextSchema = z.strictObject({
     organization: z.string().min(1).max(128).regex(/^[^\p{Cc}]+$/u),
     surface: z.enum(["public", "admin"]),

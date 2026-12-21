@@ -1,4 +1,4 @@
-import { deepFreeze } from "./own.js";
+import { deepFreeze, sameData } from "./own.js";
 import { configSchema, migrationRegistrySchema, parse, SCHEMA_VERSIONS } from "./schema.js";
 import { checkStoredVersions, compareVersions } from "./versions.js";
 const LATEST_SCHEMA = Math.max(...SCHEMA_VERSIONS);
@@ -53,7 +53,7 @@ export function planMigration(input) {
 }
 /** Returns the migrated configuration; a plan with losses needs their exact list as confirmation. */
 export function applyMigration(plan, confirmation) {
-    if (plan.losses.length > 0 && JSON.stringify(confirmation?.losses ?? null) !== JSON.stringify(plan.losses)) {
+    if (plan.losses.length > 0 && !sameData(confirmation?.losses ?? null, plan.losses)) {
         return { ok: false, errors: [{ code: "migration.loss-unconfirmed", path: [], reason: { losses: structuredClone(plan.losses) } }] };
     }
     return { ok: true, value: deepFreeze({ config: structuredClone(plan.config) }) };

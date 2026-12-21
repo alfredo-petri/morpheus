@@ -7,12 +7,12 @@ Available since v0.2.0; comparison, presets and migrations since v0.3.0. The cor
 Use Node 26 LTS and pnpm 11.8.0. Morphic is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.3.0'
+pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.4.0'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
 
-Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages in v0.3.0. The core, the adapter and the publication entry points only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
+Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages in v0.4.0. The core, the adapters and the publication entry points only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
 
 ## Imports
 
@@ -150,7 +150,7 @@ Different contexts return `context.mismatch`. A different `schemaVersion`, or on
 
 `applyPreset({ context, capabilities, manifest, config, presets, preset: { id, version }, mode })` materializes a preset in the profile of its pattern and returns `{ config, changes }`. A preset is declarative data in your registry, `{ presets: [{ id, version, pattern, patternVersion, activate, controls?, sections? }] }`, and never contains identity. `merge` keeps the profile's other choices; `replace` replaces the profile. `activate` makes the pattern active. Missing versions of the pattern and of the sources its Hybrid sections name are added from the manifest. The result goes through `resolveDesign`, so an incompatible identity returns `identity.incompatible` and the brand is never changed. Store the returned configuration; it does not refer to the preset.
 
-`planMigration({ config, manifest, migrations })` plans the conversion of a stored configuration to the pattern versions in `manifest`. Your registry lists `{ patterns: [{ pattern, from, to, steps }] }` with the steps `renameControl`, `mapControlValue`, `mapVariant`, `dropControl` and `dropVariant`, kept apart from the manifest. Versions are exact and chained in order; section steps also apply to Hybrid sections that name the pattern. The plan holds a copy of the original (`from`), the migrated `config`, the `steps` and the `losses`: dropped choices and values merged by many-to-one mappings. `applyMigration(plan)` returns the configuration only when there are no losses or you pass their exact list, `applyMigration(plan, { losses: plan.losses })`. The original is never changed. Only `schemaVersion` 1 exists, so there are no schema conversions yet.
+`planMigration({ config, manifest, migrations })` plans the conversion of a stored configuration to the pattern versions in `manifest`. Your registry lists `{ patterns: [{ pattern, from, to, steps }] }` with the steps `renameControl`, `mapControlValue`, `mapVariant`, `dropControl` and `dropVariant`, kept apart from the manifest. Versions are exact and chained in order; section steps also apply to Hybrid sections that name the pattern. The plan holds a copy of the original (`from`), the migrated `config`, the `steps` and the `losses`: dropped choices and values merged by many-to-one mappings. `applyMigration(plan)` returns the configuration only when there are no losses or you pass their exact list, `applyMigration(plan, { losses: plan.losses })`; the list is compared structurally, so a confirmation read back from storage with reordered keys still matches (since v0.4.0). The original is never changed. Only `schemaVersion` 1 exists, so there are no schema conversions yet.
 
 Versions are classified the same way everywhere: older than this release or manifest → `migration.required` (or a plan); newer → `schema.unsupported-version`. `resolveDesign` itself is unchanged and still reports `pattern.version-mismatch`.
 

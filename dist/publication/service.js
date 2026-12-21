@@ -2,7 +2,7 @@ import { diffDesign } from "../core/diff.js";
 import { applyPreset } from "../core/preset.js";
 import { deepFreeze, sameData } from "../core/own.js";
 import { resolveDesign } from "../core/resolve.js";
-import { configSchema, contextSchema, parse } from "../core/schema.js";
+import { configSchema, contextSchema, MAX_PAGE, pageSchema, parse } from "../core/schema.js";
 import { checkStoredVersions } from "../core/versions.js";
 /** Raised when the repository returns data of another organization or surface. */
 class ContextMismatch extends Error {
@@ -114,7 +114,10 @@ export function createDesignPublication(ports) {
             const context = await begin("revision.list", request.context, request.actor);
             if (isFailure(context))
                 return context;
-            const page = await repository.revisions(context, { ...(request.before === undefined ? {} : { before: request.before }), limit: request.limit });
+            const valid = parse(pageSchema, { limit: request.limit, ...(request.before === undefined ? {} : { before: request.before }) }, "schema.invalid");
+            if (!valid.ok)
+                return fail("publication.invalid", {}, valid.errors);
+            const page = await repository.revisions(context, valid.data);
             for (const summary of page)
                 owned(context, summary);
             return { ok: true, value: page };
@@ -279,6 +282,8 @@ export function createDesignPublication(ports) {
             return versioned ? versionFailure(changes.errors) : fail("publication.invalid", {}, changes.errors);
         }),
         async relayEvents({ limit }) {
+            if (!pageSchema.safeParse({ limit }).success)
+                throw new RangeError(`limit must be an integer from 1 to ${MAX_PAGE}`);
             const pending = await repository.pendingEvents({ limit });
             let delivered = 0;
             for (const event of pending) {

@@ -9,7 +9,7 @@
 | Projetar tokens, patterns, publicação ou adapters | [Arquitetura](arquitetura.md) | Domínios e decisões |
 | Alterar a fundação ou o leitor | [Spec 001](../specs/001-foundation.md) | Aceite e sequência |
 | Alterar o núcleo de design | [Spec 002](../specs/002-design-core.md) | Aprovada (D-002) e implementada: resolução, tokens, padrões e adapter CSS |
-| Projetar publicação, presets ou migração | [Spec 003](../specs/003-design-publication.md) | Aprovada; M2a implementada para a 0.3.0, M2b depois do merge: Parte 0 da 0.2.0, portas de publicação, concorrência e isolamento |
+| Projetar publicação, presets ou migração | [Spec 003](../specs/003-design-publication.md) | Aprovada; M2a publicada na 0.3.0, M2b (0.4.0) implementada e em revisão no PR #5: Parte 0 da 0.2.0, portas de publicação, concorrência e isolamento |
 | Orientar consumidores | [Manual](../docs/INDEX.md) | Uso e contrato público |
 | Conferir compatibilidade | [Histórico](../CHANGELOG.md) | Versões entregues |
 | Entender o produto | [README](../README.md) | Escopo atual e início rápido |
