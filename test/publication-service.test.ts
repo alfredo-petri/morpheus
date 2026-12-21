@@ -371,6 +371,46 @@ describe("F2 (spec 004): effective with an active Hybrid in the service", () => 
       "preferences.product.sections.work.variant",
     ])
   })
+
+  it("judges a whole controls object by its IDs, with compare passing the manifest", async () => {
+    const hybrid: DesignConfig = deepFreeze({
+      ...profiles,
+      activePattern: "hybrid",
+      patterns: { ...profiles.patterns, hybrid: "1.0.0" },
+      preferences: {
+        product: { sections: { work: { variant: "grid" } } },
+        hybrid: { controls: { readingWidth: 64 } },
+      },
+    })
+    const plain: DesignConfig = deepFreeze({
+      ...hybrid,
+      preferences: { ...hybrid.preferences, editorial: { sections: { work: { variant: "list" } } } },
+    })
+    const shadowed: DesignConfig = deepFreeze({
+      ...plain,
+      preferences: { ...plain.preferences, editorial: { sections: { work: { variant: "list" } }, controls: { readingWidth: 72 } } },
+    })
+    const mixed: DesignConfig = deepFreeze({
+      ...plain,
+      preferences: { ...plain.preferences, editorial: { sections: { work: { variant: "list" } }, controls: { readingWidth: 72, motion: "none" } } },
+    })
+
+    const removed = setup()
+    await publishFirst(removed.service, shadowed)
+    expect((await removed.service.saveDraft({ context, actor: "ana", config: plain, expectedDraftVersion: 2 })).ok).toBe(true)
+    const removal = await removed.service.compare({ context, actor: "ana", from: "head", to: "draft" })
+    expect(removal.ok && removal.value).toEqual([
+      { path: ["preferences", "editorial", "controls"], kind: "removed", before: { readingWidth: 72 }, effective: false },
+    ])
+
+    const added = setup()
+    await publishFirst(added.service, plain)
+    expect((await added.service.saveDraft({ context, actor: "ana", config: mixed, expectedDraftVersion: 2 })).ok).toBe(true)
+    const addition = await added.service.compare({ context, actor: "ana", from: "head", to: "draft" })
+    expect(addition.ok && addition.value).toEqual([
+      { path: ["preferences", "editorial", "controls"], kind: "added", after: { readingWidth: 72, motion: "none" }, effective: true },
+    ])
+  })
 })
 
 describe("C9: isolation", () => {
