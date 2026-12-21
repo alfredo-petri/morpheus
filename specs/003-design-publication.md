@@ -1,6 +1,6 @@
 # 003 — Publicação de design, presets e compatibilidade de esquema
 
-**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a em implementação para a 0.3.0; M2b (0.4.0) só começa depois do merge da 0.3.0.** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
+**Estado: aprovada por Alfredo em 2026-12-21, com todas as recomendações (Q01–Q21) e a regra de versões abaixo. M2a implementada para a 0.3.0, aguardando revisão independente e CI verde no PR; M2b (0.4.0) só começa depois do merge da 0.3.0.** Mudanças de contrato posteriores exigem nova decisão registrada aqui e na [arquitetura](../aicontext/arquitetura.md#decisões).
 
 ## Objetivo e limites
 
@@ -250,12 +250,14 @@ runDesignRepositoryConformance(create: () => DesignRepository | Promise<DesignRe
 
 Parte 0:
 
-- [ ] **P1** Itens 1, 3, 4, 5, 6, 11 e 12, cada um com o vermelho num commit anterior à correção.
-- [ ] **P2** Itens 7–10 documentados, com testes que fixam o comportamento mantido.
+- [x] **P1** Itens 1, 3, 4, 5, 6, 11 e 12, cada um com o vermelho num commit anterior à correção.
+  - Evidência: [lib.test](../tools/release/lib.test.ts), [workflows](../tools/release/workflows.test.ts), [hybrid](../test/hybrid.test.ts) e [manual](../test/manual.test.ts).
+- [x] **P2** Itens 7–10 documentados, com testes que fixam o comportamento mantido.
+  - Evidência: [kept](../test/kept.test.ts) e [core.md](../docs/core.md).
 
 M2a:
 
-- [ ] **C1 · Conflito de publicação (primeiro teste).** Adapter em memória envolvido por uma barreira de promessas, para que as duas chamadas concorrentes leiam o estado antes de qualquer `commitPublication`.
+- [x] **C1 · Conflito de publicação (primeiro teste).** Adapter em memória envolvido por uma barreira de promessas, para que as duas chamadas concorrentes leiam o estado antes de qualquer `commitPublication`.
   - **Preparação.** `saveDraft(expected null)` → v1. `publish(null, 1)` → revisão 1; rascunho encerrado, v2, base 1.
   - **Passos:**
     1. A: `saveDraft(2, X)` → v3.
@@ -264,51 +266,65 @@ M2a:
     4. B: `publish(1, 2)` → `publication.conflict`.
     5. B: `saveDraft(4, Y)` → v5, base 2.
   - **Resultado.** Revisões 1 e 2; exatamente um evento por revisão com `delivery: "delivered"`; nada pendente.
-- [ ] **C2 · Imutabilidade e sequência.** Revisões congeladas; mutar a entrada não altera o snapshot; números sem lacunas; a porta recusa número existente.
-- [ ] **C3 · Validação e autorização.**
+  - Evidência: [publication](../test/publication.test.ts).
+- [x] **C2 · Imutabilidade e sequência.** Revisões congeladas; mutar a entrada não altera o snapshot; números sem lacunas; a porta recusa número existente.
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **C3 · Validação e autorização.**
   - Contraste reprovado ou renderer removido → `publication.invalid` sem escrita nem evento.
   - Cada operação consulta a sua ação. Negar → `unauthorized` sem nenhuma leitura da porta.
   - Revogar a permissão entre gravar e publicar bloqueia a publicação.
   - Sem permissão de leitura, o relatório de conflito traz só os números.
-- [ ] **C4 · Rascunho concorrente.** Com a barreira, primeira gravação e gravações com o mesmo `draftVersion`: uma vence, a outra recebe `draft.conflict`. O `draftVersion` é contínuo.
-- [ ] **C5 · Restauração.**
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **C4 · Rascunho concorrente.** Com a barreira, primeira gravação e gravações com o mesmo `draftVersion`: uma vence, a outra recebe `draft.conflict`. O `draftVersion` é contínuo.
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **C5 · Restauração.**
   - Conteúdo de `k`, base na cabeça, `restoredFrom`; nenhum evento.
   - Publicar gera `n+1` com `restoredFrom: k`.
   - Rascunho aberto sem `replace` → `draft.exists`; versão velha → `draft.conflict` antes de `draft.exists`.
   - Revisão antiga → `migration.required`.
-- [ ] **C6 · Comparação e V1.**
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **C6 · Comparação e V1.**
   - Iguais → `[]`; `effective` correto.
   - Contexto diferente → `context.mismatch`.
   - Versões antigas → `migration.required`; mais novas → `schema.unsupported-version`; versão ausente → `pattern.version-mismatch`.
   - `revision`/`revisions` respeitam as suas ações.
-- [ ] **C7 · Presets.**
+  - Evidência: [diff](../test/diff.test.ts) e [publication-service](../test/publication-service.test.ts).
+- [x] **C7 · Presets.**
   - Ida e volta preserva perfis e identidade.
   - `preset.invalid` (identidade, código, chave desconhecida), `preset.unknown`, `preset.version-mismatch` e `preset.pattern-version-mismatch`.
   - Identidade incompatível → `identity.incompatible`.
   - O serviço exige `preset.apply`.
-- [ ] **C8 · Migração.**
+  - Evidência: [preset](../test/preset.test.ts).
+- [x] **C8 · Migração.**
   - Cadeia fictícia 1.0.0 → 1.1.0 → 2.0.0.
   - Perda sem confirmação → `migration.loss-unconfirmed`; confirmada → sucesso.
   - Original intacto; resultado aceito por `resolveDesign`.
   - Sem caminho → `unavailable`; caminho duplo → `ambiguous`; versão mais nova → `schema.unsupported-version`.
-- [ ] **C9 · Isolamento.** Duas organizações × duas superfícies, com os mesmos IDs, intercaladas: nada se cruza. `published` nunca devolve rascunho. Porta que devolve outro contexto → `publication.context-mismatch`.
-- [ ] **C10 · Eventos.** Uma entrega por publicação; nenhuma em falha. Carga sem configuração nem ator. Sink que rejeita → sucesso com `delivery: "pending"`.
-- [ ] **C10a · Queda entre confirmação e entrega.**
+  - Evidência: [migration](../test/migration.test.ts).
+- [x] **C9 · Isolamento.** Duas organizações × duas superfícies, com os mesmos IDs, intercaladas: nada se cruza. `published` nunca devolve rascunho. Porta que devolve outro contexto → `publication.context-mismatch`.
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **C10 · Eventos.** Uma entrega por publicação; nenhuma em falha. Carga sem configuração nem ator. Sink que rejeita → sucesso com `delivery: "pending"`.
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **C10a · Queda entre confirmação e entrega.**
   - Sink que nunca conclui; a instância é descartada e nasce outra sobre o mesmo repositório.
   - O evento está pendente. `relayEvents` o entrega uma vez e o marca; um segundo relay não entrega nada.
   - Queda entre `deliver` e `markDelivered` → uma única reentrega, com a mesma chave.
   - Pendentes de dois contextos saem cada um com sua chave.
-- [ ] **C11 · Compatibilidade.** Amostras e exemplo da 0.2.0 inalterados; grafo de imports verificado nas fontes e em `dist/`; o adapter em memória passa a suíte exportada.
-- [ ] **C12 · Manual e MCP.**
+  - Evidência: [publication-service](../test/publication-service.test.ts).
+- [x] **C11 · Compatibilidade.** Amostras e exemplo da 0.2.0 inalterados; grafo de imports verificado nas fontes e em `dist/`; o adapter em memória passa a suíte exportada.
+  - Evidência: [compat](../test/compat/compat.test.ts) e [conformance](../test/conformance.test.ts).
+- [x] **C12 · Manual e MCP.**
   - `docs/publication.md`: portas e atomicidade, ações, ordem dos erros, eventos, aviso de `relayEvents` só para infraestrutura, isolamento, procedimento de atualização e limites.
   - `core.md` com comparação, presets, migração e as Parte 0 documentadas; `design.md` e `releases.md` atualizados.
   - Exemplo `examples/publication.ts` idêntico ao manual e executado.
   - Tabelas de códigos iguais às constantes.
   - 100% dos documentos lidos pelo stdio; links válidos.
-- [ ] **C13 · Distribuição.**
+  - Evidência: [manual](../test/manual.test.ts), [stdio](../tools/docs-mcp/server.test.ts) e [links](../tools/docs-mcp/links.test.ts).
+- [x] **C13 · Distribuição.**
   - Build limpo igual a `dist/` em todo commit que muda `src/`.
   - Changeset `minor` e versão 0.3.0.
   - O ensaio instala por tag, verifica tipos, executa cada exemplo da tag com o seu marcador e confere a contagem de dependências.
+  - Evidência: [lib.test](../tools/release/lib.test.ts), [verificação](../tools/release/check.ts), [ensaio](../tools/release/rehearse.ts) e [CI](../.github/workflows/package.yml).
 
 M2b (0.4.0, depois do merge da 0.3.0):
 
@@ -323,6 +339,18 @@ M2b (0.4.0, depois do merge da 0.3.0):
   - Job obrigatório com `postgres:18` por digest; teste de regressão do digest na CI e no script local.
   - `pnpm test:postgres` falha sem banco.
   - O ensaio cobre `./postgres` sem dependência de produção nova.
+
+## Contrato implementado
+
+Escolhas feitas dentro das decisões aprovadas durante a implementação:
+
+- O resultado do serviço é `{ ok: true, value }` ou `{ ok: false, error: { code, reason, errors? } }`. `errors` traz os erros de validação, de preset ou de versão.
+- Na publicação, se o sink entrega mas `markDelivered` falha, o resultado é `delivery: "pending"`: o evento continua na outbox e será reentregue com a mesma chave. `relayEvents` para no primeiro evento que falha, para manter a ordem.
+- `createDesignPublication` não recebe registro de migrações. O host migra com `planMigration`/`applyMigration` e grava com `saveDraft({ origin: "migration" })`, sem nova porta.
+- Em `planMigration`, versão de padrão antiga gera um plano. `schemaVersion` antigo dá `migration.unavailable`, porque não existe conversão de esquema (só há o 1). Os motivos trazem `stored`/`registered`; em `diffDesign`, `before`/`after`.
+- `applyPreset` acrescenta as versões registradas que faltam do padrão e das origens Hybrid citadas, para cumprir a correção do item 3.
+- As resoluções e os mapas CSS de amostras da 0.2.0 foram gravados a partir da árvore da tag `v0.2.0` ([gravação](../test/compat/record.ts)) e são comparados a cada execução.
+- No commit da suíte de conformidade, o teste vermelho foi ajustado: o adapter descuidado do teste herda a comparação atômica do adapter em memória na primeira escrita, então só os casos de versão velha e de isolamento acusam a falha.
 
 ## Plano e tarefas
 

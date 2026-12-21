@@ -1,5 +1,7 @@
 # Arquitetura e decisões
 
+**Implementado na 0.3.0:** `diffDesign`, `applyPreset`, `planMigration` e `applyMigration` em `src/core`; portas, serviço, adapter em memória e suíte de conformidade em `src/publication`, exportados como `./publication` e `./publication/conformance`. O [guia de publicação](../docs/publication.md) é o contrato público.
+
 **Implementado na 0.2.0:** núcleo em `src/core` (validação, manifesto de referência, resolução, tokens e contraste) e adapter em `src/css`, compilados para `dist/` e exportados como `./core` e `./css`. Ambos importam só módulos relativos e `zod`; o [manual](../docs/core.md) é o contrato público.
 
 **Implementado na fundação:** leitor MCP local em `tools/docs-mcp`. O diretório público e a skill vêm do checkout consumidor. O leitor recebe a raiz do host somente na inicialização; cada chamada resolve um identificador no catálogo. A versão do manual é a do produto, independente da versão da ferramenta.
