@@ -9,7 +9,7 @@ Available since v0.3.0. `@alfredo-petri/morphic/publication` keeps one draft per
 | `@alfredo-petri/morphic/publication` | `createDesignPublication`, `createInMemoryDesignRepository`, `PUBLICATION_ERROR_CODES`, `PUBLICATION_ACTIONS` and the types `DesignRepository`, `PublicationPolicy`, `Clock`, `DesignEventSink`, `DesignRevision`, `DesignDraft`, `DesignRevisionPublished`, `PublicationError` and related types |
 | `@alfredo-petri/morphic/publication/conformance` | `runDesignRepositoryConformance` and `ConformanceReport` |
 
-Both only import the core and `zod`. The in-memory repository is for tests and examples; it is not durable.
+Both only import the core and `zod`. The in-memory repository is for tests and examples; it is not durable. For PostgreSQL see the [reference repository](postgres.md).
 
 ## Example
 
@@ -100,7 +100,7 @@ Pass the ports to `createDesignPublication({ repository, policy, clock, events, 
 | --- | --- |
 | `published.read` | `published`: the head revision, what your site renders. Never returns the draft |
 | `revision.read` | `revision`: one revision by number. Also needed to see published changes in a conflict |
-| `revision.list` | `revisions`: summaries, newest first, with `before` and `limit` |
+| `revision.list` | `revisions`: summaries, newest first, with `limit` (an integer from 1 to 1000) and an optional `before` (a positive integer); other values return `publication.invalid` before any read |
 | `draft.read` | `draft`. Also needed to see draft changes in a conflict |
 | `draft.write` | `saveDraft` with `origin` `edit` or `migration` |
 | `preset.apply` | `applyPreset` on the open draft or, if there is none, on the head |
@@ -129,7 +129,7 @@ Without read permission a conflict carries only the numbers.
 
 After a confirmed publication the service delivers `{ type: "DesignRevisionPublished", organization, surface, revision, previous, restoredFrom, publishedAt }`. It never carries the configuration or the actor. The event is stored as pending in the same atomic step as the revision; `publish` delivers it and marks it delivered, returning `delivery: "delivered"`, or `"pending"` when the sink rejects. The revision is never rolled back.
 
-`relayEvents` is for host infrastructure only. Call `relayEvents({ limit })` from a worker, a schedule or start-up to deliver pending events of every organization and surface, oldest first. It takes no actor, asks no policy and crosses contexts, so never expose it to user sessions. Delivery is at least once: if the process stops after delivering and before marking, the event is delivered again. Deduplicate by organization, surface and revision.
+`relayEvents` is for host infrastructure only. Call `relayEvents({ limit })`, with `limit` an integer from 1 to 1000 (other values throw a `RangeError`), from a worker, a schedule or start-up to deliver pending events of every organization and surface, oldest first. It takes no actor, asks no policy and crosses contexts, so never expose it to user sessions. Delivery is at least once: if the process stops after delivering and before marking, the event is delivered again. Deduplicate by organization, surface and revision.
 
 Each call reads one page of at most `limit` pending events. It returns `delivered`, the events of that page delivered and marked, and `pending`, the events of that page left undelivered; `pending` is not the size of the whole backlog. When `pending` is 0 and `delivered` equals `limit`, more events may wait: call again.
 
@@ -171,4 +171,4 @@ Infrastructure failures of your ports propagate as exceptions, with no partial r
 
 ## Limits
 
-The PostgreSQL reference adapter, real database concurrency tests, the visual editor and design operations over MCP are planned. The in-memory repository is atomic only within one process.
+The in-memory repository is atomic only within one process; for a durable store use the [PostgreSQL reference repository](postgres.md) or your own adapter checked with the conformance suite. The visual editor and design operations over MCP are planned.

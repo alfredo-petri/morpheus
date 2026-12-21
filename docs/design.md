@@ -2,7 +2,7 @@
 
 ## Scope
 
-Since v0.2.0 the [design core](core.md) resolves patterns, identity tokens and variants, and emits CSS variables. Since v0.3.0 [design publication](publication.md) keeps drafts and immutable revisions through your ports, and the core compares configurations, applies presets and plans migrations. The editor, renderers, preview and Tailwind classes remain planned. A host supplies identity, organization, authorization, storage and the sections it can render. Keep a separate configuration per organization and surface. Never share an admin draft with a public page.
+Since v0.2.0 the [design core](core.md) resolves patterns, identity tokens and variants, and emits CSS variables. Since v0.3.0 [design publication](publication.md) keeps drafts and immutable revisions through your ports (since v0.4.0 also in [PostgreSQL](postgres.md)), and the core compares configurations, applies presets and plans migrations. The editor, renderers, preview and Tailwind classes remain planned. A host supplies identity, organization, authorization, storage and the sections it can render. Keep a separate configuration per organization and surface. Never share an admin draft with a public page.
 
 ## Patterns
 

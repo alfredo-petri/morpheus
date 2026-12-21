@@ -1,5 +1,16 @@
 # Versions and migration
 
+## 0.4.0
+
+Adds the [PostgreSQL reference repository](postgres.md) (`@alfredo-petri/morphic/postgres`): `createPostgresDesignRepository` over a `SqlClient` you implement with your driver, and `postgresSchemaSql` with idempotent DDL to apply with your migration tool. It adds no production dependency. Adopting it is optional; the in-memory repository and your own adapters keep working.
+
+Other changes:
+
+- `applyMigration` compares confirmed losses structurally, so a confirmation read back from storage with reordered keys is accepted.
+- `revisions` returns `publication.invalid` and `relayEvents` throws a `RangeError` for a `limit` outside 1–1000 or a `before` that is not a positive integer. Calls with valid values are unchanged; check any host code that passed `0`, negative or fractional values.
+
+Install with `pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.4.0'`. No stored configuration or revision needs migration.
+
 ## 0.3.0
 
 Adds [design publication](publication.md) (`@alfredo-petri/morphic/publication` and `/publication/conformance`) and, in the [core](core.md), `diffDesign`, `applyPreset`, `planMigration` and `applyMigration`. Publication defines ports your host implements; the bundled in-memory repository is for tests and examples. The documentation server, `resolveDesign`, the CSS adapter, `ERROR_CODES`, `schemaVersion` 1 and the reference patterns `1.0.0` are unchanged.
