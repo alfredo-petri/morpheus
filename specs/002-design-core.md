@@ -69,7 +69,7 @@ O contrato público está no [manual do núcleo](../docs/core.md); aqui ficam as
 
 - Erros do contexto confiável usam `context.invalid`, para não se confundir com `config.context`; a lista publicada é `ERROR_CODES`, comparada ao manual por [teste](../test/manual.test.ts).
 - Um default só é exigido do renderer quando o padrão ativo o usa; o perfil pode escolher outra variante desenhável. O manifesto continua rejeitando interseção vazia.
-- Pares medidos: texto/fundo e texto sobre marca/marca (4,5:1), marca como texto grande sobre o fundo (3:1) e foco sobre o fundo (3:1). O host desenha o foco com afastamento, para que toque apenas o fundo. O texto sobre a marca é o branco ou quase preto de maior contraste, sem alterar a marca.
+- Pares medidos: texto/fundo e texto sobre marca/marca (4,5:1), marca como texto grande sobre o fundo (3:1) e foco sobre o fundo (3:1). O host desenha o foco com afastamento, para que toque apenas o fundo. O texto sobre a marca é o branco ou o preto puro (`#000000`) de maior contraste, sem alterar a marca (decisão de Alfredo, 2026-12-20, no lugar de `#0b0b0b`, que reprovava marcas como `oklch(0.595 0.15 350)` por 4,498:1).
 - Hybrid tem controles próprios (`readingWidth`); os perfis das origens ficam suspensos.
 - O adapter revalida forma e contraste da resolução, emite só controles de intervalo do padrão ativo (`--morphic-control-<id>`) e oferece `applyCssVariables` sobre um alvo estrutural, sem DOM.
 - `dist/` versionado na raiz por exceção do `.gitignore`; `files` limita a instalação a `dist/`. Sem a chave `packages` vazia em `pnpm-workspace.yaml`, o Changesets reconhece o pacote raiz.

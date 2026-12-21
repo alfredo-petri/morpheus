@@ -151,7 +151,7 @@ Tokens follow the [DTCG 2025.10](https://www.designtokens.org/tr/2025.10/) type 
 | `space.xs` … `space.xl`, `radius` | `dimension` | `{ value, unit: "px" }`: space is 1, 2, 4, 6 and 10 times the identity unit |
 | `duration` | `duration` | `{ value, unit: "ms" }` |
 
-Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palettes derive from the same identity in OKLCH. A color outside sRGB keeps its lightness and hue while chroma is reduced; `components` hold the mapped color and `hex` the rendered one. The brand token keeps the requested color in `$extensions["io.github.alfredo-petri.morphic"].source`. The text on brand is white or near-black, whichever contrasts more.
+Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palettes derive from the same identity in OKLCH. A color outside sRGB keeps its lightness and hue while chroma is reduced; `components` hold the mapped color and `hex` the rendered one. The brand token keeps the requested color in `$extensions["io.github.alfredo-petri.morphic"].source`. The text on brand is white (`#ffffff`) or black (`#000000`), whichever contrasts more; the brand itself is never changed.
 
 ## CSS scope
 

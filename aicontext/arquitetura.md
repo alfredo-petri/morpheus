@@ -22,7 +22,7 @@ Alfredo aprovou a [spec 002](../specs/002-design-core.md#decisões-aprovadas-d-0
 - Preferências autocontidas por contexto, padrão e seção; resolvedor puro com sucesso ou erros tipados (D01).
 - Hybrid com escolhas próprias que referenciam um padrão concreto por seção, sem recursão (D02).
 - Versões exatas de esquema e padrões; preferências guardadas validadas; obsoletas bloqueadas até migração explícita (D03).
-- Cores OKLCH opacas, saída sRGB, pares explícitos; contraste insuficiente rejeitado com diagnóstico, sem ajuste automático (D04).
+- Cores OKLCH opacas, saída sRGB, pares explícitos; contraste insuficiente rejeitado com diagnóstico, sem ajuste automático (D04). Texto sobre a marca: branco ou preto puro, o de maior contraste (decisão posterior de Alfredo, 2026-12-20).
 - Adapter CSS devolve mapas de variáveis por tema e movimento; o host aplica e remove no contêiner da superfície (D05).
 - Pacote raiz privado, ESM tipado em `./core` e `./css`, artefatos compilados versionados na tag, `0.2.0` via Changesets; o pacote instala também as dependências do leitor (D06). Isolamento do grafo de imports e custo de instalação são verificados separadamente.
 - Manifesto de referência dos três padrões, registrado explicitamente pelo host (D07).

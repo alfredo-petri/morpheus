@@ -7,8 +7,8 @@ function color(requested, source) {
     };
     return source ? { ...token, $extensions: { "io.github.alfredo-petri.morphic": { source: { ...source } } } } : token;
 }
-const ON_BRAND = [{ l: 1, c: 0, h: 0 }, { l: 0.15, c: 0, h: 0 }];
-/** Deterministic choice between white and near-black, not an adjustment of the brand. */
+const ON_BRAND = [{ l: 1, c: 0, h: 0 }, { l: 0, c: 0, h: 0 }];
+/** Deterministic choice between white and black, not an adjustment of the brand. */
 function onBrand(brand) {
     const hex = toSrgbHex(brand);
     const ratio = (option) => contrastRatio(toSrgbHex(option), hex);
