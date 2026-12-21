@@ -138,16 +138,11 @@ function checkCapabilities(capabilities: HostCapabilities, patterns: ReadonlyMap
       return
     }
     for (const [position, pattern] of [...patterns.values()].entries()) {
-      const at = ["manifest", "patterns", position, "sections", type]
-      if (pattern.kind === "hybrid") {
-        if (!pattern.sections[type]) errors.add("section.unknown", ["capabilities", "sections", index, "type"], { pattern: pattern.id })
-        else if (!offered.includes(pattern.sections[type].default.variant)) errors.add("variant.unsupported", [...at, "default"], { type, offered: [...offered] })
-        continue
+      const variants = pattern.kind === "concrete" ? pattern.sections[type]?.variants : undefined
+      if (!pattern.sections[type]) errors.add("section.unknown", ["capabilities", "sections", index, "type"], { pattern: pattern.id })
+      else if (variants && !variants.some(variant => offered.includes(variant))) {
+        errors.add("variant.unsupported", ["manifest", "patterns", position, "sections", type, "variants"], { type, offered: [...offered] })
       }
-      const section = pattern.sections[type]
-      if (!section) errors.add("section.unknown", ["capabilities", "sections", index, "type"], { pattern: pattern.id })
-      else if (!section.variants.some(variant => offered.includes(variant))) errors.add("variant.unsupported", [...at, "variants"], { type, offered: [...offered] })
-      else if (!offered.includes(section.default)) errors.add("variant.unsupported", [...at, "default"], { type, offered: [...offered] })
     }
   })
 }
@@ -192,10 +187,18 @@ function checkConfig(
       if (pattern.kind === "concrete") {
         if (choice.pattern !== undefined) errors.add("schema.invalid", [...path, "pattern"], { issue: "unrecognized_keys" })
         else checkVariant(pattern, type, choice.variant, capabilities, [...path, "variant"], errors)
+        continue
       }
+      const source = choice.pattern === undefined ? undefined : patterns.get(choice.pattern)
+      if (choice.pattern === undefined) errors.add("schema.invalid", [...path, "pattern"], { issue: "invalid_type" })
+      else if (source?.kind === "hybrid") errors.add("hybrid.cycle", [...path, "pattern"], { pattern: choice.pattern })
+      else if (!source || !pattern.sources.includes(source.id)) {
+        errors.add("pattern.unknown", [...path, "pattern"], { sources: [...pattern.sources] })
+      } else checkVariant(source, type, choice.variant, capabilities, [...path, "variant"], errors)
     }
   }
 
+  if (active) checkDefaults(active, config, capabilities, errors)
   if (!capabilities.fonts[config.identity.fonts]) {
     errors.add("font.unavailable", ["identity", "fonts"], { available: Object.keys(capabilities.fonts).sort() })
   }
@@ -203,6 +206,20 @@ function checkConfig(
     const max = active.identity?.radius?.max
     if (max !== undefined && config.identity.radius > max) {
       errors.add("identity.incompatible", ["identity", "radius"], { pattern: active.id, max })
+    }
+  }
+}
+
+/** A default fills an absent choice only if the renderer can draw it; it is never replaced silently. */
+function checkDefaults(active: PatternDefinition, config: DesignConfig, capabilities: HostCapabilities, errors: Errors) {
+  const chosen = config.preferences[active.id]?.sections ?? {}
+  for (const { id, type } of capabilities.sections) {
+    if (chosen[id]) continue
+    const section = active.sections[type]
+    const variant = section && ("variants" in section ? section.default : section.default.variant)
+    const offered = capabilities.renderers[type] ?? []
+    if (variant !== undefined && !offered.includes(variant)) {
+      errors.add("variant.unsupported", ["preferences", active.id, "sections", id], { type, offered: [...offered], default: variant })
     }
   }
 }

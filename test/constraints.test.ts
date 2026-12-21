@@ -114,6 +114,19 @@ describe("unknown references", () => {
     )
   })
 
+  it("refuses an active default the renderer cannot draw unless the profile chooses another variant", () => {
+    const narrow = deepFreeze({ ...capabilities, renderers: { ...capabilities.renderers, articles: ["list"] } })
+    const product = { ...profiles, activePattern: "product" }
+    expect(errors(input(product, { capabilities: narrow }))).toEqual([{
+      code: "variant.unsupported",
+      path: ["preferences", "product", "sections", "notes"],
+      reason: { type: "articles", offered: ["list"], default: "cards" },
+    }])
+    const chosen = { ...product, preferences: { product: { sections: { notes: { variant: "list" } } } } }
+    expect(resolveDesign(input(chosen, { capabilities: narrow })).ok).toBe(true)
+    expect(resolveDesign(input(profiles, { capabilities: narrow })).ok).toBe(true)
+  })
+
   it("refuses a pattern field in a concrete profile", () => {
     const config = { ...profiles, preferences: { product: { sections: { work: { variant: "bento", pattern: "product" } } } } }
     expect(errors(input(config))).toContainEqual(

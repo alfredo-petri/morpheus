@@ -35,12 +35,10 @@ function resolveSections({ capabilities, active, config }: ValidInput): Resolved
   const preferences = config.preferences[active.id]?.sections ?? {}
   return capabilities.sections.map(({ id, type }) => {
     const preference = preferences[id]
-    if (active.kind === "concrete") {
-      const variant = preference?.variant ?? active.sections[type]?.default ?? ""
-      return { id, type, pattern: active.id, variant }
-    }
-    const fallback = active.sections[type]?.default
-    return { id, type, pattern: preference?.pattern ?? fallback?.pattern ?? "", variant: preference?.variant ?? fallback?.variant ?? "" }
+    const fallback = active.sections[type]
+    if (!fallback) throw new Error(`Invariant: ${active.id} has no ${type} section after validation`)
+    const choice = "variants" in fallback ? { pattern: active.id, variant: fallback.default } : fallback.default
+    return { id, type, pattern: preference?.pattern ?? choice.pattern, variant: preference?.variant ?? choice.variant }
   })
 }
 
