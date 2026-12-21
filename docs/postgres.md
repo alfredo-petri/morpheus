@@ -123,6 +123,8 @@ Use a pool, so that concurrent requests run on separate connections.
 
 Draft writes are single conditional statements: the first write inserts only if no draft exists, and later writes update only if `draft_version` is still the expected one. A publication runs in one transaction that locks the draft row of its organization and surface, checks the head and the draft version, appends the revision, closes the draft and stores the event. Concurrent writers of one context are serialized and every loser receives a conflict, including on the first draft and the first publication. Different organizations and surfaces never wait for each other.
 
+Pending events are read in the order of an identity sequence allocated inside each publishing transaction. Within one organization and surface this is the revision order. Across contexts it is allocation order, not commit order: a transaction that allocated first and commits later becomes visible after events that were already relayed.
+
 Two relays may read the same pending event and both deliver it; `delivered_at` is set only once. Deduplicate in your sink by organization, surface and revision, as for any at-least-once delivery.
 
 ## Verify your setup
