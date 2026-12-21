@@ -2,7 +2,7 @@ import { diffDesign } from "../core/diff.ts"
 import { applyPreset } from "../core/preset.ts"
 import { deepFreeze, sameData } from "../core/own.ts"
 import { resolveDesign } from "../core/resolve.ts"
-import { configSchema, contextSchema, parse } from "../core/schema.ts"
+import { configSchema, contextSchema, MAX_PAGE, pageSchema, parse } from "../core/schema.ts"
 import type { DesignConfig, DesignContext, DesignError, MigrationError, PresetError } from "../core/types.ts"
 import { checkStoredVersions } from "../core/versions.ts"
 import type {
@@ -130,7 +130,9 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
     revisions: request => guard(async () => {
       const context = await begin("revision.list", request.context, request.actor)
       if (isFailure(context)) return context
-      const page = await repository.revisions(context, { ...(request.before === undefined ? {} : { before: request.before }), limit: request.limit })
+      const valid = parse(pageSchema, { limit: request.limit, ...(request.before === undefined ? {} : { before: request.before }) }, "schema.invalid")
+      if (!valid.ok) return fail("publication.invalid", {}, valid.errors)
+      const page = await repository.revisions(context, valid.data)
       for (const summary of page) owned(context, summary)
       return { ok: true, value: page }
     }),
@@ -278,6 +280,7 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
     }),
 
     async relayEvents({ limit }) {
+      if (!pageSchema.safeParse({ limit }).success) throw new RangeError(`limit must be an integer from 1 to ${MAX_PAGE}`)
       const pending = await repository.pendingEvents({ limit })
       let delivered = 0
       for (const event of pending) {
