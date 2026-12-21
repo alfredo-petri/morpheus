@@ -151,18 +151,22 @@ export function createDesignPublication(ports) {
             if (isFailure(context))
                 return context;
             const draft = owned(context, await repository.draft(context));
-            const current = draft?.draftVersion ?? null;
-            if (current !== request.expectedDraftVersion)
-                return draftConflict(context, request.actor, { head: null, draftVersion: current }, null);
             const head = owned(context, await repository.head(context));
             const open = draft?.state === "open";
             const start = open ? draft.config : head?.config;
+            const versions = start ? checkStoredVersions(start, manifest) : [];
+            const applied = start && versions.length === 0
+                ? applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
+                : undefined;
+            const current = draft?.draftVersion ?? null;
+            if (current !== request.expectedDraftVersion) {
+                // What the preset would change on the current state, for an actor who may read the draft.
+                return draftConflict(context, request.actor, { head: null, draftVersion: current }, applied?.ok ? applied.value.config : null);
+            }
             if (!start)
                 return fail("draft.not-found");
-            const versions = checkStoredVersions(start, manifest);
-            if (versions.length > 0)
+            if (versions.length > 0 || !applied)
                 return versionFailure(versions);
-            const applied = applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode });
             if (!applied.ok)
                 return fail("publication.invalid", {}, applied.errors);
             const written = await repository.saveDraft(context, {
