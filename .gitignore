@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Compiled entry points are versioned so Git tags are installable (D06).
+!/dist/
 coverage/
 .env*
 !.env.example

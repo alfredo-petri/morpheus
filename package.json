@@ -1,7 +1,7 @@
 {
   "name": "@alfredo-petri/morphic",
   "version": "0.1.0",
-  "description": "Morphic documentation and reusable read-only MCP documentation server",
+  "description": "Framework-independent design core, CSS variable adapter and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -9,8 +9,26 @@
   "engines": {
     "node": ">=26"
   },
+  "exports": {
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    },
+    "./css": {
+      "types": "./dist/css/index.d.ts",
+      "default": "./dist/css/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "changeset": "changeset",
     "docs:mcp": "node tools/docs-mcp/server.ts",
+    "release:check": "node tools/release/check.ts",
+    "release:rehearse": "node tools/release/rehearse.ts",
     "type-check": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -20,6 +38,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "^26.0.0",
     "github-slugger": "^2.0.0",

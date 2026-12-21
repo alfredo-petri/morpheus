@@ -126,25 +126,28 @@ export interface DesignInput {
   readonly config: unknown
 }
 
-export type ErrorCode =
-  | "schema.invalid"
-  | "schema.unsupported-version"
-  | "context.invalid"
-  | "context.mismatch"
-  | "manifest.invalid"
-  | "capabilities.invalid"
-  | "pattern.unknown"
-  | "pattern.version-mismatch"
-  | "control.unknown"
-  | "control.invalid"
-  | "constraint.violated"
-  | "section.unknown"
-  | "variant.not-allowed"
-  | "variant.unsupported"
-  | "hybrid.cycle"
-  | "identity.incompatible"
-  | "font.unavailable"
-  | "contrast.insufficient"
+export const ERROR_CODES = [
+  "schema.invalid",
+  "schema.unsupported-version",
+  "context.invalid",
+  "context.mismatch",
+  "manifest.invalid",
+  "capabilities.invalid",
+  "pattern.unknown",
+  "pattern.version-mismatch",
+  "control.unknown",
+  "control.invalid",
+  "constraint.violated",
+  "section.unknown",
+  "variant.not-allowed",
+  "variant.unsupported",
+  "hybrid.cycle",
+  "identity.incompatible",
+  "font.unavailable",
+  "contrast.insufficient",
+] as const
+
+export type ErrorCode = (typeof ERROR_CODES)[number]
 
 export type Path = readonly (string | number)[]
 
