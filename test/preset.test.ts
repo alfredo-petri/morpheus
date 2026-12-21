@@ -94,8 +94,11 @@ describe("C7: presets in the publication service", () => {
     expect(applied).toMatchObject({ ok: true, value: { draftVersion: 3, base: 1, state: "open", origin: "preset", config: { activePattern: "product" } } })
     const invalid = await service.applyPreset({ context, actor: "ana", capabilities, preset: { id: "missing", version: "1.0.0" }, mode: "merge", expectedDraftVersion: 3 })
     expect(invalid.ok || [invalid.error.code, invalid.error.errors?.map(error => error.code)]).toEqual(["publication.invalid", ["preset.unknown"]])
-    const stale = await service.applyPreset({ context, actor: "ana", capabilities, preset: { id: "showcase-grid", version: "1.0.0" }, mode: "merge", expectedDraftVersion: 2 })
-    expect(stale.ok || stale.error.code).toBe("draft.conflict")
+    const stale = await service.applyPreset({ context, actor: "ana", capabilities, preset: { id: "calm-reading", version: "2.0.0" }, mode: "merge", expectedDraftVersion: 2 })
+    const current = applied.ok ? applied.value.config : profiles
+    const proposed = apply(current, { id: "calm-reading", version: "2.0.0" })
+    if (!proposed.ok) throw new Error(JSON.stringify(proposed.errors))
+    expect(stale).toEqual({ ok: false, error: { code: "draft.conflict", reason: { draftVersion: 3, changes: proposed.value.changes } } })
 
     const empty = createDesignPublication({ repository: createInMemoryDesignRepository(), policy: allow, clock, events: collect(), manifest: referenceManifest, presets })
     const none = await empty.applyPreset({ context, actor: "ana", capabilities, preset: { id: "showcase-grid", version: "1.0.0" }, mode: "merge", expectedDraftVersion: null })
