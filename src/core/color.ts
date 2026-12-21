@@ -43,3 +43,11 @@ export function toSrgbHex(color: OklchColor): string {
     .map(channel => Math.round(Math.min(1, Math.max(0, encode(channel))) * 255).toString(16).padStart(2, "0"))
     .join("")}`
 }
+
+export function contrastRatio(_a: string, _b: string): number {
+  throw new Error("contrastRatio is not implemented")
+}
+
+export function meetsContrast(_ratio: number, _minimum: number): boolean {
+  throw new Error("meetsContrast is not implemented")
+}
