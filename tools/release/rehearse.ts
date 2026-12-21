@@ -69,8 +69,8 @@ try {
   for (const file of examples) writeFileSync(join(consumer, file.slice("examples/".length)), readExample(remote, tag, file))
   run(consumer, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
   // The host's own driver for the PostgreSQL example; a dev dependency here so it is not counted as Morphic's cost.
-  const exact = (name: string) => `${name}@${pkg.devDependencies[name]?.replace(/^\^/, "")}`
-  run(consumer, "pnpm", ["add", store, "--save-dev", exact("typescript"), exact("@types/node"), exact("pg"), exact("@types/pg")])
+  const spec = (name: string) => `${name}@${pkg.devDependencies[name]}`
+  run(consumer, "pnpm", ["add", store, "--save-dev", spec("typescript"), spec("@types/node"), spec("pg"), spec("@types/pg")])
 
   const installed = join(consumer, "node_modules", pkg.name)
   const manifest = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"))
