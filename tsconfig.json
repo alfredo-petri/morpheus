@@ -7,7 +7,23 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@alfredo-petri/morphic/core": [
+        "./src/core/index.ts"
+      ],
+      "@alfredo-petri/morphic/css": [
+        "./src/css/index.ts"
+      ]
+    }
   },
-  "include": ["tools/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts",
+    "examples/**/*.ts",
+    "tools/**/*.ts",
+    "vitest.config.ts"
+  ]
 }

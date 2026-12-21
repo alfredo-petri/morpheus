@@ -1,0 +1,186 @@
+# Design core and CSS adapter
+
+Available since v0.2.0. The core resolves a page's active pattern, identity tokens and section variants from declarative data. The CSS adapter turns a resolution into custom-property maps. Neither imports a framework, the DOM, the file system or the MCP SDK.
+
+## Installation
+
+Use Node 26 LTS and pnpm 11.8.0. Morphic is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
+
+```sh
+pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.2.0'
+```
+
+The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
+
+Installing the package also installs the dependencies of the documentation server, because both ship from one root package: `zod`, `marked` and `@modelcontextprotocol/server` with `@modelcontextprotocol/core` and `@opentelemetry/api`, five production packages in v0.2.0. The core and the adapter only import `zod` at runtime; the other packages are installed but never loaded by these entry points.
+
+## Imports
+
+| Entry point | Exports |
+| --- | --- |
+| `@alfredo-petri/morphic/core` | `resolveDesign`, `referenceManifest`, `ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity` and related types |
+| `@alfredo-petri/morphic/css` | `toCssVariables`, `applyCssVariables` and the types `CssVariables`, `CssVariableSets`, `StyleTarget` |
+
+Both are ES modules with TypeScript declarations. There is no root entry point.
+
+## Example
+
+Switch from Product to Editorial and back. The bento layout chosen for Product is suspended while Editorial is active and returns unchanged. Then replace the CSS variables of one surface.
+
+```ts
+import assert from "node:assert/strict"
+import { referenceManifest, resolveDesign, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
+import { applyCssVariables, toCssVariables, type StyleTarget } from "@alfredo-petri/morphic/css"
+
+const context = { organization: "example-org", surface: "public" } as const
+
+const capabilities: HostCapabilities = {
+  sections: [
+    { id: "intro", type: "hero" },
+    { id: "notes", type: "articles" },
+    { id: "work", type: "projects" },
+  ],
+  renderers: {
+    hero: ["typographic", "showcase"],
+    articles: ["list", "cards"],
+    projects: ["list", "grid", "bento"],
+  },
+  fonts: { editorial: { heading: ["Fraunces", "serif"], body: ["Inter", "sans-serif"] } },
+}
+
+const config: DesignConfig = {
+  schemaVersion: 1,
+  context,
+  identity: { brand: { l: 0.55, c: 0.15, h: 220 }, contrast: "standard", fonts: "editorial", space: 4, radius: 6, motion: 200 },
+  activePattern: "product",
+  patterns: { editorial: "1.0.0", product: "1.0.0" },
+  preferences: {
+    editorial: { controls: { readingWidth: 72 } },
+    product: { sections: { work: { variant: "bento" } } },
+  },
+}
+
+function resolve(activePattern: string) {
+  const result = resolveDesign({ context, capabilities, manifest: referenceManifest, config: { ...config, activePattern } })
+  if (!result.ok) throw new Error(result.errors.map(error => `${error.code} at ${error.path.join(".")}`).join("\n"))
+  return result.value
+}
+
+const product = resolve("product")
+const editorial = resolve("editorial")
+assert.equal(editorial.sections.find(section => section.id === "work")?.variant, "list")
+const back = resolve("product")
+assert.deepEqual(back, product)
+assert.equal(back.sections.find(section => section.id === "work")?.variant, "bento")
+
+// In a browser, pass the surface container's element.style instead of this map.
+const style = new Map<string, string>()
+const target: StyleTarget = {
+  setProperty: (name, value) => { style.set(name, value) },
+  removeProperty: name => style.delete(name),
+}
+const before = toCssVariables(editorial).light.full
+applyCssVariables(target, before)
+const after = toCssVariables(back).dark.reduced
+applyCssVariables(target, after, before)
+assert.equal(style.has("--morphic-control-reading-width"), false)
+console.log(Object.fromEntries(style))
+```
+
+Save the projection only for display. Store the configuration with all profiles; never overwrite it with a resolution.
+
+## Inputs
+
+`resolveDesign({ context, capabilities, manifest, config })` is pure: it never mutates its input, keeps no state and returns `{ ok: true, value }` or `{ ok: false, errors }`, never a partial result.
+
+- **context**: the trusted organization and surface (`public` or `admin`) from your session, not from the stored data. The configuration's `context` must match it exactly.
+- **capabilities**: section instances in page order (unique `id` and a `type`), the variants each renderer can draw, and font pairs by ID. Font family names are letters, digits, spaces and hyphens. Texts, translations and order stay in your page model.
+- **manifest**: pass `referenceManifest` to register Editorial, Product and Hybrid (all `1.0.0`), or your own manifest with the same shape.
+- **config**: `unknown` at runtime, validated in full, including deserialized JSON. `schemaVersion` is `1`. `patterns` maps every pattern used by the active pattern or a stored profile to its exact version. `preferences` holds one profile per pattern: `controls` by control ID and `sections` by section ID. In the `hybrid` profile each section names its concrete source: `{ "pattern": "product", "variant": "bento" }`.
+
+| Pattern | Controls | Sections (default first) |
+| --- | --- | --- |
+| `editorial` | `readingWidth` 56–80 ch, step 1 (68); `motion`: `subtle`, `none` | hero `typographic`; articles `list`; projects `list`. Requires `radius` ≤ 16 |
+| `product` | `density`: `comfortable`, `compact`; `previewEffects`: `on`, `off`. Compact density requires `previewEffects` `off` | hero `showcase`, `text`; articles `cards`, `list`; projects `grid`, `bento` |
+| `hybrid` | `readingWidth` 56–80 ch (68) | Per section from `editorial` or `product`. Defaults: hero Product `showcase`, articles Editorial `list`, projects Product `grid` |
+
+The resolution contains `context`, `pattern`, a copy of `identity`, `tokens`, `contrast` checks, `sections` in page order with the concrete `pattern` and `variant`, the active pattern's `controls` with their applicable values, and `suspended` preferences of inactive profiles.
+
+## Constraints
+
+- Every stored profile is validated, active or not. A suspended preference is kept; an invalid one is an error. Requesting bento in the Editorial profile fails; keeping bento in the Product profile while Editorial is active succeeds.
+- Defaults fill absent choices only. They never replace an invalid choice. If the renderer cannot draw a default the active pattern needs, choose a drawable variant in the profile.
+- Versions are exact. A configuration that names another pattern version or schema version is blocked until you migrate it explicitly.
+- Hybrid never references itself or another hybrid. Its own controls apply; the profiles of its sources are suspended. The shared identity prevails: identity requirements of a source pattern, such as the Editorial `radius` limit, apply only when that pattern is active, not to its sections inside Hybrid. Typography and rhythm come from the shared identity.
+- Configuration never contains code, free CSS, unknown keys or non-finite numbers. IDs start with a letter and use letters, digits, `_` and `-`.
+- Contrast is measured on the emitted 8-bit sRGB colors in both themes and compared unrounded: text on background and text on brand at 4.5:1, brand used as large text on background at 3:1, and the focus indicator on the background at 3:1. A failing pair rejects the identity; colors are never adjusted automatically.
+
+## Error codes
+
+Each error has a stable `code`, a `path` into the configuration (or into `manifest`, `capabilities` or the trusted `context` when prefixed) and a structured `reason`. Reasons hold IDs, limits and measurements, never free text from the input. Localize messages in your host.
+
+| Code | Meaning |
+| --- | --- |
+| `schema.invalid` | Shape, type, range or format outside the schema |
+| `schema.unsupported-version` | `schemaVersion` is not supported by this release |
+| `context.invalid` | The trusted context passed by the host is malformed |
+| `context.mismatch` | Organization or surface differs from the trusted context; `reason.fields` names which |
+| `manifest.invalid` | Duplicate IDs, impossible defaults, unknown references or empty domains in the manifest |
+| `capabilities.invalid` | Duplicate section IDs or a section type without a renderer |
+| `pattern.unknown` | The pattern is not registered, or is not a source of the hybrid pattern |
+| `pattern.version-mismatch` | The stored version differs from the registered one, or is missing |
+| `control.unknown` | The pattern has no such control |
+| `control.invalid` | The value is outside the control's domain |
+| `constraint.violated` | A combination of control values is not allowed |
+| `section.unknown` | The section ID or type is not available for the pattern |
+| `variant.not-allowed` | The pattern does not offer the variant for that section type |
+| `variant.unsupported` | Your renderer cannot draw the variant |
+| `hybrid.cycle` | A hybrid references a hybrid pattern |
+| `identity.incompatible` | The identity breaks a requirement of the active pattern |
+| `font.unavailable` | The font pair is not registered in the capabilities |
+| `contrast.insufficient` | A required pair fails; `reason` has theme, pair, use, minimum and ratio |
+
+## Tokens
+
+Tokens follow the [DTCG 2025.10](https://www.designtokens.org/tr/2025.10/) type model. Morphic does not read or write DTCG files.
+
+| Token | `$type` | `$value` |
+| --- | --- | --- |
+| `color.light.*`, `color.dark.*` | `color` | `{ colorSpace: "oklch", components: [l, c, h], alpha: 1, hex }` |
+| `font.heading`, `font.body` | `fontFamily` | Array of family names |
+| `space.xs` … `space.xl`, `radius` | `dimension` | `{ value, unit: "px" }`: space is 1, 2, 4, 6 and 10 times the identity unit |
+| `duration` | `duration` | `{ value, unit: "ms" }` |
+
+Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palettes derive from the same identity in OKLCH. A color outside sRGB keeps its lightness and hue while chroma is reduced; `components` hold the mapped color and `hex` the rendered one. The brand token keeps the requested color in `$extensions["io.github.alfredo-petri.morphic"].source`. The text on brand is white (`#ffffff`) or black (`#000000`), whichever contrasts more; the brand itself is never changed.
+
+## CSS scope
+
+`toCssVariables(resolution)` returns four frozen maps: `light.full`, `light.reduced`, `dark.full` and `dark.reduced`. It throws a `TypeError` for anything but a successful resolution, including a modified one that fails contrast. Choose the theme and motion map in your host and call `applyCssVariables(element.style, next, previous)` on the container of one surface. It sets the new map and removes properties only the previous map had. Nothing is written to `:root`, no selector or media query is emitted and user CSS is never interpolated.
+
+| Property | Value |
+| --- | --- |
+| `--morphic-color-background` | Hex color |
+| `--morphic-color-text` | Hex color |
+| `--morphic-color-brand` | Hex color |
+| `--morphic-color-on-brand` | Hex color |
+| `--morphic-color-focus` | Hex color; draw the focus ring with an offset so it touches only the background |
+| `--morphic-font-heading` | Quoted family list with generic fallback |
+| `--morphic-font-body` | Quoted family list with generic fallback |
+| `--morphic-radius` | `px` |
+| `--morphic-space-xs` | `px` |
+| `--morphic-space-s` | `px` |
+| `--morphic-space-m` | `px` |
+| `--morphic-space-l` | `px` |
+| `--morphic-space-xl` | `px` |
+| `--morphic-duration` | `ms`; `0ms` in reduced maps, which suppress non-essential motion |
+| `--morphic-control-<id>` | Range control of the active pattern in kebab case, such as `--morphic-control-reading-width: 72ch` |
+
+Range control IDs must convert to a valid, distinct name (no `__` and no trailing `_` or `-`); otherwise `resolveDesign` rejects the manifest with `manifest.invalid`. Keep separate containers for each organization and surface so variables never inherit across them. Choice controls such as `density` are data for your renderers and are not emitted.
+
+## Limits
+
+The core does not certify a page. Keyboard order, real focus visibility, every locale, responsive layouts and rendering cost must be checked in your visual integration. Contrast covers opaque colors on the documented pairs only; transparency or arbitrary backgrounds need their own check. Authorization, revision comparison, snapshots and storage belong to your host. Rolling back the package tag does not roll back your stored revisions.
+
+## Planned
+
+Not available yet: the visual editor, components and renderers, preview, React, Astro and Tailwind adapters, presets, design operations over MCP, DTCG file exchange and automatic contrast adjustment. Only the [documentation tools](mcp.md) are exposed over MCP.

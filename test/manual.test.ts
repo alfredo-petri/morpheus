@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs"
+import { marked, type Tokens } from "marked"
+import { expect, it } from "vitest"
+import { ERROR_CODES, resolveDesign } from "../src/core/index.ts"
+import { toCssVariables } from "../src/css/index.ts"
+import { input, profiles } from "./fixtures.ts"
+
+const read = (path: string) => readFileSync(path, "utf8")
+const pkg: { version: string } = JSON.parse(read("package.json"))
+
+/** Tokens of one level-two section of a manual page. */
+function section(path: string, heading: string) {
+  const tokens = marked.lexer(read(path))
+  const start = tokens.findIndex(token => token.type === "heading" && token.depth === 2 && token.text === heading)
+  expect(start, `${path} ## ${heading}`).toBeGreaterThanOrEqual(0)
+  const end = tokens.findIndex((token, index) => index > start && token.type === "heading" && token.depth <= 2)
+  return tokens.slice(start + 1, end === -1 ? undefined : end)
+}
+
+const firstColumn = (tokens: ReturnType<typeof section>) => tokens
+  .filter((token): token is Tokens.Table => token.type === "table")
+  .flatMap(table => table.rows.map(row => row[0]?.text.replaceAll("`", "") ?? ""))
+
+it("documents the runnable example verbatim and runs it", async () => {
+  const code = section("docs/core.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/reversible.ts"))
+  await expect(import("../examples/reversible.ts")).resolves.toBeDefined()
+})
+
+it("lists exactly the published error codes", () => {
+  expect(firstColumn(section("docs/core.md", "Error codes")).sort()).toEqual([...ERROR_CODES].sort())
+})
+
+it("lists exactly the emitted CSS custom properties", () => {
+  const result = resolveDesign(input(profiles))
+  if (!result.ok) throw new Error("fixture must resolve")
+  const names = Object.keys(toCssVariables(result.value).light.full)
+    .map(name => name.replace(/^--morphic-control-.+$/, "--morphic-control-<id>"))
+  expect(firstColumn(section("docs/core.md", "CSS scope")).sort()).toEqual(names.sort())
+})
+
+it("describes the packaged version in the release notes and migration guide", () => {
+  expect(read("CHANGELOG.md")).toMatch(new RegExp(`^## ${pkg.version.replaceAll(".", "\\.")}\\b`, "m"))
+  expect(section("docs/releases.md", pkg.version).length).toBeGreaterThan(0)
+  expect(read("docs/INDEX.md")).toContain("(core.md)")
+})
