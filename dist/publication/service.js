@@ -1,4 +1,5 @@
 import { diffDesign } from "../core/diff.js";
+import { applyPreset } from "../core/preset.js";
 import { deepFreeze } from "../core/own.js";
 import { resolveDesign } from "../core/resolve.js";
 import { configSchema, contextSchema, parse } from "../core/schema.js";
@@ -19,6 +20,7 @@ function versionFailure(errors) {
  */
 export function createDesignPublication(ports) {
     const { repository, policy, clock, events, manifest } = ports;
+    const presets = ports.presets ?? { presets: [] };
     const trusted = (context) => ({ organization: context.organization, surface: context.surface });
     const can = async (action, context, actor) => (await policy.authorize({ action, context: trusted(context), actor })).allowed === true;
     /** Validates the context and authorizes; returns a failure or the trusted context. */
@@ -48,7 +50,7 @@ export function createDesignPublication(ports) {
     }
     async function draftConflict(context, actor, conflict, proposed) {
         const reason = { draftVersion: conflict.draftVersion };
-        if (await can("draft.read", context, actor)) {
+        if (proposed && await can("draft.read", context, actor)) {
             const current = owned(context, await repository.draft(context));
             const changes = current && diffDesign(current.config, proposed);
             if (changes?.ok)
@@ -142,6 +144,36 @@ export function createDesignPublication(ports) {
             }, { draftVersion: request.expectedDraftVersion });
             if (!written.ok)
                 return draftConflict(context, request.actor, written.conflict, config);
+            return { ok: true, value: owned(context, written.value) };
+        }),
+        applyPreset: request => guard(async () => {
+            const context = await begin("preset.apply", request.context, request.actor);
+            if (isFailure(context))
+                return context;
+            const draft = owned(context, await repository.draft(context));
+            const current = draft?.draftVersion ?? null;
+            if (current !== request.expectedDraftVersion)
+                return draftConflict(context, request.actor, { head: null, draftVersion: current }, null);
+            const head = owned(context, await repository.head(context));
+            const open = draft?.state === "open";
+            const start = open ? draft.config : head?.config;
+            if (!start)
+                return fail("draft.not-found");
+            const versions = checkStoredVersions(start, manifest);
+            if (versions.length > 0)
+                return versionFailure(versions);
+            const applied = applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode });
+            if (!applied.ok)
+                return fail("publication.invalid", {}, applied.errors);
+            const written = await repository.saveDraft(context, {
+                config: applied.value.config,
+                base: open ? draft.base : (head?.number ?? null),
+                state: "open",
+                origin: "preset",
+                restoredFrom: open ? draft.restoredFrom : null,
+            }, { draftVersion: request.expectedDraftVersion });
+            if (!written.ok)
+                return draftConflict(context, request.actor, written.conflict, applied.value.config);
             return { ok: true, value: owned(context, written.value) };
         }),
         publish: request => guard(async () => {

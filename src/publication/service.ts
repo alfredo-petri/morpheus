@@ -1,8 +1,9 @@
 import { diffDesign } from "../core/diff.ts"
+import { applyPreset } from "../core/preset.ts"
 import { deepFreeze } from "../core/own.ts"
 import { resolveDesign } from "../core/resolve.ts"
 import { configSchema, contextSchema, parse } from "../core/schema.ts"
-import type { DesignConfig, DesignContext, DesignError, MigrationError } from "../core/types.ts"
+import type { DesignConfig, DesignContext, DesignError, MigrationError, PresetError } from "../core/types.ts"
 import { checkStoredVersions } from "../core/versions.ts"
 import type {
   DesignPublication,
@@ -21,7 +22,7 @@ class ContextMismatch extends Error {}
 
 type Failure = { readonly ok: false; readonly error: PublicationError }
 
-function fail(code: PublicationErrorCode, reason: Record<string, unknown> = {}, errors?: readonly (DesignError | MigrationError)[]): Failure {
+function fail(code: PublicationErrorCode, reason: Record<string, unknown> = {}, errors?: readonly (DesignError | MigrationError | PresetError)[]): Failure {
   return { ok: false, error: deepFreeze({ code, reason, ...(errors ? { errors: structuredClone(errors) } : {}) }) }
 }
 
@@ -36,6 +37,7 @@ function versionFailure(errors: readonly (DesignError | MigrationError)[]): Fail
  */
 export function createDesignPublication(ports: PublicationPorts): DesignPublication {
   const { repository, policy, clock, events, manifest } = ports
+  const presets = ports.presets ?? { presets: [] }
 
   const trusted = (context: DesignContext): DesignContext => ({ organization: context.organization, surface: context.surface })
   const can = async (action: PublicationAction, context: DesignContext, actor: string) =>
@@ -65,9 +67,9 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
     }
   }
 
-  async function draftConflict(context: DesignContext, actor: string, conflict: WriteConflict, proposed: DesignConfig): Promise<Failure> {
+  async function draftConflict(context: DesignContext, actor: string, conflict: WriteConflict, proposed: DesignConfig | null): Promise<Failure> {
     const reason: Record<string, unknown> = { draftVersion: conflict.draftVersion }
-    if (await can("draft.read", context, actor)) {
+    if (proposed && await can("draft.read", context, actor)) {
       const current = owned(context, await repository.draft(context))
       const changes = current && diffDesign(current.config, proposed)
       if (changes?.ok) reason.changes = changes.value
@@ -155,6 +157,31 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
         restoredFrom: open ? current.restoredFrom : null,
       }, { draftVersion: request.expectedDraftVersion })
       if (!written.ok) return draftConflict(context, request.actor, written.conflict, config)
+      return { ok: true, value: owned(context, written.value) }
+    }),
+
+    applyPreset: request => guard(async () => {
+      const context = await begin("preset.apply", request.context, request.actor)
+      if (isFailure(context)) return context
+      const draft = owned(context, await repository.draft(context))
+      const current = draft?.draftVersion ?? null
+      if (current !== request.expectedDraftVersion) return draftConflict(context, request.actor, { head: null, draftVersion: current }, null)
+      const head = owned(context, await repository.head(context))
+      const open = draft?.state === "open"
+      const start = open ? draft.config : head?.config
+      if (!start) return fail("draft.not-found")
+      const versions = checkStoredVersions(start, manifest)
+      if (versions.length > 0) return versionFailure(versions)
+      const applied = applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
+      if (!applied.ok) return fail("publication.invalid", {}, applied.errors)
+      const written = await repository.saveDraft(context, {
+        config: applied.value.config,
+        base: open ? draft.base : (head?.number ?? null),
+        state: "open",
+        origin: "preset",
+        restoredFrom: open ? draft.restoredFrom : null,
+      }, { draftVersion: request.expectedDraftVersion })
+      if (!written.ok) return draftConflict(context, request.actor, written.conflict, applied.value.config)
       return { ok: true, value: owned(context, written.value) }
     }),
 

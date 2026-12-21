@@ -6,7 +6,7 @@ import { createDesignPublication, createInMemoryDesignRepository } from "../src/
 import { capabilities, context, deepFreeze, input, profiles, withActive } from "./fixtures.ts"
 import { allow, clock, collect } from "./publication-helpers.ts"
 
-const presets: PresetRegistry = deepFreeze({
+const presets = deepFreeze<PresetRegistry>({
   presets: [
     { id: "showcase-grid", version: "1.0.0", pattern: "product", patternVersion: "1.0.0", activate: true, sections: { work: { variant: "grid" } } },
     { id: "calm-reading", version: "2.0.0", pattern: "editorial", patternVersion: "1.0.0", activate: true, controls: { readingWidth: 64 } },

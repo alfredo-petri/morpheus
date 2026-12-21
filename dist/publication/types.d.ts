@@ -1,4 +1,4 @@
-import type { DesignChange, DesignConfig, DesignContext, DesignError, DesignManifest, HostCapabilities, MigrationError, Surface } from "../core/types.ts";
+import type { DesignChange, DesignConfig, DesignContext, DesignError, DesignManifest, HostCapabilities, MigrationError, PresetError, PresetInput, PresetRegistry, Surface } from "../core/types.ts";
 /** Immutable snapshot of a published configuration. Numbers start at 1 per organization and surface. */
 export interface DesignRevision {
     readonly context: DesignContext;
@@ -113,7 +113,7 @@ export interface PublicationError {
     /** Structured detail: numbers, IDs and, for conflicts, the changes the actor may read. */
     readonly reason: Readonly<Record<string, unknown>>;
     /** Validation, preset or migration errors behind `publication.invalid`, `migration.required` or `schema.unsupported-version`. */
-    readonly errors?: readonly (DesignError | MigrationError)[];
+    readonly errors?: readonly (DesignError | MigrationError | PresetError)[];
 }
 export type PublicationResult<T> = {
     readonly ok: true;
@@ -128,6 +128,8 @@ export interface PublicationPorts {
     readonly clock: Clock;
     readonly events: DesignEventSink;
     readonly manifest: DesignManifest;
+    /** Host preset registry for `applyPreset`. */
+    readonly presets?: PresetRegistry;
 }
 export interface SessionRequest {
     /** Trusted organization and surface from the host session. */
@@ -150,6 +152,12 @@ export interface DesignPublication {
         readonly config: unknown;
         readonly expectedDraftVersion: number | null;
         readonly origin?: "edit" | "migration";
+    }): Promise<PublicationResult<DesignDraft>>;
+    applyPreset(request: SessionRequest & {
+        readonly capabilities: HostCapabilities;
+        readonly preset: PresetInput["preset"];
+        readonly mode: PresetInput["mode"];
+        readonly expectedDraftVersion: number | null;
     }): Promise<PublicationResult<DesignDraft>>;
     publish(request: SessionRequest & {
         readonly capabilities: HostCapabilities;
