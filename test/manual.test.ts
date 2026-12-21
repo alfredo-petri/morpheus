@@ -45,3 +45,10 @@ it("describes the packaged version in the release notes and migration guide", ()
   expect(section("docs/releases.md", pkg.version).length).toBeGreaterThan(0)
   expect(read("docs/INDEX.md")).toContain("(core.md)")
 })
+
+it("documents that a malformed host input throws, as resolveDesign does (issue #2, item 11)", () => {
+  // Only `config` is deserialized data; the input object itself comes from the host.
+  expect(() => resolveDesign(null as never)).toThrow(TypeError)
+  const inputs = section("docs/core.md", "Inputs").map(token => token.raw).join("")
+  expect(inputs).toContain("throws a `TypeError`")
+})
