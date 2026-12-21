@@ -7,7 +7,8 @@ Adds the [PostgreSQL reference repository](postgres.md) (`@alfredo-petri/morphic
 Other changes:
 
 - `applyMigration` compares confirmed losses structurally, so a confirmation read back from storage with reordered keys is accepted.
-- `revisions` returns `publication.invalid` and `relayEvents` throws a `RangeError` for a `limit` outside 1–1000 or a `before` that is not a positive integer. Calls with valid values are unchanged; check any host code that passed `0`, negative or fractional values.
+- `revisions` returns `publication.invalid` for a `limit` outside 1–1000 or a `before` that is not a positive safe integer. `relayEvents` takes only `limit` and throws a `RangeError` outside 1–1000. Calls with valid values are unchanged; check any host code that passed `0`, negative or fractional values.
+- A revision number or draft version that is not a positive safe integer (such as `1.5`, `NaN` or `1e19`) never matches: `revision`, `restore` and `compare` return `revision.not-found`, `publish` returns `publication.conflict` and `saveDraft` returns `draft.conflict`, in every repository.
 
 Install with `pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.4.0'`. No stored configuration or revision needs migration.
 

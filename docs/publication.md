@@ -119,6 +119,8 @@ A stale write never overwrites. Reread and write again with the current version:
 
 Without read permission a conflict carries only the numbers.
 
+Revision numbers and draft versions are positive safe integers. Any other number (such as `1.5`, `NaN`, `1e19` or `0`) never matches and is answered by the contract, never by an exception: `revision`, `restore` and `compare` return `revision.not-found`, `publish` returns `publication.conflict` and `saveDraft` or `applyPreset` return `draft.conflict`. Repository adapters must read such a number as absent and treat it as a conflict when writing; the conformance suite checks it.
+
 `publish` checks in this order: `publication.unauthorized`; `publication.conflict` when the head or draft version differs (no draft counts as `null`); `draft.not-found` for a closed draft; `publication.unchanged` when the draft equals the head; `migration.required` or `schema.unsupported-version`; `publication.invalid` with the validation errors; finally the repository's atomic check, which may still return `publication.conflict`.
 
 `restore` checks `publication.unauthorized`, `revision.not-found`, `draft.conflict` (the expected draft version differs), then `draft.exists` (an open draft needs `replace: true` to be discarded), then versions. A stale session must reread before it can confirm discarding a draft. The restored draft has the revision's content, `base` at the current head and `restoredFrom`; publishing it appends a new revision. Revisions never change.

@@ -104,7 +104,7 @@ The immutability trigger also applies to the owner, so revisions cannot be chang
 
 | Table | Holds |
 | --- | --- |
-| `design_revision` | One row per revision, keyed by organization, surface and number. A trigger rejects every `UPDATE`, `DELETE` and `TRUNCATE`, so published revisions stay immutable even for other code |
+| `design_revision` | One row per revision, keyed by organization, surface and number; every revision after the first must name its predecessor. A trigger rejects every `UPDATE`, `DELETE` and `TRUNCATE`, so published revisions stay immutable even for other code |
 | `design_draft` | The single draft of each organization and surface with its `draft_version` |
 | `design_outbox` | One pending event per revision until it is delivered (`delivered_at` set once) |
 
