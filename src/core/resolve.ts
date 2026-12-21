@@ -1,82 +1,71 @@
-import { parseConfig } from "./schema.ts"
 import { deriveTokens } from "./tokens.ts"
 import type {
   AppliedControl,
-  ConcretePattern,
   DesignConfig,
-  DesignError,
   DesignInput,
   DesignResult,
   PatternDefinition,
   ResolvedSection,
   SuspendedPreference,
 } from "./types.ts"
+import { effectiveControls, validate, type ValidInput } from "./validate.ts"
 
+/** Pure projection of a validated configuration. Never mutates the input. */
 export function resolveDesign(input: DesignInput): DesignResult {
-  const parsed = parseConfig(input.config)
-  if ("errors" in parsed) return { ok: false, errors: parsed.errors }
-  const { config } = parsed
-  const patterns = new Map(input.manifest.patterns.map(pattern => [pattern.id, pattern]))
-  const errors: DesignError[] = []
-
-  for (const [patternId, preferences] of Object.entries(config.preferences)) {
-    const pattern = patterns.get(patternId)
-    if (pattern?.kind !== "concrete") continue
-    for (const [sectionId, choice] of Object.entries(preferences.sections ?? {})) {
-      const type = input.capabilities.sections.find(section => section.id === sectionId)?.type
-      const allowed = type === undefined ? undefined : pattern.sections[type]?.variants
-      if (!allowed?.includes(choice.variant)) {
-        errors.push({
-          code: "variant.not-allowed",
-          path: ["preferences", patternId, "sections", sectionId, "variant"],
-          reason: { pattern: patternId, allowed: allowed ?? [] },
-        })
-      }
-    }
-  }
-  if (errors.length > 0) return { ok: false, errors }
-
-  const active = patterns.get(config.activePattern) as PatternDefinition
-  const fonts = input.capabilities.fonts[config.identity.fonts]!
+  const validation = validate(input)
+  if (!validation.ok) return { ok: false, errors: validation.errors }
+  const valid = validation.value
+  const { config, active } = valid
   return {
     ok: true,
     value: {
       context: { ...config.context },
       pattern: { id: active.id, version: active.version },
       identity: structuredClone(config.identity),
-      tokens: deriveTokens(config.identity, fonts),
+      tokens: deriveTokens(config.identity, valid.fonts),
       contrast: [],
-      sections: resolveSections(input, active as ConcretePattern, config),
+      sections: resolveSections(valid),
       controls: resolveControls(active, config),
       suspended: suspended(config),
     },
   }
 }
 
-function resolveSections(input: DesignInput, pattern: ConcretePattern, config: DesignConfig): ResolvedSection[] {
-  const preferences = config.preferences[pattern.id]?.sections ?? {}
-  return input.capabilities.sections.map(({ id, type }) => ({
-    id,
-    type,
-    pattern: pattern.id,
-    variant: preferences[id]?.variant ?? pattern.sections[type]!.default,
-  }))
+function resolveSections({ capabilities, active, config }: ValidInput): ResolvedSection[] {
+  const preferences = config.preferences[active.id]?.sections ?? {}
+  return capabilities.sections.map(({ id, type }) => {
+    const preference = preferences[id]
+    if (active.kind === "concrete") {
+      const variant = preference?.variant ?? active.sections[type]?.default ?? ""
+      return { id, type, pattern: active.id, variant }
+    }
+    const fallback = active.sections[type]?.default
+    return { id, type, pattern: preference?.pattern ?? fallback?.pattern ?? "", variant: preference?.variant ?? fallback?.variant ?? "" }
+  })
 }
 
 function resolveControls(pattern: PatternDefinition, config: DesignConfig): Record<string, AppliedControl> {
   const preferences = config.preferences[pattern.id]?.controls ?? {}
+  const effective = effectiveControls(pattern, preferences)
   const controls: Record<string, AppliedControl> = {}
   for (const [id, definition] of Object.entries(pattern.controls)) {
-    const preference = preferences[id]
-    const source = preference === undefined ? "default" : "preference"
-    if (definition.kind === "choice") {
-      controls[id] = { kind: "choice", value: String(preference ?? definition.default), values: [...definition.values], source }
-    } else {
+    const value = effective.get(id)
+    const source = id in preferences ? "preference" : "default"
+    if (definition.kind === "choice" && typeof value === "string") {
+      const values = definition.values.filter(option => allowedBy(pattern, effective, id, option))
+      controls[id] = { kind: "choice", value, values, source }
+    } else if (definition.kind === "range" && typeof value === "number") {
       const { min, max, step, unit } = definition
-      controls[id] = { kind: "range", value: Number(preference ?? definition.default), min, max, step, unit, source }
+      controls[id] = { kind: "range", value, min, max, step, unit, source }
     }
   }
   return controls
+}
+
+/** Applicable values only: options excluded by an active constraint are hidden. */
+function allowedBy(pattern: PatternDefinition, effective: ReadonlyMap<string, unknown>, id: string, option: string) {
+  return pattern.constraints.every(constraint =>
+    constraint.target !== id || effective.get(constraint.control) !== constraint.equals || constraint.allowed.includes(option))
 }
 
 function suspended(config: DesignConfig): SuspendedPreference[] {

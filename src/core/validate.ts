@@ -1,0 +1,270 @@
+import { capabilitiesSchema, configSchema, manifestSchema, parse, SCHEMA_VERSIONS } from "./schema.ts"
+import type {
+  ConcretePattern,
+  ControlConstraint,
+  ControlDefinition,
+  ControlValue,
+  DesignConfig,
+  DesignError,
+  DesignInput,
+  ErrorCode,
+  FontPair,
+  HostCapabilities,
+  PatternDefinition,
+  Path,
+} from "./types.ts"
+
+export interface ValidInput {
+  readonly config: DesignConfig
+  readonly capabilities: HostCapabilities
+  readonly patterns: ReadonlyMap<string, PatternDefinition>
+  readonly active: PatternDefinition
+  readonly fonts: FontPair
+}
+
+type Validation = { ok: true; value: ValidInput } | { ok: false; errors: DesignError[] }
+
+class Errors {
+  readonly list: DesignError[] = []
+  add(code: ErrorCode, path: Path, reason: Record<string, unknown> = {}) {
+    this.list.push({ code, path, reason })
+  }
+}
+
+export function validate(input: DesignInput): Validation {
+  const manifest = parse(manifestSchema, input.manifest, "manifest.invalid", ["manifest"])
+  const capabilities = parse(capabilitiesSchema, input.capabilities, "capabilities.invalid", ["capabilities"])
+  if (!manifest.ok || !capabilities.ok) {
+    return { ok: false, errors: [...(manifest.ok ? [] : manifest.errors), ...(capabilities.ok ? [] : capabilities.errors)] }
+  }
+  const errors = new Errors()
+  const patterns = checkManifest(manifest.data.patterns, errors)
+  checkCapabilities(capabilities.data, patterns, errors)
+  if (errors.list.length > 0) return { ok: false, errors: errors.list }
+
+  const version = isRecord(input.config) ? input.config.schemaVersion : undefined
+  if (version !== undefined && !SCHEMA_VERSIONS.some(supported => supported === version)) {
+    return { ok: false, errors: [{ code: "schema.unsupported-version", path: ["schemaVersion"], reason: { supported: [...SCHEMA_VERSIONS] } }] }
+  }
+  const parsed = parse(configSchema, input.config, "schema.invalid")
+  if (!parsed.ok) return parsed
+  const config = parsed.data
+  checkConfig(config, capabilities.data, patterns, errors)
+  const active = patterns.get(config.activePattern)
+  const fonts = capabilities.data.fonts[config.identity.fonts]
+  if (errors.list.length > 0 || !active || !fonts) return { ok: false, errors: errors.list }
+  return { ok: true, value: { config, capabilities: capabilities.data, patterns, active, fonts } }
+}
+
+function checkManifest(list: readonly PatternDefinition[], errors: Errors): Map<string, PatternDefinition> {
+  const patterns = new Map<string, PatternDefinition>()
+  list.forEach((pattern, index) => {
+    if (patterns.has(pattern.id)) errors.add("manifest.invalid", ["manifest", "patterns", index, "id"], { duplicate: pattern.id })
+    else patterns.set(pattern.id, pattern)
+  })
+  list.forEach((pattern, index) => {
+    const at = ["manifest", "patterns", index] as const
+    for (const [id, definition] of Object.entries(pattern.controls)) {
+      checkDefinition(definition, [...at, "controls", id], errors)
+    }
+    pattern.constraints.forEach((constraint, position) =>
+      checkConstraint(pattern, constraint, [...at, "constraints", position], errors))
+    if (pattern.kind === "concrete") {
+      for (const [type, section] of Object.entries(pattern.sections)) {
+        if (section.variants.length === 0) errors.add("manifest.invalid", [...at, "sections", type, "variants"], { issue: "empty" })
+        else if (!section.variants.includes(section.default)) {
+          errors.add("manifest.invalid", [...at, "sections", type, "default"], { allowed: [...section.variants] })
+        }
+      }
+      return
+    }
+    pattern.sources.forEach((source, position) => {
+      const target = patterns.get(source)
+      if (target?.kind === "hybrid") errors.add("hybrid.cycle", [...at, "sources", position], { pattern: source })
+      else if (!target) errors.add("manifest.invalid", [...at, "sources", position], { issue: "unknown-pattern" })
+    })
+    for (const [type, { default: choice }] of Object.entries(pattern.sections)) {
+      const path = [...at, "sections", type, "default"]
+      const source = patterns.get(choice.pattern)
+      if (!pattern.sources.includes(choice.pattern) || source?.kind !== "concrete") {
+        errors.add(source?.kind === "hybrid" ? "hybrid.cycle" : "manifest.invalid", [...path, "pattern"], { sources: [...pattern.sources] })
+      } else if (!source.sections[type]?.variants.includes(choice.variant)) {
+        errors.add("manifest.invalid", [...path, "variant"], { allowed: [...(source.sections[type]?.variants ?? [])] })
+      }
+    }
+  })
+  return patterns
+}
+
+function checkDefinition(definition: ControlDefinition, path: Path, errors: Errors) {
+  if (definition.kind === "choice") {
+    if (definition.values.length === 0 || new Set(definition.values).size !== definition.values.length) {
+      errors.add("manifest.invalid", [...path, "values"], { issue: "empty-or-duplicate" })
+    } else if (!definition.values.includes(definition.default)) {
+      errors.add("manifest.invalid", [...path, "default"], { allowed: [...definition.values] })
+    }
+    return
+  }
+  if (definition.min > definition.max) errors.add("manifest.invalid", [...path, "max"], { issue: "empty-range" })
+  else if (!inDomain(definition, definition.default)) errors.add("manifest.invalid", [...path, "default"], domain(definition))
+}
+
+function checkConstraint(pattern: PatternDefinition, constraint: ControlConstraint, path: Path, errors: Errors) {
+  const source = pattern.controls[constraint.control]
+  const target = pattern.controls[constraint.target]
+  if (!source) errors.add("manifest.invalid", [...path, "control"], { issue: "unknown-control" })
+  else if (!inDomain(source, constraint.equals)) errors.add("manifest.invalid", [...path, "equals"], domain(source))
+  if (!target) {
+    errors.add("manifest.invalid", [...path, "target"], { issue: "unknown-control" })
+    return
+  }
+  constraint.allowed.forEach((value, position) => {
+    if (!inDomain(target, value)) errors.add("manifest.invalid", [...path, "allowed", position], domain(target))
+  })
+  if (constraint.allowed.length === 0) errors.add("manifest.invalid", [...path, "allowed"], { issue: "empty" })
+  if (source && source.default === constraint.equals && !constraint.allowed.includes(target.default)) {
+    errors.add("manifest.invalid", [...path, "target"], { issue: "defaults-violate-constraint" })
+  }
+}
+
+function checkCapabilities(capabilities: HostCapabilities, patterns: ReadonlyMap<string, PatternDefinition>, errors: Errors) {
+  const seen = new Set<string>()
+  capabilities.sections.forEach(({ id, type }, index) => {
+    if (seen.has(id)) errors.add("capabilities.invalid", ["capabilities", "sections", index, "id"], { issue: "duplicate" })
+    seen.add(id)
+    const offered = capabilities.renderers[type]
+    if (!offered?.length) {
+      errors.add("capabilities.invalid", ["capabilities", "renderers", type], { issue: "missing-renderer" })
+      return
+    }
+    for (const [position, pattern] of [...patterns.values()].entries()) {
+      const at = ["manifest", "patterns", position, "sections", type]
+      if (pattern.kind === "hybrid") {
+        if (!pattern.sections[type]) errors.add("section.unknown", ["capabilities", "sections", index, "type"], { pattern: pattern.id })
+        else if (!offered.includes(pattern.sections[type].default.variant)) errors.add("variant.unsupported", [...at, "default"], { type, offered: [...offered] })
+        continue
+      }
+      const section = pattern.sections[type]
+      if (!section) errors.add("section.unknown", ["capabilities", "sections", index, "type"], { pattern: pattern.id })
+      else if (!section.variants.some(variant => offered.includes(variant))) errors.add("variant.unsupported", [...at, "variants"], { type, offered: [...offered] })
+      else if (!offered.includes(section.default)) errors.add("variant.unsupported", [...at, "default"], { type, offered: [...offered] })
+    }
+  })
+}
+
+function checkConfig(
+  config: DesignConfig,
+  capabilities: HostCapabilities,
+  patterns: ReadonlyMap<string, PatternDefinition>,
+  errors: Errors,
+) {
+  if (!patterns.has(config.activePattern)) errors.add("pattern.unknown", ["activePattern"], { known: [...patterns.keys()] })
+  for (const [id, version] of Object.entries(config.patterns)) {
+    const pattern = patterns.get(id)
+    if (!pattern) errors.add("pattern.unknown", ["patterns", id], { known: [...patterns.keys()] })
+    else if (pattern.version !== version) errors.add("pattern.version-mismatch", ["patterns", id], { expected: pattern.version })
+  }
+  const active = patterns.get(config.activePattern)
+  const used = new Set([config.activePattern, ...Object.keys(config.preferences)])
+  if (active?.kind === "hybrid") for (const source of active.sources) used.add(source)
+  for (const id of used) {
+    if (patterns.has(id) && !(id in config.patterns)) {
+      errors.add("pattern.version-mismatch", ["patterns", id], { expected: patterns.get(id)?.version, issue: "missing" })
+    }
+  }
+
+  const sections = new Map(capabilities.sections.map(section => [section.id, section.type]))
+  for (const [patternId, preferences] of Object.entries(config.preferences)) {
+    const pattern = patterns.get(patternId)
+    const at = ["preferences", patternId] as const
+    if (!pattern) {
+      errors.add("pattern.unknown", at, { known: [...patterns.keys()] })
+      continue
+    }
+    checkControls(pattern, preferences.controls ?? {}, [...at, "controls"], errors)
+    for (const [sectionId, choice] of Object.entries(preferences.sections ?? {})) {
+      const path = [...at, "sections", sectionId]
+      const type = sections.get(sectionId)
+      if (!type) {
+        errors.add("section.unknown", path, { known: [...sections.keys()] })
+        continue
+      }
+      if (pattern.kind === "concrete") {
+        if (choice.pattern !== undefined) errors.add("schema.invalid", [...path, "pattern"], { issue: "unrecognized_keys" })
+        else checkVariant(pattern, type, choice.variant, capabilities, [...path, "variant"], errors)
+      }
+    }
+  }
+
+  if (!capabilities.fonts[config.identity.fonts]) {
+    errors.add("font.unavailable", ["identity", "fonts"], { available: Object.keys(capabilities.fonts).sort() })
+  }
+  if (active?.kind === "concrete") {
+    const max = active.identity?.radius?.max
+    if (max !== undefined && config.identity.radius > max) {
+      errors.add("identity.incompatible", ["identity", "radius"], { pattern: active.id, max })
+    }
+  }
+}
+
+function checkVariant(
+  pattern: ConcretePattern,
+  type: string,
+  variant: string,
+  capabilities: HostCapabilities,
+  path: Path,
+  errors: Errors,
+) {
+  const allowed = pattern.sections[type]?.variants ?? []
+  if (!allowed.includes(variant)) errors.add("variant.not-allowed", path, { pattern: pattern.id, type, allowed: [...allowed] })
+  else if (!capabilities.renderers[type]?.includes(variant)) {
+    errors.add("variant.unsupported", path, { type, offered: [...(capabilities.renderers[type] ?? [])] })
+  }
+}
+
+function checkControls(pattern: PatternDefinition, values: Readonly<Record<string, ControlValue>>, path: Path, errors: Errors) {
+  let valid = true
+  for (const [id, value] of Object.entries(values)) {
+    const definition = pattern.controls[id]
+    if (!definition) {
+      errors.add("control.unknown", [...path, id], { pattern: pattern.id })
+      valid = false
+    } else if (!inDomain(definition, value)) {
+      errors.add("control.invalid", [...path, id], domain(definition))
+      valid = false
+    }
+  }
+  if (!valid) return
+  const effective = effectiveControls(pattern, values)
+  for (const constraint of pattern.constraints) {
+    const target = effective.get(constraint.target)
+    if (effective.get(constraint.control) === constraint.equals && target !== undefined && !constraint.allowed.includes(target)) {
+      errors.add("constraint.violated", [...path, constraint.target], {
+        control: constraint.control,
+        equals: constraint.equals,
+        allowed: [...constraint.allowed],
+      })
+    }
+  }
+}
+
+export function effectiveControls(pattern: PatternDefinition, values: Readonly<Record<string, ControlValue>>) {
+  return new Map(Object.entries(pattern.controls).map(([id, definition]) => [id, values[id] ?? definition.default]))
+}
+
+export function inDomain(definition: ControlDefinition, value: ControlValue): boolean {
+  if (definition.kind === "choice") return typeof value === "string" && definition.values.includes(value)
+  if (typeof value !== "number" || value < definition.min || value > definition.max) return false
+  const steps = (value - definition.min) / definition.step
+  return Math.abs(steps - Math.round(steps)) < 1e-9
+}
+
+function domain(definition: ControlDefinition): Record<string, unknown> {
+  return definition.kind === "choice"
+    ? { kind: "choice", values: [...definition.values] }
+    : { kind: "range", min: definition.min, max: definition.max, step: definition.step }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}

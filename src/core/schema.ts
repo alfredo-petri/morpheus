@@ -1,8 +1,12 @@
 import { z } from "zod"
-import type { DesignConfig, DesignError } from "./types.ts"
+import type { DesignError, ErrorCode, Path } from "./types.ts"
 
 const id = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)
 const finite = z.number().finite()
+const version = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+const controlValue = z.union([id, finite])
+
+export const SCHEMA_VERSIONS = [1] as const
 
 export const contextSchema = z.strictObject({
   organization: z.string().min(1).max(128).regex(/^[^\p{Cc}]+$/u),
@@ -23,26 +27,84 @@ export const identitySchema = z.strictObject({
 })
 
 const preferences = z.strictObject({
-  controls: z.record(id, z.union([z.string().max(64), finite])).optional(),
+  controls: z.record(id, controlValue).optional(),
   sections: z.record(id, z.strictObject({ variant: id, pattern: id.optional() })).optional(),
 })
 
 export const configSchema = z.strictObject({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(SCHEMA_VERSIONS),
   context: contextSchema,
   identity: identitySchema,
   activePattern: id,
-  patterns: z.record(id, z.string().regex(/^\d+\.\d+\.\d+$/)),
+  patterns: z.record(id, version),
   preferences: z.record(id, preferences),
 })
 
-export function parseConfig(value: unknown): { config: DesignConfig } | { errors: DesignError[] } {
-  const parsed = configSchema.safeParse(value)
-  if (parsed.success) return { config: parsed.data }
+const control = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("choice"), values: z.array(id), default: id }),
+  z.strictObject({
+    kind: z.literal("range"),
+    min: finite,
+    max: finite,
+    step: finite.positive(),
+    unit: z.enum(["ch", "px"]),
+    default: finite,
+  }),
+])
+
+const constraint = z.strictObject({
+  control: id,
+  equals: controlValue,
+  target: id,
+  allowed: z.array(controlValue),
+})
+
+const common = {
+  id,
+  version,
+  controls: z.record(id, control),
+  constraints: z.array(constraint),
+}
+
+export const manifestSchema = z.strictObject({
+  patterns: z.array(z.discriminatedUnion("kind", [
+    z.strictObject({
+      ...common,
+      kind: z.literal("concrete"),
+      sections: z.record(id, z.strictObject({ variants: z.array(id), default: id })),
+      identity: z.strictObject({ radius: z.strictObject({ max: finite }).optional() }).optional(),
+    }),
+    z.strictObject({
+      ...common,
+      kind: z.literal("hybrid"),
+      sources: z.array(id),
+      sections: z.record(id, z.strictObject({ default: z.strictObject({ pattern: id, variant: id }) })),
+    }),
+  ])),
+})
+
+const fontFamily = z.string().regex(/^[\p{L}\p{N}][\p{L}\p{N} -]{0,63}$/u)
+
+export const capabilitiesSchema = z.strictObject({
+  sections: z.array(z.strictObject({ id, type: id })),
+  renderers: z.record(id, z.array(id)),
+  fonts: z.record(id, z.strictObject({
+    heading: z.array(fontFamily).min(1),
+    body: z.array(fontFamily).min(1),
+  })),
+})
+
+type Parsed<T> = { ok: true; data: T } | { ok: false; errors: DesignError[] }
+
+/** Map schema issues to stable errors without echoing input values. */
+export function parse<T>(schema: z.ZodType<T>, value: unknown, code: ErrorCode, prefix: Path = []): Parsed<T> {
+  const parsed = schema.safeParse(value)
+  if (parsed.success) return { ok: true, data: parsed.data }
   return {
+    ok: false,
     errors: parsed.error.issues.map(issue => ({
-      code: "schema.invalid",
-      path: issue.path.map(part => (typeof part === "symbol" ? String(part) : part)),
+      code,
+      path: [...prefix, ...issue.path.map(part => (typeof part === "symbol" ? String(part) : part))],
       reason: { issue: issue.code },
     })),
   }
