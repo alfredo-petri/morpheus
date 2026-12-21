@@ -96,7 +96,7 @@ const UTC = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`
  * Valid ones may exceed the 32-bit columns, so every comparison casts its parameter to `bigint`.
  */
 const isNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
-/** Page sizes as a non-negative safe integer, like `Array.prototype.slice` in the memory adapter. */
+/** Page sizes: a non-negative safe integer, or an empty page as in the memory adapter. */
 const pageSize = (limit: number) => (Number.isSafeInteger(limit) ? Math.max(0, limit) : 0)
 
 function isUniqueViolation(error: unknown): boolean {
@@ -157,6 +157,7 @@ export function createPostgresDesignRepository(client: SqlClient, options: Postg
     },
 
     async revisions({ organization, surface }, { before, limit }) {
+      if (before !== undefined && !isNumber(before)) return deepFreeze([])
       const { rows } = await client.query(
         `SELECT ${revisionColumns} FROM ${s}.design_revision
           WHERE organization = $1 AND surface = $2 AND ($3::bigint IS NULL OR number < $3::bigint)

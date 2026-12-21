@@ -28,6 +28,9 @@ export function createInMemoryDesignRepository(): DesignRepository {
   const conflict = (current: Store): WriteResult<never> =>
     ({ ok: false, conflict: { head: head(current), draftVersion: current.draft?.draftVersion ?? null } })
   const own = (context: DesignContext): DesignContext => ({ organization: context.organization, surface: context.surface })
+  // Page arguments that are not safe integers read as empty pages, as in the PostgreSQL adapter.
+  const pageSize = (limit: number) => (Number.isSafeInteger(limit) ? Math.max(0, limit) : 0)
+  const isCursor = (before: number | undefined) => before === undefined || (Number.isSafeInteger(before) && before > 0)
 
   return {
     async head(context) {
@@ -39,11 +42,11 @@ export function createInMemoryDesignRepository(): DesignRepository {
       return found ? copy(found) : null
     },
     async revisions(context, { before, limit }) {
-      const all = stores.get(keyOf(context))?.revisions ?? []
+      const all = isCursor(before) ? stores.get(keyOf(context))?.revisions ?? [] : []
       return copy(all
         .filter(revision => before === undefined || revision.number < before)
         .reverse()
-        .slice(0, Math.max(0, limit))
+        .slice(0, pageSize(limit))
         .map(({ config: _, ...summary }) => summary))
     },
     async draft(context) {
@@ -73,7 +76,7 @@ export function createInMemoryDesignRepository(): DesignRepository {
       return { ok: true, value: copy(stored) }
     },
     async pendingEvents({ limit }) {
-      return copy(outbox.filter(entry => !entry.delivered).slice(0, Math.max(0, limit)).map(entry => entry.event))
+      return copy(outbox.filter(entry => !entry.delivered).slice(0, pageSize(limit)).map(entry => entry.event))
     },
     async markDelivered(key) {
       for (const entry of outbox) {
