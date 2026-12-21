@@ -8,7 +8,7 @@
 | **Geral** | [Desenvolvimento](desenvolvimento.md) | Processo, qualidade e release |
 | Projetar tokens, patterns, publicação ou adapters | [Arquitetura](arquitetura.md) | Domínios e decisões |
 | Alterar a fundação ou o leitor | [Spec 001](../specs/001-foundation.md) | Aceite e sequência |
-| Avaliar o núcleo de design | [Spec 002](../specs/002-design-core.md) | Proposta em revisão: resolução, tokens, padrões e adapter CSS |
+| Implementar o núcleo de design | [Spec 002](../specs/002-design-core.md) | Aprovada (D-002): resolução, tokens, padrões e adapter CSS |
 | Orientar consumidores | [Manual](../docs/INDEX.md) | Uso e contrato público |
 | Conferir compatibilidade | [Histórico](../CHANGELOG.md) | Versões entregues |
 | Entender o produto | [README](../README.md) | Escopo atual e início rápido |

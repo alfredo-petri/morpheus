@@ -11,6 +11,21 @@
 - Publicação: comparação com a revisão-base, validação integral, autorização atual do host e snapshot imutável. Restaurar cria um rascunho. Não confundir `schemaVersion`, versão do pattern, revisão de aparência e SemVer do pacote.
 - Adapters: variáveis CSS semânticas, classes Tailwind estáticas e mapas de variantes. Integrar renderers reais na prévia. Oferecer controles equivalentes por comando do editor e MCP. Registrar novas ações sensíveis desabilitadas até configuração explícita.
 
+## Decisões
+
+### D-002 · Núcleo de design e adapter CSS (2026-12-20)
+
+Alfredo aprovou a [spec 002](../specs/002-design-core.md#decisões-aprovadas-d-002) e o plano com a opção A em D01–D08. Motivo: reversibilidade apenas com a configuração validada, contrato mínimo e uma única coordenada Git.
+
+- Preferências autocontidas por contexto, padrão e seção; resolvedor puro com sucesso ou erros tipados (D01).
+- Hybrid com escolhas próprias que referenciam um padrão concreto por seção, sem recursão (D02).
+- Versões exatas de esquema e padrões; preferências guardadas validadas; obsoletas bloqueadas até migração explícita (D03).
+- Cores OKLCH opacas, saída sRGB, pares explícitos; contraste insuficiente rejeitado com diagnóstico, sem ajuste automático (D04).
+- Adapter CSS devolve mapas de variáveis por tema e movimento; o host aplica e remove no contêiner da superfície (D05).
+- Pacote raiz privado, ESM tipado em `./core` e `./css`, artefatos compilados versionados na tag, `0.2.0` via Changesets; o pacote instala também as dependências do leitor (D06). Isolamento do grafo de imports e custo de instalação são verificados separadamente.
+- Manifesto de referência dos três padrões, registrado explicitamente pelo host (D07).
+- Modelo de tokens compatível com DTCG 2025.10, sem leitura ou escrita de arquivos DTCG (D08).
+
 ## Por que separar
 
 2026-12-20: repositório próprio desde o início para não impor banco, estilos ou framework do consumidor. O módulo `/tema` de `@nandobfer/integracoes` é candidato a adapter opcional; avaliar por testes antes de importar. O leitor documental nasce aqui para evitar três cópias do mesmo protocolo, fora do núcleo visual.
