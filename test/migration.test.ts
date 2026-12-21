@@ -57,6 +57,9 @@ it("C8: requires the exact list of losses before dropping stored choices", () =>
     ok: false, errors: [{ code: "migration.loss-unconfirmed", path: [], reason: { losses } }],
   })
   expect(applyMigration(plan.value, { losses: [] }).ok).toBe(false)
+  // A confirmation read back from storage (for example jsonb) may reorder keys (issue #4, item 1).
+  const reread = losses.map(loss => Object.fromEntries(Object.entries(loss).reverse())) as MigrationLoss[]
+  expect(applyMigration(plan.value, { losses: reread }).ok).toBe(true)
   const confirmed = applyMigration(plan.value, { losses })
   expect(confirmed.ok && confirmed.value.config.preferences.editorial).toEqual({ controls: { readingWidth: 72 } })
   expect(lossy.preferences.editorial.controls.fontScale).toBe(2)
