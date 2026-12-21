@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { dependencyCountFailures, parseRehearsalArgs, readExample } from "./lib.ts"
+import { dependencyCountFailures, hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
 
 it("rejects a source with a fragment, because the rehearsal appends the tag itself", () => {
   expect(parseRehearsalArgs(["--source=git+https://example.com/morphic.git"]))
@@ -33,4 +33,22 @@ it("compares the measured production dependencies with the number in the manual"
   expect(dependencyCountFailures(manual, 5)).toEqual([])
   expect(dependencyCountFailures(manual, 6)).toEqual(["docs/core.md states 5 production packages, the installation has 6"])
   expect(dependencyCountFailures("no count here", 5)).toEqual(["docs/core.md does not state the number of production packages"])
+})
+
+it("requires a dated section of the promoted version", () => {
+  expect(hasReleaseHeading("## 0.3.0\n", "0.3.0")).toBe(true)
+  expect(hasReleaseHeading("## 0.3.0\n", "0.3.0", { dated: true })).toBe(false)
+  expect(hasReleaseHeading("## 0.3.0 — 2026-12-22\n", "0.3.0", { dated: true })).toBe(true)
+  expect(hasReleaseHeading("## 0.3.0 — soon\n", "0.3.0", { dated: true })).toBe(false)
+})
+
+it("dates every released version in the changelog", () => {
+  const changelog = readFileSync(join(import.meta.dirname, "../../CHANGELOG.md"), "utf8")
+  const pkg: { version: string } = JSON.parse(readFileSync(join(import.meta.dirname, "../../package.json"), "utf8"))
+  expect(changelog).toMatch(/^## 0\.2\.0 — 2026-12-20$/m)
+  const headings = [...changelog.matchAll(/^## (\S+)(.*)$/gm)]
+  for (const [, version, rest] of headings) {
+    if (version === pkg.version) continue
+    expect(rest, `## ${version}`).toMatch(/^ — \d{4}-\d{2}-\d{2}$/)
+  }
 })
