@@ -35,10 +35,11 @@ function matchMedia(query: string): MediaQueryList | null {
 /** Browsers get media values synchronously; SSR and the first markup write no full duration. */
 function useMedia(query: string): boolean {
   const [matches, setMatches] = React.useState(() => !!matchMedia(query)?.matches)
-  React.useEffect(() => {
+  useLayout(() => {
     const media = matchMedia(query)
     if (!media) return
     const update = () => setMatches(media.matches)
+    update()
     media.addEventListener("change", update)
     return () => media.removeEventListener("change", update)
   }, [query])
@@ -93,7 +94,7 @@ export function MorpheusSurface({
       applyCssVariables(style, {}, state.v)
       for (const name in state.a) element.removeAttribute(name)
     }
-  }, [resolution, effectiveTheme, effectiveMotion])
+  }, [resolution, effectiveTheme, effectiveMotion, as])
 
   return React.createElement(Context.Provider, { value: { resolution, theme, motion } },
     React.createElement(as, { ...rest, ref } as HTMLAttributes<HTMLElement> & { ref: RefObject<HTMLElement | null> }, children))
