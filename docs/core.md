@@ -1,13 +1,13 @@
 # Design core and CSS adapter
 
-Available since v0.2.0; comparison, presets and migrations since v0.3.0. The core resolves a page's active pattern, identity tokens and section variants from declarative data. The CSS adapter turns a resolution into custom-property maps. Neither imports a framework, the DOM, the file system or the MCP SDK. For drafts, revisions and publishing, see [design publication](publication.md).
+Available since v0.7.0; comparison, presets and migrations since v0.3.0; see [rendering adapters](rendering.md) for CSS, Tailwind, React and Astro. The core resolves a page's active pattern, identity tokens and section variants from declarative data. The CSS adapter turns a resolution into custom-property maps. Neither imports a framework, the DOM, the file system or the MCP SDK. For drafts, revisions and publishing, see [design publication](publication.md).
 
 ## Installation
 
 Use Node 26 LTS and pnpm 11.8.0. Morpheus is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.6.0'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.7.0'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
@@ -18,8 +18,8 @@ Installing the package also installs the dependencies of the documentation serve
 
 | Entry point | Exports |
 | --- | --- |
-| `@alfredo-petri/morpheus/core` | `resolveDesign`, `diffDesign`, `applyPreset`, `planMigration`, `applyMigration`, `referenceManifest`, `ERROR_CODES`, `PRESET_ERROR_CODES`, `MIGRATION_ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity`, `DesignChange`, `Preset`, `PresetRegistry`, `MigrationRegistry`, `MigrationPlan` and related types |
-| `@alfredo-petri/morpheus/css` | `toCssVariables`, `applyCssVariables` and the types `CssVariables`, `CssVariableSets`, `StyleTarget` |
+| `@alfredo-petri/morpheus/core` | `resolveDesign`, `diffDesign`, `applyPreset`, `planMigration`, `applyMigration`, `referenceManifest`, `ERROR_CODES`, `PRESET_ERROR_CODES`, `MIGRATION_ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex`, `fromSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity`, `DesignChange`, `Preset`, `PresetRegistry`, `MigrationRegistry`, `MigrationPlan`, `FromSrgbHexResult` and related types |
+| `@alfredo-petri/morpheus/css` | `toCssVariables`, `applyCssVariables`, `toCssText`, `surfaceAttributes` and the types `CssVariables`, `CssVariableSets`, `StyleTarget`, `CssTextScope`, `DarkScope`, `ReducedMotionScope` |
 
 Both are ES modules with TypeScript declarations. There is no root entry point.
 
@@ -140,6 +140,10 @@ Errors in the trusted context, the manifest or the capabilities stop validation 
 | `font.unavailable` | The font pair is not registered in the capabilities |
 | `contrast.insufficient` | A required pair fails. The path is always `identity.brand`, the input every palette derives from; `reason` has theme, pair (`foreground`, `background`), use, minimum and ratio |
 
+## Hex color entry
+
+`fromSrgbHex(hex: unknown): FromSrgbHexResult` converts an exact `#rrggbb` string (upper or lower case) to OKLCH using only the inverse of `toSrgbHex`'s matrices and operations, repairing quantization at the fixed precision levels `(6,6,4)` through `(10,10,8)` and returning the first candidate whose `toSrgbHex` round-trips, or the normalized exact inverse if none does. Invalid input never throws: it returns a single `schema.invalid` error with `path: []` and `reason: { expected: "#rrggbb", gotType: typeof hex, issue: "format" | "not-string" }` without echoing the text. `ERROR_CODES` is unchanged. All 16,777,216 values are checked by the separate `pnpm test:colors --shard=s/32`; the default `pnpm test` covers deterministic samples. See [rendering adapters](rendering.md#fromsrgbhex) for the grammar, fixed vectors and exhaustive shard report.
+
 ## Comparison
 
 `diffDesign(before, after, options?)` compares two stored configurations of the same organization, surface, schema and pattern versions. It returns `{ ok: true, value }` with changes sorted by path, each `{ path, kind, before?, after?, effective }`, where `kind` is `added`, `removed` or `changed`. A change stops at the first level missing on one side, such as a whole new profile. `effective` is true for identity, `activePattern`, versions and the profile of the active pattern; a change to a suspended profile is not effective.
@@ -212,4 +216,4 @@ The core does not certify a page. Keyboard order, real focus visibility, every l
 
 ## Planned
 
-Not available yet: the visual editor, components and renderers, preview, React, Astro and Tailwind adapters, reference presets, design operations over MCP, DTCG file exchange and automatic contrast adjustment. Only the [documentation tools](mcp.md) are exposed over MCP.
+Not available yet: the visual editor, components and renderers, preview, reference presets, design operations over MCP, DTCG file exchange and automatic contrast adjustment. Since v0.7.0 the CSS, Tailwind, React and Astro rendering adapters are available; only the [documentation tools](mcp.md) are exposed over MCP.

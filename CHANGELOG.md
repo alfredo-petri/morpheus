@@ -1,5 +1,11 @@
 # Releases
 
+## 0.7.0 — 2026-12-22
+
+### Minor Changes
+
+- Add the 0.7.0 rendering adapters (spec 005 M3a): `fromSrgbHex` in `./core`; `toCssText` with the restricted selector grammar and common T15 validator, plus `surfaceAttributes` in `./css`; typed variant classes in `./tailwind` and the built `./tailwind/theme.css` asset; `MorpheusSurface`, `useMorpheus` and `useSectionVariant` in `./react` (React 18/19 optional peer); and `surfaceProps`/`surfaceStyleSheet` in `./astro`. Add the sharded exhaustive `pnpm test:colors` coverage, the bundle budget measurement, the independent Astro/React/Tailwind Chromium fixture, and the 0.6.0 PostgreSQL empty-schema recovery guidance.
+
 ## 0.6.0 — 2026-12-22
 
 ### Minor Changes
