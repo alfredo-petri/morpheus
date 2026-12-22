@@ -85,7 +85,7 @@ try {
     const filesByEntry = new Map<string, { path: string; specifiers: string[] }[]>()
     for (const file of distFiles) {
       const parts = file.replaceAll("\\", "/").split("/")
-      const entry = parts.length > 2 ? parts[0]! : "internal"
+      const entry = parts.length >= 2 ? parts[0]! : "internal"
       const text = readFileSync(join(installed, "dist", file), "utf8")
       const specifiers = [...text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map(match => match[1] ?? "")
       const list = filesByEntry.get(entry) ?? []
