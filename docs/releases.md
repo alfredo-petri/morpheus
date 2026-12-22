@@ -1,5 +1,28 @@
 # Versions and migration
 
+## 0.6.0
+
+**Breaking:** the library is now Morpheus. The package, repository, CSS and attribute prefixes, identifiers, test and CI variables, documentation skill and MCP contract changed together, with no aliases and no coexistence period. Update every consumer in one step.
+
+| Area | 0.5.0 | 0.6.0 |
+| --- | --- | --- |
+| Package and imports | `@alfredo-petri/morphic` (`/core`, `/css`, `/publication`, `/publication/conformance`, `/postgres`) | `@alfredo-petri/morpheus` with the same subpaths |
+| Repository URL | `https://github.com/alfredo-petri/morphic` | `https://github.com/alfredo-petri/morpheus` |
+| CSS custom properties | `--morphic-*` | `--morpheus-*` |
+| DOM attributes | `data-morphic-*` | `data-morpheus-*` |
+| DTCG token extension | `io.github.alfredo-petri.morphic` | `io.github.alfredo-petri.morpheus` |
+| Identifiers | `Morphic*`, `isMorphicProperty` | `Morpheus*`, `isMorpheusProperty` |
+| Test and CI variables | `MORPHIC_TEST_DATABASE_URL`, `MORPHIC_DOCKER_CONTEXT` | `MORPHEUS_TEST_DATABASE_URL`, `MORPHEUS_DOCKER_CONTEXT` |
+| Documentation skill | `.agents/skills/morphic-docs`, `morphic-docs` | `.agents/skills/morpheus-docs`, `morpheus-docs` |
+| MCP server and URIs | `morphic-docs` server, `morphic://docs/<id>` | `morpheus-docs` server, `morpheus://docs/<id>` |
+| Default PostgreSQL schema | `morphic` | `morpheus` |
+
+The previous package, prefixes, keys, skill, server and URIs are no longer accepted or emitted. Rewrite imports, stylesheets, MCP configuration and any serialized token extension keys to the new spellings. The package does not write DOM attributes today; if your integration derives attribute names from the library, use the new `data-morpheus-*` prefix. The CSS adapter rejects the former `--` prefix and emits only `--morpheus-*` maps.
+
+**Data:** stored configurations, revisions and events need no migration; they contain none of the renamed identifiers. The `design_revision`, `design_draft` and `design_outbox` tables, their rows, triggers, draft-row locks and JSON values stay unchanged. The token extension key and CSS maps are derived output, so rewrite them only if you persisted them yourself. If your PostgreSQL deployment uses the previous default schema, either rename it with `ALTER SCHEMA <previous name> RENAME TO morpheus` or pass that schema name explicitly to `postgresSchemaSql(schema)` and `createPostgresDesignRepository(client, { schema })`; table names and data do not change.
+
+Install with `pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.6.0'`.
+
 ## 0.5.0
 
 Follow-ups from the 0.4.0 review and the decisions recorded in the [comparison notes](core.md#comparison) and [publication guide](publication.md#versions). No stored configuration or revision needs migration.
