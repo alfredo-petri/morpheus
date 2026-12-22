@@ -180,6 +180,7 @@ try {
   check(counted.length === 0, counted.join("; "))
 
   // React 18 and 19 consumers: ./react is installed with the host's react and type-checked.
+  const reactConsumers: Consumer[] = []
   for (const [major, version] of Object.entries(REACT_VERSIONS)) {
     const dir = prepare(`consumer-react-${major}`)
     writeExamples(dir)
@@ -195,14 +196,15 @@ export function check(resolution: DesignResolution) {
 }
 `)
     const consumer: Consumer = { dir, installed: join(dir, "node_modules", pkg.name), react: version }
-    verifyConsumer(consumer, `React ${major}`, false)
+    reactConsumers.push(consumer)
+    verifyConsumer(consumer, `React ${major}`, true)
   }
 
-  // Reinstall every consumer from its frozen lockfile and rerun the base checks.
-  for (const consumer of [base]) {
+  // Reinstall every consumer from its frozen lockfile and rerun the checks.
+  for (const [label, consumer] of [["without React", base], ...reactConsumers.map((item, index) => [`React ${Object.keys(REACT_VERSIONS)[index]}`, item] as const)] as const) {
     rmSync(join(consumer.dir, "node_modules"), { recursive: true, force: true })
     run(consumer.dir, "pnpm", ["install", store, "--frozen-lockfile"])
-    verifyConsumer(consumer, "frozen lockfile reinstall", true)
+    verifyConsumer(consumer, `frozen lockfile reinstall ${label}`, true)
   }
   console.log(report.map(line => `- ${line}`).join("\n"))
 } catch (error) {
