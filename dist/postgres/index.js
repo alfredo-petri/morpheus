@@ -1,6 +1,6 @@
 import { deepFreeze } from "../core/own.js";
 const IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
-function schemaName(schema = "morphic") {
+function schemaName(schema = "morpheus") {
     if (!IDENTIFIER.test(schema))
         throw new TypeError("The schema name must be a lowercase SQL identifier");
     return `"${schema}"`;
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS ${s}.design_outbox (
 CREATE INDEX IF NOT EXISTS design_outbox_pending ON ${s}.design_outbox (sequence) WHERE delivered_at IS NULL;
 CREATE OR REPLACE FUNCTION ${s}.design_revision_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  RAISE EXCEPTION 'Morphic design revisions are immutable' USING ERRCODE = 'integrity_constraint_violation';
+  RAISE EXCEPTION 'Morpheus design revisions are immutable' USING ERRCODE = 'integrity_constraint_violation';
 END
 $$;
 CREATE OR REPLACE TRIGGER design_revision_immutable BEFORE UPDATE OR DELETE ON ${s}.design_revision

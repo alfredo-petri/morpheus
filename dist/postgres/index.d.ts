@@ -11,7 +11,7 @@ export interface SqlClient {
     transaction<T>(run: (client: SqlClient) => Promise<T>): Promise<T>;
 }
 export interface PostgresRepositoryOptions {
-    /** Schema holding the tables created by `postgresSchemaSql`. Default `morphic`. */
+    /** Schema holding the tables created by `postgresSchemaSql`. Default `morpheus`. */
     readonly schema?: string;
 }
 /**

@@ -6,14 +6,14 @@ import { expect, it } from "vitest"
 import { dependencyCountFailures, ENTRY_POINTS, EXAMPLES, hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
 
 it("rejects a source with a fragment, because the rehearsal appends the tag itself", () => {
-  expect(parseRehearsalArgs(["--source=git+https://example.com/morphic.git"]))
-    .toEqual({ keep: false, source: "git+https://example.com/morphic.git" })
-  expect(() => parseRehearsalArgs(["--source=git+https://example.com/morphic.git#v0.2.0"]))
+  expect(parseRehearsalArgs(["--source=git+https://example.com/morpheus.git"]))
+    .toEqual({ keep: false, source: "git+https://example.com/morpheus.git" })
+  expect(() => parseRehearsalArgs(["--source=git+https://example.com/morpheus.git#v0.2.0"]))
     .toThrow(/fragment.*v<version>/)
 })
 
 it("reads each example from the rehearsed tag, not from the local checkout", () => {
-  const work = mkdtempSync(join(tmpdir(), "morphic-example-"))
+  const work = mkdtempSync(join(tmpdir(), "morpheus-example-"))
   try {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: work, stdio: "pipe" })
     git("init", "--quiet")

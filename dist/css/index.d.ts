@@ -1,5 +1,5 @@
 import type { DesignResolution } from "../core/types.ts";
-export type CssVariables = Readonly<Record<`--morphic-${string}`, string>>;
+export type CssVariables = Readonly<Record<`--morpheus-${string}`, string>>;
 export interface CssVariableSets {
     readonly light: {
         readonly full: CssVariables;

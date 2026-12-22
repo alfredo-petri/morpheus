@@ -2,7 +2,7 @@
 // repository, install it by Git tag in a clean project outside the workspace, check types,
 // run the documented example, inspect what was installed, then reinstall from the lockfile.
 // Usage: node tools/release/rehearse.ts [--keep]
-// Promotion: node tools/release/rehearse.ts --source=git+https://github.com/alfredo-petri/morphic.git
+// Promotion: node tools/release/rehearse.ts --source=git+https://github.com/alfredo-petri/morpheus.git
 // installs the real tag v<version> from that URL instead of a temporary copy of HEAD.
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
@@ -25,15 +25,15 @@ function check(condition: unknown, message: string): asserts condition {
 
 if (!source) check(run(root, "git", ["status", "--porcelain"]) === "", "the working tree must be clean so HEAD is what gets installed")
 // The PostgreSQL example needs a disposable database; locally: node tools/postgres/run.ts -- pnpm release:rehearse
-const database = process.env.MORPHIC_TEST_DATABASE_URL
-check(database, "MORPHIC_TEST_DATABASE_URL must point at a disposable PostgreSQL 18 database for the PostgreSQL example")
-const work = mkdtempSync(join(tmpdir(), "morphic-rehearsal-"))
+const database = process.env.MORPHEUS_TEST_DATABASE_URL
+check(database, "MORPHEUS_TEST_DATABASE_URL must point at a disposable PostgreSQL 18 database for the PostgreSQL example")
+const work = mkdtempSync(join(tmpdir(), "morpheus-rehearsal-"))
 let commit = ""
 const report: string[] = []
 
 try {
   // Tag content: version, release note and compiled entry points belong to the tagged tree.
-  const remote = join(work, "morphic.git")
+  const remote = join(work, "morpheus.git")
   if (source) {
     run(work, "git", ["clone", "--bare", "--quiet", "--depth", "1", "--branch", tag, source.replace(/^git\+/, ""), remote])
     commit = run(remote, "git", ["rev-parse", `${tag}^{commit}`]).trim()
@@ -68,7 +68,7 @@ try {
   check(JSON.stringify(examples.sort()) === JSON.stringify(Object.keys(EXAMPLES).sort()), `examples in ${tag} differ from the rehearsal markers`)
   for (const file of examples) writeFileSync(join(consumer, file.slice("examples/".length)), readExample(remote, tag, file))
   run(consumer, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
-  // The host's own driver for the PostgreSQL example; a dev dependency here so it is not counted as Morphic's cost.
+  // The host's own driver for the PostgreSQL example; a dev dependency here so it is not counted as Morpheus's cost.
   const spec = (name: string) => `${name}@${pkg.devDependencies[name]}`
   run(consumer, "pnpm", ["add", store, "--save-dev", spec("typescript"), spec("@types/node"), spec("pg"), spec("@types/pg")])
 

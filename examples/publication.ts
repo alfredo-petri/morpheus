@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
-import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
+import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
 import {
   createDesignPublication,
   createInMemoryDesignRepository,
   type DesignRevisionPublished,
   type PublicationPolicy,
-} from "@alfredo-petri/morphic/publication"
+} from "@alfredo-petri/morpheus/publication"
 
 const context = { organization: "example-org", surface: "public" } as const
 

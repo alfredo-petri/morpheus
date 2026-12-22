@@ -1,5 +1,5 @@
 {
-  "name": "@alfredo-petri/morphic",
+  "name": "@alfredo-petri/morpheus",
   "version": "0.5.0",
   "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter and read-only MCP documentation server",
   "license": "MIT",

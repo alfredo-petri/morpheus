@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { referenceManifest, resolveDesign, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
-import { applyCssVariables, toCssVariables, type StyleTarget } from "@alfredo-petri/morphic/css"
+import { referenceManifest, resolveDesign, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { applyCssVariables, toCssVariables, type StyleTarget } from "@alfredo-petri/morpheus/css"
 
 const context = { organization: "example-org", surface: "public" } as const
 
@@ -53,5 +53,5 @@ const before = toCssVariables(editorial).light.full
 applyCssVariables(target, before)
 const after = toCssVariables(back).dark.reduced
 applyCssVariables(target, after, before)
-assert.equal(style.has("--morphic-control-reading-width"), false)
+assert.equal(style.has("--morpheus-control-reading-width"), false)
 console.log(Object.fromEntries(style))

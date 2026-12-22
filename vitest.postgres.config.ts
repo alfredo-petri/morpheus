@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config"
 import base from "./vitest.config.ts"
 
-// `pnpm test:postgres`: tests against a real PostgreSQL. Fails without MORPHIC_TEST_DATABASE_URL.
+// `pnpm test:postgres`: tests against a real PostgreSQL. Fails without MORPHEUS_TEST_DATABASE_URL.
 export default defineConfig({
   resolve: base.resolve,
   test: {

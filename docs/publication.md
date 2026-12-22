@@ -1,13 +1,13 @@
 # Design publication
 
-Available since v0.3.0. `@alfredo-petri/morphic/publication` keeps one draft per organization and surface, publishes immutable revisions against the expected head, restores old revisions into the draft and emits `DesignRevisionPublished`. Morphic still has no database and no authentication: your host implements the ports for storage, authorization, time and event delivery.
+Available since v0.3.0. `@alfredo-petri/morpheus/publication` keeps one draft per organization and surface, publishes immutable revisions against the expected head, restores old revisions into the draft and emits `DesignRevisionPublished`. Morpheus still has no database and no authentication: your host implements the ports for storage, authorization, time and event delivery.
 
 ## Imports
 
 | Entry point | Exports |
 | --- | --- |
-| `@alfredo-petri/morphic/publication` | `createDesignPublication`, `createInMemoryDesignRepository`, `PUBLICATION_ERROR_CODES`, `PUBLICATION_ACTIONS` and the types `DesignRepository`, `PublicationPolicy`, `Clock`, `DesignEventSink`, `DesignRevision`, `DesignDraft`, `DesignRevisionPublished`, `PublicationError` and related types |
-| `@alfredo-petri/morphic/publication/conformance` | `runDesignRepositoryConformance` and `ConformanceReport` |
+| `@alfredo-petri/morpheus/publication` | `createDesignPublication`, `createInMemoryDesignRepository`, `PUBLICATION_ERROR_CODES`, `PUBLICATION_ACTIONS` and the types `DesignRepository`, `PublicationPolicy`, `Clock`, `DesignEventSink`, `DesignRevision`, `DesignDraft`, `DesignRevisionPublished`, `PublicationError` and related types |
+| `@alfredo-petri/morpheus/publication/conformance` | `runDesignRepositoryConformance` and `ConformanceReport` |
 
 Both only import the core and `zod`. The in-memory repository is for tests and examples; it is not durable. For PostgreSQL see the [reference repository](postgres.md).
 
@@ -17,13 +17,13 @@ Publish, lose a race, restore and read what the site sees.
 
 ```ts
 import assert from "node:assert/strict"
-import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
+import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
 import {
   createDesignPublication,
   createInMemoryDesignRepository,
   type DesignRevisionPublished,
   type PublicationPolicy,
-} from "@alfredo-petri/morphic/publication"
+} from "@alfredo-petri/morpheus/publication"
 
 const context = { organization: "example-org", surface: "public" } as const
 

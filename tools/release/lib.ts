@@ -17,7 +17,7 @@ export function parseRehearsalArgs(argv: readonly string[]): RehearsalArgs {
 
 /** Documented examples and the marker each one must print. */
 export const EXAMPLES: Readonly<Record<string, string>> = {
-  "examples/reversible.ts": "--morphic-duration",
+  "examples/reversible.ts": "--morpheus-duration",
   "examples/publication.ts": "DesignRevisionPublished example-org/public #3",
   "examples/postgres.ts": "published revision 1 on PostgreSQL; 1 event delivered",
 }

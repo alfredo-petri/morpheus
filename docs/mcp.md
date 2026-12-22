@@ -9,11 +9,11 @@ Configure a local **stdio** server using the absolute path to `server.ts`. Repla
 ```json
 {
   "command": "node",
-  "args": ["/work/morphic/tools/docs-mcp/server.ts", "/work/morphic"]
+  "args": ["/work/morpheus/tools/docs-mcp/server.ts", "/work/morpheus"]
 }
 ```
 
-The second argument selects the trusted checkout at startup. Omit it for Morphic itself. The server waits for MCP requests; it is not a web server.
+The second argument selects the trusted checkout at startup. Omit it for Morpheus itself. The server waits for MCP requests; it is not a web server.
 
 ## Tools
 
@@ -25,13 +25,13 @@ The second argument selects the trusted checkout at startup. Omit it for Morphic
 | `docs_read_section` | `{"id":"design","section":"Patterns"}` | One named level-two section |
 | `docs_version` | `{}` | Product name and version from the selected checkout |
 
-Open `morphic://docs/design` with `resources/read` for the same file. The `morphic-docs` skill is discoverable through the MCP Skills extension. Clients without the extension can load `.agents/skills/morphic-docs/SKILL.md` from this checkout. Ask: “Find the pattern comparison and tell me which APIs ship in my version.”
+Open `morpheus://docs/design` with `resources/read` for the same file. The `morpheus-docs` skill is discoverable through the MCP Skills extension. Clients without the extension can load `.agents/skills/morpheus-docs/SKILL.md` from this checkout. Ask: “Find the pattern comparison and tell me which APIs ship in my version.”
 
 ## Reuse
 
 To serve another local manual, pass that checkout as the second argument. Supply a package name and SemVer in `package.json`, `docs/INDEX.md` linking every guide, and `.agents/skills/<name>-docs/SKILL.md`. Use lowercase kebab-case paths, `.md` and unique `##` headings. Scope prefixes on package names are removed for resource URIs. IDs use relative paths without the extension. Only the selected reading skill and manual are exposed.
 
-Run `DOCS_ROOT=/work/consumer pnpm test` from Morphic to check another manual. The test compares every document and skill against what a real stdio client receives.
+Run `DOCS_ROOT=/work/consumer pnpm test` from Morpheus to check another manual. The test compares every document and skill against what a real stdio client receives.
 
 ## Troubleshooting
 

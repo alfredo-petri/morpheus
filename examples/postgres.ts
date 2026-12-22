@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import pg from "pg"
-import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
-import { createPostgresDesignRepository, postgresSchemaSql, type SqlClient } from "@alfredo-petri/morphic/postgres"
-import { createDesignPublication, type DesignRevisionPublished } from "@alfredo-petri/morphic/publication"
+import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { createPostgresDesignRepository, postgresSchemaSql, type SqlClient } from "@alfredo-petri/morpheus/postgres"
+import { createDesignPublication, type DesignRevisionPublished } from "@alfredo-petri/morpheus/publication"
 
 const url = process.env.DATABASE_URL
 if (!url) throw new Error("Set DATABASE_URL to a disposable PostgreSQL 18 database")
@@ -46,7 +46,7 @@ const config: DesignConfig = {
 }
 
 // A throwaway schema for this example; in production apply postgresSchemaSql() with your migrations.
-const schema = `morphic_example_${process.pid}`
+const schema = `morpheus_example_${process.pid}`
 await pool.query(postgresSchemaSql(schema))
 try {
   const delivered: DesignRevisionPublished[] = []

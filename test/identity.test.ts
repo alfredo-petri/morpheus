@@ -68,6 +68,6 @@ it("publishes the new package identity and default PostgreSQL schema", () => {
   expect(pkg.name).toBe("@alfredo-petri/morpheus")
   const ddl = postgresSchemaSql()
   expect(ddl).toContain('CREATE SCHEMA IF NOT EXISTS "morpheus";')
-  expect(ddl).toContain("morpheus.design_revision")
+  expect(ddl).toContain('"morpheus".design_revision')
   expect(ddl).not.toMatch(formerPattern)
 })

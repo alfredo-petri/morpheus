@@ -4,10 +4,10 @@ Available since v0.2.0; comparison, presets and migrations since v0.3.0. The cor
 
 ## Installation
 
-Use Node 26 LTS and pnpm 11.8.0. Morphic is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
+Use Node 26 LTS and pnpm 11.8.0. Morpheus is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morphic.git#v0.5.0'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.5.0'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
@@ -18,8 +18,8 @@ Installing the package also installs the dependencies of the documentation serve
 
 | Entry point | Exports |
 | --- | --- |
-| `@alfredo-petri/morphic/core` | `resolveDesign`, `diffDesign`, `applyPreset`, `planMigration`, `applyMigration`, `referenceManifest`, `ERROR_CODES`, `PRESET_ERROR_CODES`, `MIGRATION_ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity`, `DesignChange`, `Preset`, `PresetRegistry`, `MigrationRegistry`, `MigrationPlan` and related types |
-| `@alfredo-petri/morphic/css` | `toCssVariables`, `applyCssVariables` and the types `CssVariables`, `CssVariableSets`, `StyleTarget` |
+| `@alfredo-petri/morpheus/core` | `resolveDesign`, `diffDesign`, `applyPreset`, `planMigration`, `applyMigration`, `referenceManifest`, `ERROR_CODES`, `PRESET_ERROR_CODES`, `MIGRATION_ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity`, `DesignChange`, `Preset`, `PresetRegistry`, `MigrationRegistry`, `MigrationPlan` and related types |
+| `@alfredo-petri/morpheus/css` | `toCssVariables`, `applyCssVariables` and the types `CssVariables`, `CssVariableSets`, `StyleTarget` |
 
 Both are ES modules with TypeScript declarations. There is no root entry point.
 
@@ -29,8 +29,8 @@ Switch from Product to Editorial and back. The bento layout chosen for Product i
 
 ```ts
 import assert from "node:assert/strict"
-import { referenceManifest, resolveDesign, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
-import { applyCssVariables, toCssVariables, type StyleTarget } from "@alfredo-petri/morphic/css"
+import { referenceManifest, resolveDesign, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { applyCssVariables, toCssVariables, type StyleTarget } from "@alfredo-petri/morpheus/css"
 
 const context = { organization: "example-org", surface: "public" } as const
 
@@ -83,7 +83,7 @@ const before = toCssVariables(editorial).light.full
 applyCssVariables(target, before)
 const after = toCssVariables(back).dark.reduced
 applyCssVariables(target, after, before)
-assert.equal(style.has("--morphic-control-reading-width"), false)
+assert.equal(style.has("--morpheus-control-reading-width"), false)
 console.log(Object.fromEntries(style))
 ```
 
@@ -171,7 +171,7 @@ Versions are classified the same way everywhere: older than this release or mani
 
 ## Tokens
 
-Tokens follow the [DTCG 2025.10](https://www.designtokens.org/tr/2025.10/) type model. Morphic does not read or write DTCG files.
+Tokens follow the [DTCG 2025.10](https://www.designtokens.org/tr/2025.10/) type model. Morpheus does not read or write DTCG files.
 
 | Token | `$type` | `$value` |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ Tokens follow the [DTCG 2025.10](https://www.designtokens.org/tr/2025.10/) type 
 | `space.xs` … `space.xl`, `radius` | `dimension` | `{ value, unit: "px" }`: space is 1, 2, 4, 6 and 10 times the identity unit |
 | `duration` | `duration` | `{ value, unit: "ms" }` |
 
-Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palettes derive from the same identity in OKLCH. A color outside sRGB keeps its lightness and hue while chroma is reduced; `components` hold the mapped color and `hex` the rendered one. The brand token keeps the requested color in `$extensions["io.github.alfredo-petri.morphic"].source`. The text on brand is white (`#ffffff`) or black (`#000000`), whichever contrasts more; the brand itself is never changed.
+Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palettes derive from the same identity in OKLCH. A color outside sRGB keeps its lightness and hue while chroma is reduced; `components` hold the mapped color and `hex` the rendered one. The brand token keeps the requested color in `$extensions["io.github.alfredo-petri.morpheus"].source`. The text on brand is white (`#ffffff`) or black (`#000000`), whichever contrasts more; the brand itself is never changed.
 
 ## CSS scope
 
@@ -188,21 +188,21 @@ Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palet
 
 | Property | Value |
 | --- | --- |
-| `--morphic-color-background` | Hex color |
-| `--morphic-color-text` | Hex color |
-| `--morphic-color-brand` | Hex color |
-| `--morphic-color-on-brand` | Hex color |
-| `--morphic-color-focus` | Hex color; draw the focus ring with an offset so it touches only the background |
-| `--morphic-font-heading` | Quoted family list with generic fallback |
-| `--morphic-font-body` | Quoted family list with generic fallback |
-| `--morphic-radius` | `px` |
-| `--morphic-space-xs` | `px` |
-| `--morphic-space-s` | `px` |
-| `--morphic-space-m` | `px` |
-| `--morphic-space-l` | `px` |
-| `--morphic-space-xl` | `px` |
-| `--morphic-duration` | `ms`; `0ms` in reduced maps, which suppress non-essential motion |
-| `--morphic-control-<id>` | Range control of the active pattern in kebab case, such as `--morphic-control-reading-width: 72ch` |
+| `--morpheus-color-background` | Hex color |
+| `--morpheus-color-text` | Hex color |
+| `--morpheus-color-brand` | Hex color |
+| `--morpheus-color-on-brand` | Hex color |
+| `--morpheus-color-focus` | Hex color; draw the focus ring with an offset so it touches only the background |
+| `--morpheus-font-heading` | Quoted family list with generic fallback |
+| `--morpheus-font-body` | Quoted family list with generic fallback |
+| `--morpheus-radius` | `px` |
+| `--morpheus-space-xs` | `px` |
+| `--morpheus-space-s` | `px` |
+| `--morpheus-space-m` | `px` |
+| `--morpheus-space-l` | `px` |
+| `--morpheus-space-xl` | `px` |
+| `--morpheus-duration` | `ms`; `0ms` in reduced maps, which suppress non-essential motion |
+| `--morpheus-control-<id>` | Range control of the active pattern in kebab case, such as `--morpheus-control-reading-width: 72ch` |
 
 Range control IDs must convert to a valid, distinct name (no `__` and no trailing `_` or `-`); otherwise `resolveDesign` rejects the manifest with `manifest.invalid`. Keep separate containers for each organization and surface so variables never inherit across them. Choice controls such as `density` are data for your renderers and are not emitted.
 

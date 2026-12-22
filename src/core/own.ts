@@ -6,15 +6,15 @@ export function own<T>(record: Readonly<Record<string, T>> | undefined, key: str
   return record !== undefined && Object.hasOwn(record, key) ? record[key] : undefined
 }
 
-const NAME = /^--morphic-[a-z0-9]+(-[a-z0-9]+)*$/
+const NAME = /^--morpheus-[a-z0-9]+(-[a-z0-9]+)*$/
 
 /** CSS custom property of a range control, or undefined if the ID cannot form a valid name. */
-export function controlProperty(id: string): `--morphic-control-${string}` | undefined {
-  const name = `--morphic-control-${id.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/_/g, "-").toLowerCase()}` as const
+export function controlProperty(id: string): `--morpheus-control-${string}` | undefined {
+  const name = `--morpheus-control-${id.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/_/g, "-").toLowerCase()}` as const
   return NAME.test(name) ? name : undefined
 }
 
-export function isMorphicProperty(name: string): boolean {
+export function isMorpheusProperty(name: string): boolean {
   return NAME.test(name)
 }
 

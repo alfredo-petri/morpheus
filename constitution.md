@@ -1,4 +1,4 @@
-# Constituição do Morphic · 1.0.0
+# Constituição do Morpheus · 1.0.0
 
 1. **Propósito.** Motor de design MIT, reutilizável entre organizações e frameworks. A interface do editor e o MCP são consumidores do mesmo contrato. O núcleo não depende de React, Astro, banco ou autenticação.
 2. **DDD.** Identidade, composição e publicação têm vocabulário e invariantes próprios. Organização e superfície isolam revisões. Configuração é dado declarativo versionado, nunca código arbitrário. Integrações usam portas e adapters; o host controla autorização e persistência.

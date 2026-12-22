@@ -11,19 +11,19 @@
       "node"
     ],
     "paths": {
-      "@alfredo-petri/morphic/core": [
+      "@alfredo-petri/morpheus/core": [
         "./src/core/index.ts"
       ],
-      "@alfredo-petri/morphic/css": [
+      "@alfredo-petri/morpheus/css": [
         "./src/css/index.ts"
       ],
-      "@alfredo-petri/morphic/publication": [
+      "@alfredo-petri/morpheus/publication": [
         "./src/publication/index.ts"
       ],
-      "@alfredo-petri/morphic/publication/conformance": [
+      "@alfredo-petri/morpheus/publication/conformance": [
         "./src/publication/conformance.ts"
       ],
-      "@alfredo-petri/morphic/postgres": [
+      "@alfredo-petri/morpheus/postgres": [
         "./src/postgres/index.ts"
       ]
     }
