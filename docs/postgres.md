@@ -93,6 +93,8 @@ try {
 
 ## Schema
 
+> **Upgrading to 0.6.0:** the default schema is now `morpheus`. If your deployment used the former default schema, follow the [0.6.0 schema migration steps](releases.md#060) before applying `postgresSchemaSql()` or starting 0.6.0. The new schema can shadow the old rows, and renaming after the default DDL fails until the empty new schema is handled.
+
 `postgresSchemaSql(schema?)` returns idempotent DDL for schema version 1 in the schema you name (default `morpheus`; lowercase letters, digits and `_`). Apply it with your migration tool before creating the repository, with a role allowed to create objects. It creates no roles and grants nothing. A separate runtime role needs `USAGE` on the schema and `SELECT`, `INSERT` and `UPDATE` on its three tables, and nothing else; without `USAGE`, every call fails with `permission denied for schema`:
 
 ```sql

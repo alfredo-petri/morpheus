@@ -19,7 +19,68 @@
 
 The previous package, prefixes, keys, skill, server and URIs are no longer accepted or emitted. Rewrite imports, stylesheets, MCP configuration and any serialized token extension keys to the new spellings. The package does not write DOM attributes today; if your integration derives attribute names from the library, use the new `data-morpheus-*` prefix. The CSS adapter rejects the former `--` prefix and emits only `--morpheus-*` maps.
 
-**Data:** stored configurations, revisions and events need no migration; they contain none of the renamed identifiers. The `design_revision`, `design_draft` and `design_outbox` tables, their rows, triggers, draft-row locks and JSON values stay unchanged. The token extension key and CSS maps are derived output, so rewrite them only if you persisted them yourself. If your PostgreSQL deployment uses the previous default schema, either rename it with `ALTER SCHEMA <previous name> RENAME TO morpheus` or pass that schema name explicitly to `postgresSchemaSql(schema)` and `createPostgresDesignRepository(client, { schema })`; table names and data do not change.
+**Stored rows and JSON do not change.** Configurations, revisions and events already stored contain none of the renamed identifiers, so no row or JSON value is migrated or rewritten. The `design_revision`, `design_draft` and `design_outbox` tables, their rows, triggers, draft-row locks and JSON values stay unchanged. Roles are not renamed: existing role names and passwords stay as they are. The token extension key and CSS maps are derived output, so rewrite them only if you persisted them yourself.
+
+**PostgreSQL schema: mandatory action before applying the DDL or starting 0.6.0.** The default schema changed to `morpheus` in the table above, and that name locates the data. If your deployment uses the former default schema, act before applying `postgresSchemaSql()` with its new default or starting 0.6.0; otherwise the new empty schema shadows the stored rows. Follow the steps below.
+
+### Default PostgreSQL schema migration
+
+The schema name locates the tables. If you used the former default schema, stop every writer and rename the schema before applying the default DDL or starting 0.6.0.
+
+**Route A — rename the schema first (recommended).** Stop every writer, rename in place, then apply the default DDL and start 0.6.0:
+
+```sql
+ALTER SCHEMA morphic RENAME TO morpheus;
+```
+
+```ts
+await client.query(postgresSchemaSql())
+```
+
+The rename keeps object identities (OIDs), so existing roles and grants on the schema and its three tables continue to apply, and the immutability trigger stays active; the PostgreSQL tests verify a runtime role that only had `USAGE` and table grants on the former schema. Roles themselves are not renamed: an existing runtime role keeps its name and password. Grant or rename roles separately only if you want the new example spelling.
+
+**Route B — keep the former schema name.** Stop writers and pass that name explicitly in both calls, never using the default in either place:
+
+```ts
+await client.query(postgresSchemaSql("morphic"))
+const repository = createPostgresDesignRepository(client, { schema: "morphic" })
+```
+
+Reapplying `postgresSchemaSql("morphic")` is idempotent and leaves the `morpheus` schema uncreated. Every other DDL step, script or repository instance must use the same explicit name.
+
+**If the default DDL already created the new schema first.** `CREATE SCHEMA IF NOT EXISTS "morpheus"` succeeds without touching the old schema, so the default repository reads empty data and a later rename fails because the destination exists. Inspect both schemas before removing anything:
+
+```sql
+SELECT
+  (SELECT count(*) FROM morpheus.design_revision) AS new_revisions,
+  (SELECT count(*) FROM morpheus.design_draft) AS new_drafts,
+  (SELECT count(*) FROM morpheus.design_outbox) AS new_outbox,
+  (SELECT count(*) FROM morphic.design_revision) AS old_revisions,
+  (SELECT count(*) FROM morphic.design_draft) AS old_drafts,
+  (SELECT count(*) FROM morphic.design_outbox) AS old_outbox;
+```
+
+Never drop a schema that has rows. If all three `morpheus` counts are zero and the old schema holds the data, stop writers, remove the verified-empty new schema, rename the old schema to `morpheus`, reapply the default DDL and start 0.6.0:
+
+```sql
+DROP SCHEMA morpheus CASCADE;
+ALTER SCHEMA morphic RENAME TO morpheus;
+```
+
+If both schemas have data, stop and reconcile them explicitly before continuing; do not remove either schema. If only the new schema has data, keep it and verify the old one is empty before dropping anything.
+
+**Rollback to 0.5.0.** Stop every writer. If you renamed the schema, either rename it back before starting 0.5.0 with its default schema or keep `morpheus` and pass it explicitly to both calls:
+
+```sql
+ALTER SCHEMA morpheus RENAME TO morphic;
+```
+
+```ts
+await client.query(postgresSchemaSql("morpheus"))
+const repository = createPostgresDesignRepository(client, { schema: "morpheus" })
+```
+
+Roles and grants follow the schema object on rename back as well; no re-grant is needed.
 
 Install with `pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.6.0'`.
 

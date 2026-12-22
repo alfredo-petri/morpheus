@@ -107,6 +107,11 @@ it("renames the former default schema before applying the default DDL and keeps 
     expect(second.delivery).toBe("delivered")
     expect(await runtimeRepository.pendingEvents({ limit: 10 })).toEqual([])
     await expect(runtime.query(`UPDATE "${CURRENT}".design_revision SET actor = 'mallory'`)).rejects.toThrow(/immutable/)
+
+    // Rollback to 0.5.0 can rename the schema back; the same grants keep working.
+    await admin.query(`ALTER SCHEMA "${CURRENT}" RENAME TO "${FORMER}"`)
+    const rolledBack = await runtime.query(`SELECT count(*)::int AS count FROM "${FORMER}".design_revision`)
+    expect(rolledBack.rows[0]).toEqual({ count: 2 })
   } finally {
     await runtime.end()
   }

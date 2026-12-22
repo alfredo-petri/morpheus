@@ -8,13 +8,14 @@ const root = join(import.meta.dirname, "..")
 // Spell the former name in parts so this guard never matches itself.
 const former = ["mor", "phic"].join("")
 const formerPattern = new RegExp(former, "i")
-const pkg: { name: string; version: string } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+const pkg: { name: string } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 
 // D-040 renamed every current reference. Only recorded history and the migration mapping may keep the former name:
 // - specs 001–004 document contracts approved before D-040;
 // - CHANGELOG.md and docs/releases.md record versions 0.1.0 to 0.5.0;
 // - test/compat/0.2.0.json is the output recorded with the v0.2.0 tag;
-// - the current docs/releases.md migration table pairs each former identifier with its current spelling.
+// - docs/releases.md section 0.6.0 keeps the mapping table and its schema migration commands.
+// The 0.6.0 exception is anchored to that release, not to the currently installed package version.
 const HISTORICAL_VERSIONS = new Set(["0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.0"])
 const HISTORICAL_FILES = new Set([
   "specs/001-foundation.md",
@@ -36,15 +37,24 @@ function offendingLines(path: string, text: string): string[] {
   const lines = text.split("\n")
   if (path === "CHANGELOG.md" || path === "docs/releases.md") {
     let section = ""
+    let subsection = ""
     const bad: string[] = []
     lines.forEach((line, index) => {
       const heading = /^## (\S+)/.exec(line)
-      if (heading) section = heading[1] ?? ""
+      if (heading) {
+        section = heading[1] ?? ""
+        subsection = ""
+      } else {
+        const subheading = /^### (.+?)\s*$/.exec(line)
+        if (subheading) subsection = subheading[1] ?? ""
+      }
       if (!formerPattern.test(line)) return
       if (HISTORICAL_VERSIONS.has(section)) return
-      const migrationMapping = path === "docs/releases.md" && section === pkg.version
+      const migrationMapping = path === "docs/releases.md" && section === "0.6.0"
         && line.trim().startsWith("|") && /morpheus/i.test(line)
-      if (!migrationMapping) bad.push(`${path}:${index + 1}: ${line}`)
+      const migrationCommands = path === "docs/releases.md" && section === "0.6.0"
+        && subsection === "Default PostgreSQL schema migration"
+      if (!migrationMapping && !migrationCommands) bad.push(`${path}:${index + 1}: ${line}`)
     })
     return bad
   }
