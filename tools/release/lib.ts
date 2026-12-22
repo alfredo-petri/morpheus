@@ -37,6 +37,8 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/tailwind/index.js",
   "dist/tailwind/index.d.ts",
   "dist/tailwind/theme.css",
+  "dist/react/index.js",
+  "dist/react/index.d.ts",
 ]
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */

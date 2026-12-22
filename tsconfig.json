@@ -28,6 +28,9 @@
       ],
       "@alfredo-petri/morpheus/tailwind": [
         "./src/tailwind/index.ts"
+      ],
+      "@alfredo-petri/morpheus/react": [
+        "./src/react/index.ts"
       ]
     }
   },

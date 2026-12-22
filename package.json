@@ -35,7 +35,11 @@
       "types": "./dist/tailwind/index.d.ts",
       "default": "./dist/tailwind/index.js"
     },
-    "./tailwind/theme.css": "./dist/tailwind/theme.css"
+    "./tailwind/theme.css": "./dist/tailwind/theme.css",
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.js"
+    }
   },
   "files": [
     "dist"
@@ -51,21 +55,40 @@
     "test:coverage": "vitest run --coverage",
     "test:postgres": "vitest run --config vitest.postgres.config.ts",
     "test:postgres:docker": "node tools/postgres/run.ts",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test:react": "node tools/react/matrix.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
     "marked": "^18.4.2",
     "zod": "^4.4.3"
   },
+  "peerDependencies": {
+    "react": "^18.2.0 || ^19.0.0",
+    "react-dom": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
     "@modelcontextprotocol/client": "2.6.0",
+    "@testing-library/react": "16.3.3",
     "@types/node": "^26.0.0",
     "@types/pg": "^8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "4.1.12",
     "github-slugger": "^2.0.0",
+    "happy-dom": "21.0.4",
     "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "^6.0.0",
     "vitest": "^4.1.7"
   }
