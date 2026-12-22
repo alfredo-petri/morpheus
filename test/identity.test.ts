@@ -98,6 +98,23 @@ it("documents the real default-schema migration commands and links the warnings"
   expect(changelogSection).toContain("(docs/releases.md#060)")
 })
 
+it("documents mutually exclusive rollback options with the explicit option free of the rename", () => {
+  const releases = readFileSync(join(root, "docs/releases.md"), "utf8")
+  const guide = releases.slice(releases.indexOf("## 0.6.0\n"), releases.indexOf("\n## 0.5.0"))
+  const rollback = guide.slice(guide.indexOf("**Rollback to 0.5.0.**"), guide.indexOf("Install with"))
+  const option1 = rollback.indexOf("**Option 1")
+  const option2 = rollback.indexOf("**Option 2")
+  expect(option1).toBeGreaterThanOrEqual(0)
+  expect(option2).toBeGreaterThan(option1)
+  expect(rollback).toContain("only one")
+  const first = rollback.slice(option1, option2)
+  const second = rollback.slice(option2)
+  expect(first).toContain(`ALTER SCHEMA morpheus RENAME TO ${former};`)
+  expect(second).toContain(`postgresSchemaSql("morpheus")`)
+  expect(second).toContain(`{ schema: "morpheus" }`)
+  expect(second).not.toContain("ALTER SCHEMA")
+})
+
 it("publishes the new package identity and default PostgreSQL schema", () => {
   expect(pkg.name).toBe("@alfredo-petri/morpheus")
   const ddl = postgresSchemaSql()
