@@ -1,7 +1,5 @@
 # Versions and migration
 
-# Versions and migration
-
 ## 0.7.0
 
 Adds the rendering adapters: `fromSrgbHex` in `./core`, `toCssText` and `surfaceAttributes` in `./css`, `./tailwind` with the `./tailwind/theme.css` asset, `./react` (`MorpheusSurface`, `useMorpheus`, `useSectionVariant`) and `./astro` (`surfaceProps`, `surfaceStyleSheet`). `react` and `react-dom` are optional peers (`^18.2.0 || ^19.0.0`); a host using `./react` installs `react` (and `@types/react`/`@types/react-dom` for TypeScript). Existing `./core`, `./css`, `./publication` and `./postgres` behavior is preserved, `ERROR_CODES` and existing unions are unchanged, and no new production dependency is added. The public browser budget is enforceably measured with esbuild ESM minified + gzip -9 (zod external): `./css` ≤ 4 kB, `./tailwind` ≤ 0.5 kB, `./react` ≤ 1.5 kB and public total ≤ 6 kB; server/admin entries are reported separately. `pnpm test:colors` sweeps all 16,777,216 colors in 32 deterministic shards with artifacts, and the Chromium fixture runs in CI from this release. See the [rendering guide](rendering.md), the [core guide](core.md#hex-color-entry) and the 0.6.0 section below for the PostgreSQL schema notification.

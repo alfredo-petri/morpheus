@@ -22,5 +22,5 @@ export function surfaceAttributes(resolution) {
             fail();
         attributes[name] = control.value;
     }
-    return attributes;
+    return Object.freeze(attributes);
 }

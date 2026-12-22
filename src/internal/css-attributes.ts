@@ -21,5 +21,5 @@ export function surfaceAttributes(resolution: DesignResolution): Readonly<Record
     if (Object.hasOwn(attributes, name)) fail()
     attributes[name] = control.value
   }
-  return attributes as Readonly<Record<`data-morpheus-${string}`, string>>
+  return Object.freeze(attributes) as Readonly<Record<`data-morpheus-${string}`, string>>
 }

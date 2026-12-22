@@ -1,6 +1,6 @@
 # Design core and CSS adapter
 
-Available since v0.7.0; comparison, presets and migrations since v0.3.0; see [rendering adapters](rendering.md) for CSS, Tailwind, React and Astro. The core resolves a page's active pattern, identity tokens and section variants from declarative data. The CSS adapter turns a resolution into custom-property maps. Neither imports a framework, the DOM, the file system or the MCP SDK. For drafts, revisions and publishing, see [design publication](publication.md).
+Available since v0.2.0; comparison, presets and migrations since v0.3.0; see [rendering adapters](rendering.md) for CSS, Tailwind, React and Astro. The core resolves a page's active pattern, identity tokens and section variants from declarative data. The CSS adapter turns a resolution into custom-property maps. Neither imports a framework, the DOM, the file system or the MCP SDK. For drafts, revisions and publishing, see [design publication](publication.md).
 
 ## Installation
 

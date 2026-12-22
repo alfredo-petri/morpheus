@@ -7,11 +7,8 @@ const GENERIC_FONTS = new Set([
 ])
 
 const COLOR = /^#[0-9a-f]{6}$/
-const FONT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} -]{0,63}$/u
-const LENGTH = /^(?:0|[1-9]\d*)(?:\.\d+)?px$/
-const DURATION = /^(?:0|[1-9]\d*)(?:\.\d+)?ms$/
-const CONTROL_VALUE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:ch|px)$/
-const PROPERTY = /^--morpheus-[a-z0-9]+(?:-[a-z0-9]+)*$/
+const QUOTED_FONT = /^"([\p{L}\p{N}][\p{L}\p{N} -]{0,63})"$/u
+const NUMBER_UNIT = /^(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?)(px|ms|ch)$/
 const CONTROL_PROPERTY = /^--morpheus-control-[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 const COLOR_NAMES = new Set([
@@ -34,17 +31,11 @@ const LENGTH_NAMES = new Set([
 export function isValidFontList(value: string): boolean {
   if (value.length === 0) return false
   for (const family of value.split(", ")) {
-    if (family.length === 0) return false
     if (GENERIC_FONTS.has(family)) continue
-    if (family.length < 3 || family[0] !== '"' || family[family.length - 1] !== '"') return false
-    const name = family.slice(1, -1)
-    if (!FONT_NAME.test(name) || GENERIC_FONTS.has(name)) return false
+    const match = QUOTED_FONT.exec(family)
+    if (!match || GENERIC_FONTS.has(match[1]!)) return false
   }
   return true
-}
-
-export function isValidCssVariableName(name: string): boolean {
-  return PROPERTY.test(name)
 }
 
 /** Validate one `--morpheus-*` value against the family the emitter uses for that key. */
@@ -52,39 +43,44 @@ export function isValidCssVariable(name: string, value: unknown): boolean {
   if (typeof name !== "string" || typeof value !== "string") return false
   if (COLOR_NAMES.has(name)) return COLOR.test(value)
   if (FONT_NAMES.has(name)) return isValidFontList(value)
-  if (LENGTH_NAMES.has(name)) return LENGTH.test(value)
-  if (name === "--morpheus-duration") return DURATION.test(value)
-  if (CONTROL_PROPERTY.test(name)) return CONTROL_VALUE.test(value)
-  return false
+  const match = NUMBER_UNIT.exec(value)
+  if (!match) return false
+  const [, numberText, unit] = match
+  const number = Number(numberText)
+  if (!Number.isFinite(number) || String(number) !== numberText) return false
+  const control = CONTROL_PROPERTY.test(name)
+  if (numberText!.startsWith("-") && !control) return false
+  if (unit === "ms") return name === "--morpheus-duration"
+  if (unit === "ch") return control
+  return LENGTH_NAMES.has(name) || control
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-/** Validate a complete variable map, throwing `TypeError` without echoing values. */
-export function assertCssVariables(input: unknown, label = "CSS variables"): void {
-  if (!isPlainObject(input)) throw new TypeError(`${label} must be an object`)
-  for (const [name, value] of Object.entries(input)) {
-    if (!isValidCssVariable(name, value)) throw new TypeError(`${label} contain an invalid entry`)
-  }
+function fail(): never {
+  throw new TypeError("Invalid CSS variables")
 }
 
-/** Validate one variable/value pair, throwing `TypeError`. */
-export function assertCssVariable(name: string, value: unknown): void {
-  if (!isValidCssVariable(name, value)) throw new TypeError("Invalid CSS custom property value")
+/** Validate a complete variable map, throwing `TypeError` without echoing values. */
+export function assertCssVariables(input: unknown): void {
+  if (!isPlainObject(input)) fail()
+  for (const [name, value] of Object.entries(input)) {
+    if (!isValidCssVariable(name, value)) fail()
+  }
 }
 
 /** Validate the four maps of `CssVariableSets` (light/dark × full/reduced). */
 export function assertCssVariableSets(input: unknown): void {
-  if (!isPlainObject(input)) throw new TypeError("CssVariableSets must be an object")
+  if (!isPlainObject(input)) fail()
   for (const theme of ["light", "dark"] as const) {
     const group = input[theme]
-    if (!isPlainObject(group)) throw new TypeError(`CssVariableSets.${theme} must be an object`)
+    if (!isPlainObject(group)) fail()
     for (const motion of ["full", "reduced"] as const) {
       const map = group[motion]
-      if (!isPlainObject(map)) throw new TypeError(`CssVariableSets.${theme}.${motion} must be an object`)
-      assertCssVariables(map, `CssVariableSets.${theme}.${motion}`)
+      if (!isPlainObject(map)) fail()
+      assertCssVariables(map)
     }
   }
 }
