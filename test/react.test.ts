@@ -23,8 +23,9 @@ interface MediaState {
   listeners: Set<() => void>
 }
 
-function installMatchMedia(initial: Record<string, boolean> = {}) {
+function installMatchMedia(initial: Record<string, boolean> = {}, flipAfterFirstRead: Record<string, boolean> = {}) {
   const states = new Map<string, MediaState>()
+  const flipped = new Set<string>()
   const stateFor = (query: string): MediaState => {
     let state = states.get(query)
     if (!state) {
@@ -36,7 +37,14 @@ function installMatchMedia(initial: Record<string, boolean> = {}) {
   const stub = (query: string): MediaQueryList => {
     const state = stateFor(query)
     return {
-      get matches() { return state.matches },
+      get matches() {
+        const value = state.matches
+        if (query in flipAfterFirstRead && !flipped.has(query)) {
+          flipped.add(query)
+          state.matches = flipAfterFirstRead[query]!
+        }
+        return value
+      },
       get media() { return query },
       onchange: null,
       addEventListener: (event: string, listener: () => void) => {
@@ -81,8 +89,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function installMedia(initial?: Record<string, boolean>) {
-  const media = installMatchMedia(initial)
+function installMedia(initial?: Record<string, boolean>, flipAfterFirstRead?: Record<string, boolean>) {
+  const media = installMatchMedia(initial, flipAfterFirstRead)
   restoreMedia = media.restore
   return media
 }
@@ -253,4 +261,35 @@ describe("MorpheusSurface", () => {
     }, createElement(SectionProbe)))
     expect(view.container.querySelector("[data-variant]")?.getAttribute("data-variant")).toBe("showcase")
   })
+  it("reapplies variables, duration and attributes when only the as prop changes", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+      createElement("span", null, "content")))
+    const first = surfaceOf(view.container)
+    view.rerender(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full", as: "section" },
+      createElement("span", null, "content")))
+    const second = surfaceOf(view.container)
+    expect(second).not.toBe(first)
+    expect(second.tagName).toBe("SECTION")
+    expect(second.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(second.style.getPropertyValue("--morpheus-duration")).toBe("200ms")
+    expect(second.getAttribute("data-morpheus-pattern")).toBe("editorial")
+    expect(second.getAttribute("data-morpheus-control-motion")).toBe("subtle")
+    expect(first.style.getPropertyValue("--morpheus-color-brand")).toBe("")
+    expect(first.hasAttribute("data-morpheus-pattern")).toBe(false)
+    view.unmount()
+    expect(second.style.getPropertyValue("--morpheus-color-brand")).toBe("")
+    expect(second.hasAttribute("data-morpheus-pattern")).toBe(false)
+  })
+
+  it("rereads media before paint when the preference changed between render and subscription", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false }, { [REDUCED]: true, [DARK]: true })
+    const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "system", motion: "full" },
+      createElement("span", null, "content")))
+    const surface = surfaceOf(view.container)
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.dark.brand.$value.hex)
+    view.unmount()
+  })
+
 })

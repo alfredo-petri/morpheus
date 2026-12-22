@@ -30,7 +30,13 @@ for (const major of versions) {
     }, null, 2)}\n`)
     mkdirSync(join(work, "test"))
     copyFileSync(join(root, "test/react.test.ts"), join(work, "test/react.test.ts"))
+    copyFileSync(join(root, "test/react-ssr.test.ts"), join(work, "test/react-ssr.test.ts"))
     copyFileSync(join(root, "test/fixtures.ts"), join(work, "test/fixtures.ts"))
+    const testFiles = ["test/react.test.ts", "test/react-ssr.test.ts"]
+    if (major === "19") {
+      copyFileSync(join(root, "test/react-activity.test.ts"), join(work, "test/react-activity.test.ts"))
+      testFiles.push("test/react-activity.test.ts")
+    }
     const react = versionsByMajor[major]
     if (!react) throw new Error(`Unknown React major ${major}`)
     run(work, "pnpm", ["add", "--save-dev",
@@ -48,7 +54,7 @@ for (const major of versions) {
     if (reactVersion !== react || reactDomVersion !== react) {
       throw new Error(`React ${major} consumer resolved react ${reactVersion} / react-dom ${reactDomVersion}`)
     }
-    run(work, process.execPath, [join(work, "node_modules/vitest/vitest.mjs"), "run", "test/react.test.ts"])
+    run(work, process.execPath, [join(work, "node_modules/vitest/vitest.mjs"), "run", ...testFiles])
     run(work, process.execPath, [join(work, "node_modules/typescript/bin/tsc"), "-p", "."])
     console.log(`React ${react}: component suite and types passed against @alfredo-petri/morpheus@${pkg.version} dist`)
   } finally {
