@@ -1,10 +1,18 @@
 import { z } from "zod"
+import { controlProperty, isMorpheusProperty } from "../core/own.ts"
+import { checkContrast } from "../core/tokens.ts"
 import type { DesignResolution } from "../core/types.ts"
-import { buildCssVariables } from "../internal/css-variables.ts"
-import type { CssVariableSets } from "../internal/css-variables.ts"
+import { applyCssVariables as applyVariables, buildCssVariables } from "../internal/css-variables.ts"
+import type { CssVariableSets, CssVariables, StyleTarget } from "../internal/css-variables.ts"
 
 export type { CssVariableSets, CssVariables, StyleTarget } from "../internal/css-variables.ts"
-export { applyCssVariables } from "../internal/css-variables.ts"
+/** Replace the variables of one surface after validating that every name is `--morpheus-*`. */
+export function applyCssVariables(target: StyleTarget, next: CssVariables, previous: CssVariables = {}): void {
+  for (const name of Object.keys(next)) {
+    if (!isMorpheusProperty(name)) throw new TypeError("Only --morpheus- custom properties can be applied")
+  }
+  applyVariables(target, next, previous)
+}
 export { surfaceAttributes } from "../internal/css-attributes.ts"
 export { toCssText } from "./text.ts"
 export type { CssTextScope, DarkScope, ReducedMotionScope } from "./text.ts"
@@ -39,5 +47,13 @@ const resolutionSchema = z.object({
 export function toCssVariables(resolution: DesignResolution): CssVariableSets {
   const parsed = resolutionSchema.safeParse(resolution)
   if (!parsed.success) throw new TypeError("toCssVariables accepts only a successful resolveDesign value")
+  if (checkContrast(resolution.tokens).failures.length > 0) throw new TypeError("toCssVariables refused a resolution that fails the contrast checks")
+  const names = new Set<string>()
+  for (const [id, control] of Object.entries(resolution.controls)) {
+    if (control.kind !== "range") continue
+    const name = controlProperty(id)
+    if (!name || names.has(name)) throw new TypeError("Control IDs must map to distinct CSS names")
+    names.add(name)
+  }
   return buildCssVariables(resolution)
 }

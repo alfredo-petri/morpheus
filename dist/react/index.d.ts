@@ -6,7 +6,7 @@ export interface MorpheusSurfaceProps extends HTMLAttributes<HTMLElement> {
     readonly resolution: DesignResolution;
     /** Requested theme; `system` follows prefers-color-scheme and `inherit` reads a `.dark` ancestor. */
     readonly theme?: MorpheusTheme;
-    /** Requested motion; the prefers-reduced-motion media floor always wins over `full`. */
+    /** Requested motion; full duration is applied after mount only when prefers-reduced-motion allows. */
     readonly motion?: MorpheusMotion;
     readonly as?: string;
 }

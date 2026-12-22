@@ -7,15 +7,15 @@ function normalizeDark(dark) {
     if (typeof dark === "string")
         return { selector: parseDarkSelector(dark), media: false };
     if (!isPlainObject(dark))
-        throw new TypeError("scope.dark must be a relative selector or a structured object");
+        throw new TypeError("Invalid dark scope");
     for (const key of Object.keys(dark)) {
         if (key !== "selector" && key !== "media")
-            throw new TypeError("scope.dark has an unknown key");
+            throw new TypeError("Invalid dark scope");
     }
     const selectorValue = dark.selector;
     const mediaValue = dark.media;
     if (selectorValue === undefined && mediaValue === undefined) {
-        throw new TypeError("scope.dark cannot be an empty object");
+        throw new TypeError("Invalid dark scope");
     }
     let selector;
     if (selectorValue !== undefined)
@@ -24,7 +24,7 @@ function normalizeDark(dark) {
     if (mediaValue !== undefined) {
         if (!isPlainObject(mediaValue) || Object.keys(mediaValue).length !== 1
             || mediaValue.prefersColorScheme !== "dark") {
-            throw new TypeError('scope.dark.media must be exactly { prefersColorScheme: "dark" }');
+            throw new TypeError("Invalid dark media");
         }
         media = true;
     }
@@ -34,15 +34,15 @@ function normalizeReduced(reducedMotion) {
     if (reducedMotion === undefined)
         return {};
     if (!isPlainObject(reducedMotion))
-        throw new TypeError("scope.reducedMotion must be an object");
+        throw new TypeError("Invalid reduced motion scope");
     for (const key of Object.keys(reducedMotion)) {
         if (key !== "media" && key !== "selector")
-            throw new TypeError("scope.reducedMotion has an unknown key");
+            throw new TypeError("Invalid reduced motion scope");
     }
     const media = reducedMotion.media;
     if (media !== undefined && media !== true) {
         if (!isPlainObject(media) || Object.keys(media).length !== 1 || media.prefersReducedMotion !== "reduce") {
-            throw new TypeError('scope.reducedMotion.media must be true or { prefersReducedMotion: "reduce" }');
+            throw new TypeError("Invalid reduced motion media");
         }
     }
     const selectorValue = reducedMotion.selector;
@@ -51,16 +51,16 @@ function normalizeReduced(reducedMotion) {
 }
 function normalizeScope(scope) {
     if (!isPlainObject(scope))
-        throw new TypeError("scope must be an object");
+        throw new TypeError("Invalid scope");
     for (const key of Object.keys(scope)) {
         if (key !== "surface" && key !== "dark" && key !== "reducedMotion") {
-            throw new TypeError("scope has an unknown key");
+            throw new TypeError("Invalid scope");
         }
     }
     if (!("surface" in scope))
-        throw new TypeError("scope.surface is required");
+        throw new TypeError("Invalid scope");
     if (!("dark" in scope))
-        throw new TypeError("scope.dark is required");
+        throw new TypeError("Invalid scope");
     return {
         surface: parseSurfaceSelector(scope.surface),
         dark: normalizeDark(scope.dark),
@@ -85,7 +85,7 @@ function darkRule(dark, root, vars, indent) {
         return mediaBlock("(prefers-color-scheme: dark)", block(selector, vars, `${indent}  `), indent);
     }
     if (dark.selector === undefined)
-        throw new TypeError("scope.dark requires a selector or media");
+        throw new TypeError("Invalid dark scope");
     return block(replaceAmpersand(dark.selector, root), vars, indent);
 }
 /**

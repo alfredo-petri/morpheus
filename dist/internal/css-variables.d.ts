@@ -1,4 +1,4 @@
-import type { DesignResolution } from "../core/types.ts";
+import type { DesignResolution, DesignTokens } from "../core/types.ts";
 export type CssVariables = Readonly<Record<`--morpheus-${string}`, string>>;
 export interface CssVariableSets {
     readonly light: {
@@ -15,9 +15,11 @@ export interface StyleTarget {
     setProperty(name: string, value: string): void;
     removeProperty(name: string): unknown;
 }
+/** Variables for one theme and motion preference (browser runtime, no Zod or contrast work). */
+export declare function cssVariablesFor(resolution: DesignResolution, theme: keyof DesignTokens["color"], motion: "full" | "reduced"): CssVariables;
 /**
- * Build the four variable maps from a resolution that the caller already validated. Shared by
- * the public `./css` adapter (with Zod validation) and the browser runtime (`./react`, no Zod).
+ * Build the four variable maps from an already validated resolution. Shared by `./css` (which
+ * adds Zod and contrast validation) and the browser runtime (`./react`, no Zod).
  */
 export declare function buildCssVariables(resolution: DesignResolution): CssVariableSets;
 /** Replace the variables of one surface: set `next` and remove names only `previous` had. */

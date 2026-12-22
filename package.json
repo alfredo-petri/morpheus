@@ -1,6 +1,6 @@
 {
   "name": "@alfredo-petri/morpheus",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
@@ -60,7 +60,8 @@
     "test:postgres": "vitest run --config vitest.postgres.config.ts",
     "test:postgres:docker": "node tools/postgres/run.ts",
     "type-check": "tsc --noEmit",
-    "test:react": "node tools/react/matrix.ts"
+    "test:react": "node tools/react/matrix.ts",
+    "test:bundle": "node tools/bundle/run.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
@@ -88,6 +89,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "4.1.12",
+    "esbuild": "^0.28.2",
     "github-slugger": "^2.0.0",
     "happy-dom": "21.0.4",
     "pg": "8.23.1",

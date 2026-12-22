@@ -1,243 +1,179 @@
 // Restricted CSS selector grammar for host-provided selectors (C1). Nothing from a data value
-// ever reaches a stylesheet: these functions reject injection, tags and reserved roots with
-// `TypeError` before any CSS is emitted.
+// ever reaches a stylesheet: these functions reject injection, tags and reserved roots before
+// any CSS is emitted.
 
-const RESERVED_TYPES = new Set(["html", "body", "head", "style", "script"])
+const RESERVED = new Set(["html", "body", "head", "style", "script"])
 const TYPE_START = /^[a-z]/
 const TYPE_CHAR = /^[a-z0-9-]/
 const IDENT_START = /^[A-Za-z]/
 const IDENT_CHAR = /^[A-Za-z0-9-]/
 const ATTR_NAME = /^(?:data-[a-z0-9-]+|aria-[a-z0-9-]+|role)$/
-const ATTR_VALUE_CHAR = /^[A-Za-z0-9 _.:-]$/
+const ATTR_VALUE = /^[A-Za-z0-9 _.:-]$/
 
 function fail(): never {
-  throw new TypeError("Invalid CSS selector")
+  throw new TypeError("Invalid selector")
 }
 
 function isSpace(character: string | undefined): boolean {
   return character === " " || character === "\t"
 }
 
-function isCompoundStart(character: string | undefined): boolean {
+function isStart(character: string | undefined): boolean {
   return character !== undefined && (character === "&" || character === "." || character === "#"
     || character === "[" || character === ":" || TYPE_START.test(character))
 }
 
-class SelectorParser {
-  private position = 0
-  ampersands = 0
-  private readonly text: string
-  private readonly simple: boolean
-
-  constructor(text: string, simple: boolean) {
-    this.text = text
-    this.simple = simple
+function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1): string {
+  if (typeof selector !== "string") fail()
+  const text = selector
+  let position = 0
+  let seenAmpersands = 0
+  const current = () => text[position]
+  const skipSpace = () => {
+    const start = position
+    while (isSpace(current())) position++
+    return position > start
   }
-
-  private current(): string | undefined {
-    return this.text[this.position]
+  const expect = (character: string) => {
+    if (current() !== character) fail()
+    position++
   }
-
-  private atEnd(): boolean {
-    return this.position >= this.text.length
+  const parseIdent = () => {
+    if (!IDENT_START.test(current() ?? "")) fail()
+    position++
+    while (current() !== undefined && IDENT_CHAR.test(current() ?? "")) position++
   }
-
-  private skipSpace(): boolean {
-    const start = this.position
-    while (isSpace(this.current())) this.position++
-    return this.position > start
+  const parseType = () => {
+    if (!TYPE_START.test(current() ?? "")) fail()
+    const start = position
+    position++
+    while (current() !== undefined && TYPE_CHAR.test(current() ?? "")) position++
+    if (RESERVED.has(text.slice(start, position).toLowerCase())) fail()
   }
-
-  private expect(character: string): void {
-    if (this.current() !== character) fail()
-    this.position++
-  }
-
-  parseSelector(): string {
-    this.skipSpace()
-    if (this.atEnd()) fail()
-    this.parseComplex()
-    this.skipSpace()
-    if (!this.atEnd()) fail()
-    let start = 0
-    let end = this.text.length
-    while (isSpace(this.text[start])) start++
-    while (end > start && isSpace(this.text[end - 1])) end--
-    return this.text.slice(start, end)
-  }
-
-  private parseComplex(): void {
-    this.parseCompound()
-    if (this.simple) {
-      this.skipSpace()
-      if (this.current() === ">" || isCompoundStart(this.current())) fail()
-      return
-    }
-    for (;;) {
-      const hadSpace = this.skipSpace()
-      if (this.current() === ">") {
-        this.position++
-        this.skipSpace()
-        this.parseCompound()
-        continue
-      }
-      if (isCompoundStart(this.current())) {
-        if (!hadSpace) fail()
-        this.parseCompound()
-        continue
-      }
-      break
-    }
-  }
-
-  private parseCompound(): void {
-    let count = 0
-    for (;;) {
-      const character = this.current()
-      if (character === undefined) break
-      if (character === "&") {
-        if (this.simple) fail()
-        this.ampersands++
-        this.position++
-        count++
-        continue
-      }
-      if (character === ".") {
-        this.position++
-        this.parseIdent()
-        count++
-        continue
-      }
-      if (character === "#") {
-        if (this.simple) fail()
-        this.position++
-        this.parseIdent()
-        count++
-        continue
-      }
-      if (character === "[") {
-        this.parseAttribute()
-        count++
-        continue
-      }
-      if (character === ":") {
-        this.parsePseudo()
-        count++
-        continue
-      }
-      if (TYPE_START.test(character)) {
-        if (this.simple) fail()
-        this.parseType()
-        count++
-        continue
-      }
-      break
-    }
-    if (count === 0) fail()
-  }
-
-  private parseIdent(): string {
-    const start = this.position
-    if (!IDENT_START.test(this.current() ?? "")) fail()
-    this.position++
-    while (this.current() !== undefined && IDENT_CHAR.test(this.current() ?? "")) this.position++
-    return this.text.slice(start, this.position)
-  }
-
-  private parseType(): string {
-    const start = this.position
-    if (!TYPE_START.test(this.current() ?? "")) fail()
-    this.position++
-    while (this.current() !== undefined && TYPE_CHAR.test(this.current() ?? "")) this.position++
-    const name = this.text.slice(start, this.position)
-    if (RESERVED_TYPES.has(name.toLowerCase())) fail()
-    return name
-  }
-
-  private parseAttribute(): void {
-    this.expect("[")
-    const start = this.position
-    while (this.current() !== undefined && /[a-z0-9-]/.test(this.current() ?? "")) this.position++
-    const name = this.text.slice(start, this.position)
-    if (!ATTR_NAME.test(name)) fail()
-    if (this.current() === "=") {
-      this.position++
-      if (this.current() !== '"') fail()
-      this.position++
+  const parseAttribute = () => {
+    expect("[")
+    const start = position
+    while (current() !== undefined && /[a-z0-9-]/.test(current() ?? "")) position++
+    if (!ATTR_NAME.test(text.slice(start, position))) fail()
+    if (current() === "=") {
+      position++
+      if (current() !== '"') fail()
+      position++
       for (;;) {
-        const character = this.current()
+        const character = current()
         if (character === undefined) fail()
         if (character === '"') {
-          this.position++
+          position++
           break
         }
-        if (!ATTR_VALUE_CHAR.test(character)) fail()
-        this.position++
+        if (!ATTR_VALUE.test(character)) fail()
+        position++
       }
     }
-    this.expect("]")
+    expect("]")
   }
-
-  private parsePseudo(): void {
-    if (this.text.startsWith(":where(", this.position)) {
-      this.position += ":where(".length
-      this.parseSelectorList()
-      this.expect(")")
-      return
+  const parseSelectorList = () => {
+    skipSpace()
+    parseComplex()
+    for (;;) {
+      skipSpace()
+      if (current() !== ",") break
+      position++
+      skipSpace()
+      parseComplex()
     }
-    if (this.text.startsWith(":is(", this.position)) {
-      this.position += ":is(".length
-      this.parseSelectorList()
-      this.expect(")")
-      return
-    }
-    if (this.text.startsWith(":not(", this.position)) {
-      this.position += ":not(".length
-      this.parseCompound()
-      this.expect(")")
+  }
+  const parsePseudo = () => {
+    for (const [name, list] of [[":where(", true], [":is(", true], [":not(", false]] as const) {
+      if (!text.startsWith(name, position)) continue
+      position += name.length
+      if (list) {
+        parseSelectorList()
+        expect(")")
+      } else {
+        parseCompound()
+        expect(")")
+      }
       return
     }
     fail()
   }
-
-  private parseSelectorList(): void {
-    this.skipSpace()
-    this.parseComplex()
+  const parseCompound = () => {
+    let count = 0
     for (;;) {
-      this.skipSpace()
-      if (this.current() !== ",") break
-      this.position++
-      this.skipSpace()
-      this.parseComplex()
+      const character = current()
+      if (character === undefined) break
+      if (character === "&") {
+        if (simple) fail()
+        seenAmpersands++
+        position++
+      } else if (character === "." || character === "#") {
+        if (character === "#" && simple) fail()
+        position++
+        parseIdent()
+      } else if (character === "[") {
+        parseAttribute()
+      } else if (character === ":") {
+        parsePseudo()
+      } else if (TYPE_START.test(character)) {
+        if (simple) fail()
+        parseType()
+      } else {
+        break
+      }
+      count++
+    }
+    if (count === 0) fail()
+  }
+  const parseComplex = () => {
+    parseCompound()
+    if (simple) {
+      skipSpace()
+      if (current() === ">" || isStart(current())) fail()
+      return
+    }
+    for (;;) {
+      const hadSpace = skipSpace()
+      if (current() === ">") {
+        position++
+        skipSpace()
+        parseCompound()
+        continue
+      }
+      if (isStart(current())) {
+        if (!hadSpace) fail()
+        parseCompound()
+        continue
+      }
+      break
     }
   }
-}
-
-function parse(selector: unknown, options: { simple?: boolean; ampersands?: 0 | 1 } = {}): string {
-  if (typeof selector !== "string") throw new TypeError("CSS selector must be a string")
-  const parser = new SelectorParser(selector, options.simple === true)
-  const normalized = parser.parseSelector()
-  if (options.ampersands !== undefined && parser.ampersands !== options.ampersands) {
-    throw new TypeError(options.ampersands === 0
-      ? "Selector must not contain &"
-      : "Relative selector must contain & exactly once")
+  const parseSelector = () => {
+    skipSpace()
+    if (position >= text.length) fail()
+    parseComplex()
+    skipSpace()
+    if (position < text.length) fail()
   }
-  return normalized
+  parseSelector()
+  if (ampersands !== undefined && seenAmpersands !== ampersands) fail()
+  let start = 0
+  let end = text.length
+  while (isSpace(text[start])) start++
+  while (end > start && isSpace(text[end - 1])) end--
+  return text.slice(start, end)
 }
 
-/** A surface selector: a complex selector without `&` or a top-level comma. */
 export function parseSurfaceSelector(selector: unknown): string {
-  return parse(selector, { ampersands: 0 })
+  return parseWith(selector, false, 0)
 }
 
-/** A dark relative selector containing `&` exactly once. */
 export function parseDarkSelector(selector: unknown): string {
-  return parse(selector, { ampersands: 1 })
+  return parseWith(selector, false, 1)
 }
 
-/** A simple relative selector for explicit reduced motion: no type, `&` or combinators. */
 export function parseSimpleSelector(selector: unknown): string {
-  return parse(selector, { simple: true, ampersands: 0 })
+  return parseWith(selector, true, 0)
 }
 
 export function replaceAmpersand(selector: string, root: string): string {

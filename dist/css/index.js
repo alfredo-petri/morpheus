@@ -1,6 +1,15 @@
 import { z } from "zod";
-import { buildCssVariables } from "../internal/css-variables.js";
-export { applyCssVariables } from "../internal/css-variables.js";
+import { controlProperty, isMorpheusProperty } from "../core/own.js";
+import { checkContrast } from "../core/tokens.js";
+import { applyCssVariables as applyVariables, buildCssVariables } from "../internal/css-variables.js";
+/** Replace the variables of one surface after validating that every name is `--morpheus-*`. */
+export function applyCssVariables(target, next, previous = {}) {
+    for (const name of Object.keys(next)) {
+        if (!isMorpheusProperty(name))
+            throw new TypeError("Only --morpheus- custom properties can be applied");
+    }
+    applyVariables(target, next, previous);
+}
 export { surfaceAttributes } from "../internal/css-attributes.js";
 export { toCssText } from "./text.js";
 const finite = z.number().finite().nonnegative();
@@ -29,5 +38,16 @@ export function toCssVariables(resolution) {
     const parsed = resolutionSchema.safeParse(resolution);
     if (!parsed.success)
         throw new TypeError("toCssVariables accepts only a successful resolveDesign value");
+    if (checkContrast(resolution.tokens).failures.length > 0)
+        throw new TypeError("toCssVariables refused a resolution that fails the contrast checks");
+    const names = new Set();
+    for (const [id, control] of Object.entries(resolution.controls)) {
+        if (control.kind !== "range")
+            continue;
+        const name = controlProperty(id);
+        if (!name || names.has(name))
+            throw new TypeError("Control IDs must map to distinct CSS names");
+        names.add(name);
+    }
     return buildCssVariables(resolution);
 }

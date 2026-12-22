@@ -1,7 +1,8 @@
 import type { DesignResolution } from "../core/types.ts";
-import type { CssVariableSets } from "../internal/css-variables.ts";
+import type { CssVariableSets, CssVariables, StyleTarget } from "../internal/css-variables.ts";
 export type { CssVariableSets, CssVariables, StyleTarget } from "../internal/css-variables.ts";
-export { applyCssVariables } from "../internal/css-variables.ts";
+/** Replace the variables of one surface after validating that every name is `--morpheus-*`. */
+export declare function applyCssVariables(target: StyleTarget, next: CssVariables, previous?: CssVariables): void;
 export { surfaceAttributes } from "../internal/css-attributes.ts";
 export { toCssText } from "./text.ts";
 export type { CssTextScope, DarkScope, ReducedMotionScope } from "./text.ts";

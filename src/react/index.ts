@@ -1,17 +1,8 @@
-import {
-  createContext,
-  createElement,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react"
+import * as React from "react"
 import type { HTMLAttributes, ReactNode, RefObject } from "react"
 import type { DesignResolution, ResolvedSection } from "../core/types.ts"
 import { surfaceAttributes } from "../internal/css-attributes.ts"
-import { applyCssVariables, buildCssVariables } from "../internal/css-variables.ts"
+import { applyCssVariables, cssVariablesFor } from "../internal/css-variables.ts"
 import type { CssVariables, StyleTarget } from "../internal/css-variables.ts"
 
 export type MorpheusTheme = "light" | "dark" | "system" | "inherit"
@@ -21,7 +12,7 @@ export interface MorpheusSurfaceProps extends HTMLAttributes<HTMLElement> {
   readonly resolution: DesignResolution
   /** Requested theme; `system` follows prefers-color-scheme and `inherit` reads a `.dark` ancestor. */
   readonly theme?: MorpheusTheme
-  /** Requested motion; the prefers-reduced-motion media floor always wins over `full`. */
+  /** Requested motion; full duration is applied after mount only when prefers-reduced-motion allows. */
   readonly motion?: MorpheusMotion
   readonly as?: string
 }
@@ -32,70 +23,26 @@ export interface MorpheusContextValue {
   readonly motion: MorpheusMotion
 }
 
-const MorpheusContext = createContext<MorpheusContextValue | null>(null)
-const DARK_QUERY = "(prefers-color-scheme: dark)"
-const REDUCED_QUERY = "(prefers-reduced-motion: reduce)"
+const Context = React.createContext<MorpheusContextValue | null>(null)
+const DARK = "(prefers-color-scheme: dark)"
+const REDUCED = "(prefers-reduced-motion: reduce)"
+const useLayout = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect
 
-const useDomLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
-
-function matchMediaList(query: string): MediaQueryList | null {
-  const scope = globalThis as unknown as { matchMedia?: (input: string) => MediaQueryList }
-  if (typeof scope.matchMedia === "function") return scope.matchMedia(query)
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia(query)
-  }
-  return null
+function matchMedia(query: string): MediaQueryList | null {
+  return (globalThis.matchMedia?.(query) ?? globalThis.window?.matchMedia?.(query)) ?? null
 }
 
-function useMediaQuery(query: string, active: boolean): boolean {
-  const [matches, setMatches] = useState(() => (active ? matchMediaList(query)?.matches ?? false : false))
-  useEffect(() => {
-    if (!active) return
-    const media = matchMediaList(query)
-    if (!media) {
-      setMatches(false)
-      return
-    }
+/** Browsers get media values synchronously; SSR and the first markup write no full duration. */
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = React.useState(() => !!matchMedia(query)?.matches)
+  React.useEffect(() => {
+    const media = matchMedia(query)
+    if (!media) return
     const update = () => setMatches(media.matches)
-    update()
-    if (typeof media.addEventListener === "function") {
-      media.addEventListener("change", update)
-      return () => media.removeEventListener("change", update)
-    }
-    return undefined
-  }, [query, active])
-  return active ? matches : false
-}
-
-function hasDarkAncestor(element: HTMLElement): boolean {
-  let current = element.parentElement
-  while (current !== null) {
-    if (current.classList.contains("dark")) return true
-    current = current.parentElement
-  }
-  return false
-}
-
-function useInheritedDark(active: boolean, elementRef: RefObject<HTMLElement | null>, as: string): boolean {
-  const [dark, setDark] = useState(false)
-  useDomLayoutEffect(() => {
-    if (!active) return
-    const element = elementRef.current
-    if (!element) return
-    const update = () => {
-      const next = hasDarkAncestor(element)
-      setDark(previous => (previous === next ? previous : next))
-    }
-    update()
-    const documentRoot = element.ownerDocument?.documentElement
-    const view = element.ownerDocument?.defaultView
-    const Observer = view?.MutationObserver ?? (typeof MutationObserver === "undefined" ? undefined : MutationObserver)
-    if (!Observer || !documentRoot) return
-    const observer = new Observer(() => update())
-    observer.observe(documentRoot, { attributes: true, attributeFilter: ["class"], subtree: true })
-    return () => observer.disconnect()
-  }, [active, elementRef, as])
-  return active ? dark : false
+    media.addEventListener("change", update)
+    return () => media.removeEventListener("change", update)
+  }, [query])
+  return matches
 }
 
 /**
@@ -111,64 +58,51 @@ export function MorpheusSurface({
   children,
   ...rest
 }: MorpheusSurfaceProps): ReactNode {
-  const elementRef = useRef<HTMLElement | null>(null)
-  const systemDark = useMediaQuery(DARK_QUERY, theme === "system")
-  const reducedMedia = useMediaQuery(REDUCED_QUERY, true)
-  const inheritedDark = useInheritedDark(theme === "inherit", elementRef, as)
-
-  const effectiveTheme: "light" | "dark" = theme === "light"
-    ? "light"
-    : theme === "dark"
-      ? "dark"
-      : theme === "inherit"
-        ? (inheritedDark ? "dark" : "light")
-        : (systemDark ? "dark" : "light")
-  const effectiveMotion: "full" | "reduced" = motion === "reduced" || reducedMedia ? "reduced" : "full"
-
-  const appliedVariables = useRef<CssVariables>({})
-  const appliedAttributes = useRef<Readonly<Record<string, string>>>({})
-
-  useDomLayoutEffect(() => {
-    const element = elementRef.current
+  const ref = React.useRef<HTMLElement | null>(null)
+  const systemDark = useMedia(DARK)
+  const reduced = useMedia(REDUCED)
+  const [inherited, setInherited] = React.useState(false)
+  useLayout(() => {
+    if (theme !== "inherit") return
+    const element = ref.current
     if (!element) return
-    const sets = buildCssVariables(resolution)
-    const nextVariables = sets[effectiveTheme][effectiveMotion]
-    const nextAttributes = surfaceAttributes(resolution)
+    const update = () => setInherited(element.parentElement?.closest(".dark") != null)
+    update()
+    const observer = new MutationObserver(update)
+    observer.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true })
+    return () => observer.disconnect()
+  }, [theme, as])
+  const dark = theme === "dark" || (theme === "system" ? systemDark : theme === "inherit" && inherited)
+  const effectiveTheme: "light" | "dark" = dark ? "dark" : "light"
+  const effectiveMotion: "full" | "reduced" = motion === "reduced" || reduced ? "reduced" : "full"
+  const applied = React.useRef<{ v: CssVariables; a: Readonly<Record<string, string>> }>({ v: {}, a: {} })
+
+  useLayout(() => {
+    const element = ref.current
+    if (!element) return
+    const next = cssVariablesFor(resolution, effectiveTheme, effectiveMotion)
+    const attrs = surfaceAttributes(resolution)
     const style = element.style as unknown as StyleTarget
-    applyCssVariables(style, nextVariables, appliedVariables.current)
-    appliedVariables.current = nextVariables
-    for (const name of Object.keys(appliedAttributes.current)) {
-      if (!Object.hasOwn(nextAttributes, name)) element.removeAttribute(name)
-    }
-    for (const [name, value] of Object.entries(nextAttributes)) element.setAttribute(name, value)
-    appliedAttributes.current = nextAttributes
+    const state = applied.current
+    applyCssVariables(style, next, state.v)
+    state.v = next
+    for (const name in state.a) element.removeAttribute(name)
+    for (const name in attrs) element.setAttribute(name, attrs[name as `data-morpheus-${string}`]!)
+    state.a = attrs
     return () => {
-      applyCssVariables(style, {}, appliedVariables.current)
-      appliedVariables.current = {}
-      for (const name of Object.keys(appliedAttributes.current)) element.removeAttribute(name)
-      appliedAttributes.current = {}
+      applyCssVariables(style, {}, state.v)
+      for (const name in state.a) element.removeAttribute(name)
     }
   }, [resolution, effectiveTheme, effectiveMotion])
 
-  const contextValue = useMemo<MorpheusContextValue>(
-    () => ({ resolution, theme, motion }),
-    [resolution, theme, motion],
-  )
-
-  const props = { ...rest, ref: elementRef } as HTMLAttributes<HTMLElement> & {
-    ref: RefObject<HTMLElement | null>
-  }
-  return createElement(
-    MorpheusContext.Provider,
-    { value: contextValue },
-    createElement(as, props, children),
-  )
+  return React.createElement(Context.Provider, { value: { resolution, theme, motion } },
+    React.createElement(as, { ...rest, ref } as HTMLAttributes<HTMLElement> & { ref: RefObject<HTMLElement | null> }, children))
 }
 
 /** Resolution and requested theme/motion of the enclosing surface. */
 export function useMorpheus(): MorpheusContextValue {
-  const value = useContext(MorpheusContext)
-  if (value === null) throw new Error("useMorpheus must be used inside MorpheusSurface")
+  const value = React.useContext(Context)
+  if (!value) throw Error("outside")
   return value
 }
 
@@ -176,6 +110,6 @@ export function useMorpheus(): MorpheusContextValue {
 export function useSectionVariant(sectionId: string): ResolvedSection {
   const { resolution } = useMorpheus()
   const section = resolution.sections.find(candidate => candidate.id === sectionId)
-  if (!section) throw new Error(`Unknown section ID: ${sectionId}`)
+  if (!section) throw Error("section")
   return section
 }
