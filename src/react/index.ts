@@ -36,7 +36,7 @@ const MorpheusContext = createContext<MorpheusContextValue | null>(null)
 const DARK_QUERY = "(prefers-color-scheme: dark)"
 const REDUCED_QUERY = "(prefers-reduced-motion: reduce)"
 
-const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
+const useDomLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
 
 function matchMediaList(query: string): MediaQueryList | null {
   const scope = globalThis as unknown as { matchMedia?: (input: string) => MediaQueryList }
@@ -78,7 +78,7 @@ function hasDarkAncestor(element: HTMLElement): boolean {
 
 function useInheritedDark(active: boolean, elementRef: RefObject<HTMLElement | null>, as: string): boolean {
   const [dark, setDark] = useState(false)
-  useIsomorphicLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     if (!active) return
     const element = elementRef.current
     if (!element) return
@@ -128,7 +128,7 @@ export function MorpheusSurface({
   const appliedVariables = useRef<CssVariables>({})
   const appliedAttributes = useRef<Readonly<Record<string, string>>>({})
 
-  useIsomorphicLayoutEffect(() => {
+  useDomLayoutEffect(() => {
     const element = elementRef.current
     if (!element) return
     const sets = buildCssVariables(resolution)

@@ -31,6 +31,9 @@
       ],
       "@alfredo-petri/morpheus/react": [
         "./src/react/index.ts"
+      ],
+      "@alfredo-petri/morpheus/astro": [
+        "./src/astro/index.ts"
       ]
     }
   },
