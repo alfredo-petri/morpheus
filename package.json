@@ -30,13 +30,18 @@
       "types": "./dist/postgres/index.d.ts",
       "default": "./dist/postgres/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./tailwind": {
+      "types": "./dist/tailwind/index.d.ts",
+      "default": "./dist/tailwind/index.js"
+    },
+    "./tailwind/theme.css": "./dist/tailwind/theme.css"
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node tools/build/copy-assets.ts",
     "changeset": "changeset",
     "docs:mcp": "node tools/docs-mcp/server.ts",
     "release:check": "node tools/release/check.ts",

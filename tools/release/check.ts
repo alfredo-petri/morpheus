@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
+import { copyAssets } from "../build/copy-assets.ts"
 import { ENTRY_POINTS } from "./lib.ts"
 
 const root = join(import.meta.dirname, "../..")
@@ -17,8 +18,9 @@ const tracked = run("git", ["ls-files", "dist"]).split("\n").filter(Boolean).sor
 const out = mkdtempSync(join(tmpdir(), "morpheus-build-"))
 try {
   run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.build.json", "--outDir", out])
+  copyAssets(out)
   const built = readdirSync(out, { recursive: true, encoding: "utf8" })
-    .filter(file => file.endsWith(".js") || file.endsWith(".d.ts"))
+    .filter(file => file.endsWith(".js") || file.endsWith(".d.ts") || file.endsWith(".css"))
     .map(file => join("dist", relative(out, join(out, file))).replaceAll("\\", "/"))
     .sort()
   if (JSON.stringify(built) !== JSON.stringify(tracked)) failures.push(`dist/ files differ from a clean build:\n  tracked ${tracked.join(", ")}\n  built ${built.join(", ")}`)

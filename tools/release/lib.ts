@@ -34,6 +34,9 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/publication/conformance.d.ts",
   "dist/postgres/index.js",
   "dist/postgres/index.d.ts",
+  "dist/tailwind/index.js",
+  "dist/tailwind/index.d.ts",
+  "dist/tailwind/theme.css",
 ]
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */

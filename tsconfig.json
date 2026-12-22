@@ -25,6 +25,9 @@
       ],
       "@alfredo-petri/morpheus/postgres": [
         "./src/postgres/index.ts"
+      ],
+      "@alfredo-petri/morpheus/tailwind": [
+        "./src/tailwind/index.ts"
       ]
     }
   },

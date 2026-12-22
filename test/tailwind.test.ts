@@ -85,27 +85,30 @@ describe("defineVariantClasses", () => {
   })
 
   it("rejects incomplete or unknown variant maps at the type level", () => {
-    // @ts-expect-error every variant of every section type is required
-    defineVariantClasses(manifest, {
-      hero: { one: "a", two: "b" },
-      articles: { list: "c", cards: "d" },
-    })
-    // @ts-expect-error unknown variant names are rejected
-    defineVariantClasses(manifest, {
-      hero: { one: "a", two: "b", showcase: "c", extra: "x" },
-      articles: { list: "d", cards: "e" },
-    })
-    // @ts-expect-error unknown section types are rejected
-    defineVariantClasses(manifest, {
-      hero: { one: "a", two: "b", showcase: "c" },
-      articles: { list: "d", cards: "e" },
-      footer: { x: "y" },
-    })
-    // @ts-expect-error a widened manifest does not derive literal variant types
-    defineVariantClasses(manifest as DesignManifest, {
-      hero: { one: "a", two: "b", showcase: "c" },
-      articles: { list: "d", cards: "e" },
-    })
+    const typeChecks = () => {
+      defineVariantClasses(manifest, {
+        // @ts-expect-error every variant of every section type is required
+        hero: { one: "a", two: "b" },
+        articles: { list: "c", cards: "d" },
+      })
+      defineVariantClasses(manifest, {
+        // @ts-expect-error unknown variant names are rejected
+        hero: { one: "a", two: "b", showcase: "c", extra: "x" },
+        articles: { list: "d", cards: "e" },
+      })
+      defineVariantClasses(manifest, {
+        hero: { one: "a", two: "b", showcase: "c" },
+        articles: { list: "d", cards: "e" },
+        // @ts-expect-error unknown section types are rejected
+        footer: { x: "y" },
+      })
+      // @ts-expect-error a widened manifest does not derive literal variant types
+      defineVariantClasses(manifest as DesignManifest, {
+        hero: { one: "a", two: "b", showcase: "c" },
+        articles: { list: "d", cards: "e" },
+      })
+    }
+    void typeChecks
     expectTypeOf<VariantClassMap<typeof manifest>>().toMatchTypeOf<Readonly<Record<string, Readonly<Record<string, string>>>>>
     expectTypeOf(classes).toMatchTypeOf<VariantClasses>()
   })
