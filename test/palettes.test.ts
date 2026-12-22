@@ -88,7 +88,7 @@ describe("palettes", () => {
     const resolution = ok(resolveDesign(input(config)))
     const token = resolution.tokens.color.light.brand
     expect(resolution.identity.brand).toEqual(brand)
-    expect(token.$extensions).toEqual({ "io.github.alfredo-petri.morphic": { source: brand } })
+    expect(token.$extensions).toEqual({ "io.github.alfredo-petri.morpheus": { source: brand } })
     expect(token.$value.components[0]).toBe(0.6)
     expect(token.$value.components[1]).toBeLessThan(0.3)
     expect(hueDistance(hexToOklch(token.$value.hex).h, 150)).toBeLessThan(1.5)

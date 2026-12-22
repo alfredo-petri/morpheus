@@ -37,7 +37,7 @@ it("lists exactly the emitted CSS custom properties", () => {
   const result = resolveDesign(input(profiles))
   if (!result.ok) throw new Error("fixture must resolve")
   const names = Object.keys(toCssVariables(result.value).light.full)
-    .map(name => name.replace(/^--morphic-control-.+$/, "--morphic-control-<id>"))
+    .map(name => name.replace(/^--morpheus-control-.+$/, "--morpheus-control-<id>"))
   expect(firstColumn(section("docs/core.md", "CSS scope")).sort()).toEqual(names.sort())
 })
 
@@ -49,7 +49,7 @@ it("describes the packaged version in the release notes and migration guide", ()
 
 it("pins the install and clone commands of the README and core guide to the packaged version", () => {
   const tag = `v${pkg.version}`
-  const install = `git+https://github.com/alfredo-petri/morphic.git#${tag}`
+  const install = `git+https://github.com/alfredo-petri/morpheus.git#${tag}`
   const commands = (text: string) => [...text.matchAll(/pnpm add '([^']+)'/g)].map(match => match[1])
   expect(read("README.md")).toContain(`**${tag}**`)
   expect(commands(read("README.md"))).toEqual([install])

@@ -4,8 +4,8 @@ import type { SqlClient } from "../../src/postgres/index.ts"
 import { createPostgresDesignRepository, postgresSchemaSql } from "../../src/postgres/index.ts"
 
 export function pool(max = 10): pg.Pool {
-  const url = process.env.MORPHIC_TEST_DATABASE_URL
-  if (!url) throw new Error("MORPHIC_TEST_DATABASE_URL is not set")
+  const url = process.env.MORPHEUS_TEST_DATABASE_URL
+  if (!url) throw new Error("MORPHEUS_TEST_DATABASE_URL is not set")
   return new pg.Pool({ connectionString: url, max })
 }
 
@@ -35,7 +35,7 @@ export function pgClient(source: pg.Pool): SqlClient {
 
 /** A fresh schema per repository, so tests never share rows. */
 export async function freshSchema(source: pg.Pool): Promise<string> {
-  const schema = `morphic_test_${randomUUID().replaceAll("-", "")}`
+  const schema = `morpheus_test_${randomUUID().replaceAll("-", "")}`
   await source.query(postgresSchemaSql(schema))
   return schema
 }

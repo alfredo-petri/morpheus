@@ -13,10 +13,10 @@ afterAll(() => admin.end())
 
 it("runs with a runtime role that has only USAGE on the schema and SELECT, INSERT, UPDATE on its tables", async () => {
   const schema = await freshSchema(admin)
-  const role = `morphic_runtime_${randomBytes(6).toString("hex")}`
+  const role = `morpheus_runtime_${randomBytes(6).toString("hex")}`
   const password = randomBytes(12).toString("hex")
   await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`)
-  const url = new URL(process.env.MORPHIC_TEST_DATABASE_URL ?? "")
+  const url = new URL(process.env.MORPHEUS_TEST_DATABASE_URL ?? "")
   url.username = role
   url.password = password
   const runtime = new pg.Pool({ connectionString: url.toString(), max: 4 })

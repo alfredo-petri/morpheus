@@ -1,0 +1,73 @@
+import { execFileSync } from "node:child_process"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { expect, it } from "vitest"
+import { postgresSchemaSql } from "../src/postgres/index.ts"
+
+const root = join(import.meta.dirname, "..")
+// Spell the former name in parts so this guard never matches itself.
+const former = ["mor", "phic"].join("")
+const formerPattern = new RegExp(former, "i")
+const pkg: { name: string; version: string } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+
+// D-040 renamed every current reference. Only recorded history and the migration mapping may keep the former name:
+// - specs 001–004 document contracts approved before D-040;
+// - CHANGELOG.md and docs/releases.md record versions 0.1.0 to 0.5.0;
+// - test/compat/0.2.0.json is the output recorded with the v0.2.0 tag;
+// - the current docs/releases.md migration table pairs each former identifier with its current spelling.
+const HISTORICAL_VERSIONS = new Set(["0.5.0", "0.4.0", "0.3.0", "0.2.0", "0.1.0"])
+const HISTORICAL_FILES = new Set([
+  "specs/001-foundation.md",
+  "specs/002-design-core.md",
+  "specs/003-design-publication.md",
+  "specs/004-design-follow-ups.md",
+  "test/compat/0.2.0.json",
+])
+
+function trackedFiles(): string[] {
+  return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root, encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean)
+    .filter(file => existsSync(join(root, file)))
+}
+
+function offendingLines(path: string, text: string): string[] {
+  if (HISTORICAL_FILES.has(path)) return []
+  const lines = text.split("\n")
+  if (path === "CHANGELOG.md" || path === "docs/releases.md") {
+    let section = ""
+    const bad: string[] = []
+    lines.forEach((line, index) => {
+      const heading = /^## (\S+)/.exec(line)
+      if (heading) section = heading[1] ?? ""
+      if (!formerPattern.test(line)) return
+      if (HISTORICAL_VERSIONS.has(section)) return
+      const migrationMapping = path === "docs/releases.md" && section === pkg.version
+        && line.trim().startsWith("|") && /morpheus/i.test(line)
+      if (!migrationMapping) bad.push(`${path}:${index + 1}: ${line}`)
+    })
+    return bad
+  }
+  return lines.flatMap((line, index) => formerPattern.test(line) ? [`${path}:${index + 1}: ${line}`] : [])
+}
+
+it("keeps the former name out of every path", () => {
+  expect(trackedFiles().filter(file => formerPattern.test(file))).toEqual([])
+})
+
+it("keeps the former name only in explicit historical records and migration mappings", () => {
+  const failures = trackedFiles().flatMap(file => {
+    const content = readFileSync(join(root, file))
+    if (content.includes(0)) return []
+    return offendingLines(file, content.toString("utf8"))
+  })
+  expect(failures).toEqual([])
+})
+
+it("publishes the new package identity and default PostgreSQL schema", () => {
+  expect(pkg.name).toBe("@alfredo-petri/morpheus")
+  const ddl = postgresSchemaSql()
+  expect(ddl).toContain('CREATE SCHEMA IF NOT EXISTS "morpheus";')
+  expect(ddl).toContain("morpheus.design_revision")
+  expect(ddl).not.toMatch(formerPattern)
+})
