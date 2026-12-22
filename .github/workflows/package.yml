@@ -1,5 +1,5 @@
 name: Package contract
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -32,9 +32,79 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm type-check
       - run: pnpm test
+      - run: pnpm test:bundle
+      - name: React 18 and 19 component matrix
+        run: pnpm test:react
       - name: Conformance, concurrency and isolation on PostgreSQL 18
         run: pnpm test:postgres
       - name: Build matches the committed dist/ and the version is pending or prepared
         run: pnpm release:check origin/main
       - name: Install by Git tag in a clean consumer, run every example and reinstall from its lockfile
         run: pnpm release:rehearse
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - name: Install the independent rendering fixture
+        working-directory: fixtures/rendering
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium pinned by the fixture lockfile
+        working-directory: fixtures/rendering
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Rendering fixture in Chromium (Tailwind, Astro, React, axe WCAG 2.2)
+        working-directory: fixtures/rendering
+        run: pnpm test
+
+  browser-promotion:
+    # Firefox and WebKit run only on an approved version tag or an explicit promotion dispatch, never on a normal PR.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - name: Install the independent rendering fixture
+        working-directory: fixtures/rendering
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium, Firefox and WebKit pinned by the fixture lockfile
+        working-directory: fixtures/rendering
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Rendering fixture in every supported browser
+        working-directory: fixtures/rendering
+        run: pnpm test:all-browsers
+
+  colors:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - name: Exhaustive color shard s/32 (budget 5 min, complete report)
+        run: pnpm test:colors --shard=${{ matrix.shard }}/32 --report=colors-report-${{ matrix.shard }}.json
+      - name: Publish the color shard report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: colors-report-${{ matrix.shard }}
+          path: colors-report-${{ matrix.shard }}.json
+          if-no-files-found: error

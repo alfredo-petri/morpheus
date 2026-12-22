@@ -178,8 +178,13 @@ it("shows the empty default schema and the failed rename when DDL runs before th
   expect((await explicit.head(context))?.config).toEqual(profiles)
   await expect(admin.query(`ALTER SCHEMA "${FORMER}" RENAME TO "${CURRENT}"`)).rejects.toThrow(/already exists/)
 
-  // Recovery once the new tables are proven empty: drop the empty schema, rename the old one, reapply DDL.
-  await admin.query(`DROP SCHEMA "${CURRENT}" CASCADE`)
+  // Recovery once the new schema is proven empty: remove known objects explicitly, then drop
+  // the now-empty schema without a blind CASCADE, rename the old one and reapply DDL.
+  await admin.query(`DROP TABLE "${CURRENT}".design_outbox`)
+  await admin.query(`DROP TABLE "${CURRENT}".design_draft`)
+  await admin.query(`DROP TABLE "${CURRENT}".design_revision`)
+  await admin.query(`DROP FUNCTION "${CURRENT}".design_revision_immutable()`)
+  await admin.query(`DROP SCHEMA "${CURRENT}"`)
   await admin.query(`ALTER SCHEMA "${FORMER}" RENAME TO "${CURRENT}"`)
   await admin.query(postgresSchemaSql())
   expect((await defaultRepository.head(context))?.config).toEqual(profiles)

@@ -7,9 +7,13 @@ export default defineConfig({
   fullyParallel: true,
   workers: 1,
   reporter: "list",
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    { name: "firefox", use: { browserName: "firefox" } },
+    { name: "webkit", use: { browserName: "webkit" } },
+  ],
   use: {
     baseURL: "http://127.0.0.1:4137",
-    browserName: "chromium",
     headless: true,
   },
   webServer: {

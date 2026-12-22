@@ -4,8 +4,9 @@
   "type": "module",
   "scripts": {
     "build": "astro build",
-    "test": "astro build && playwright test",
-    "test:browser": "playwright test"
+    "test": "astro build && playwright test --project=chromium",
+    "test:browser": "playwright test --project=chromium",
+    "test:all-browsers": "astro build && playwright test"
   },
   "dependencies": {
     "@alfredo-petri/morpheus": "file:../..",

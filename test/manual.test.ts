@@ -91,3 +91,12 @@ it("documents the PostgreSQL example verbatim; the database project runs it (C16
   expect(read("docs/INDEX.md")).toContain("(postgres.md)")
   expect(read("test/postgres/example.test.ts")).toContain("examples/postgres.ts")
 })
+
+it("documents the rendering example verbatim and runs it; lists the rendering guide in the index", async () => {
+  const code = section("docs/rendering.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/rendering.ts"))
+  await expect(import("../examples/rendering.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(rendering.md)")
+  expect(read("docs/core.md")).toContain("fromSrgbHex")
+})
