@@ -1,0 +1,20 @@
+---
+import Island from "../../components/Island.tsx"
+import { resolution } from "../../lib/design.ts"
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>React only</title>
+  </head>
+  <body>
+    <main>
+      <h1>React only</h1>
+      <Island client:load id="island-full" resolution={resolution} theme="light" motion="full" />
+      <Island client:load id="island-reduced" resolution={resolution} theme="light" motion="reduced" />
+      <Island client:load id="island-system" resolution={resolution} theme="system" motion="full" />
+    </main>
+  </body>
+</html>

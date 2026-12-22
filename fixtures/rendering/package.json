@@ -1,0 +1,27 @@
+{
+  "name": "morpheus-rendering-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "test": "astro build && playwright test",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@alfredo-petri/morpheus": "file:../..",
+    "@astrojs/react": "7.1.11",
+    "@tailwindcss/vite": "4.3.5",
+    "astro": "7.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "6.0.3"
+  }
+}

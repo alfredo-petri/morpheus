@@ -1,0 +1,77 @@
+---
+import "../styles/app.css"
+import { surfaceProps, surfaceStyleSheet } from "@alfredo-petri/morpheus/astro"
+import Island from "./Island.tsx"
+import { resolution } from "../lib/design.ts"
+
+interface Props {
+  lang: "en" | "pt-BR"
+  scopeMode?: "class" | "media"
+  reducedAttr?: boolean
+  island?: "inherit" | "system"
+}
+
+const { lang, scopeMode = "class", reducedAttr = false, island } = Astro.props
+const messages = lang === "pt-BR"
+  ? { title: "Superfície pública", reason: "Motivo: contraste AA nos dois temas.", toggle: "Alternar tema" }
+  : { title: "Public surface", reason: "Reason: AA contrast in both themes.", toggle: "Toggle theme" }
+const dark = scopeMode === "media" ? { media: { prefersColorScheme: "dark" as const } } : ":where(.dark) &"
+const scope = {
+  surface: ".morpheus-surface",
+  dark,
+  reducedMotion: { selector: '[data-morpheus-motion="reduced"]' },
+}
+const props = surfaceProps(resolution, { theme: "system", motion: "full" })
+const sheet = surfaceStyleSheet(resolution, scope)
+---
+
+<html lang={lang} class={scopeMode === "class" ? undefined : undefined}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{messages.title}</title>
+    <style is:inline set:html={sheet}></style>
+    {scopeMode === "class" && (
+      <script is:inline>
+        (() => {
+          try {
+            const saved = localStorage.getItem("theme")
+            if (saved === "dark" || (saved !== "light" && matchMedia("(prefers-color-scheme: dark)").matches)) {
+              document.documentElement.classList.add("dark")
+            }
+          } catch {}
+        })()
+      </script>
+    )}
+  </head>
+  <body class="bg-background text-foreground">
+    <main
+      id="surface-main"
+      class="morpheus-surface bg-background text-foreground p-morpheus-m font-morpheus-body"
+      data-morpheus-motion={reducedAttr ? "reduced" : undefined}
+      {...props}
+    >
+      <h1 class="font-morpheus-heading text-morpheus-text">{messages.title}</h1>
+      <p id="reason" class="bg-background text-foreground p-morpheus-s rounded-morpheus">{messages.reason}</p>
+      <div id="brand-swatch" class="bg-morpheus-brand text-morpheus-on-brand p-morpheus-s rounded-morpheus">Brand</div>
+      <button id="toggle-theme" type="button" class="bg-primary text-primary-foreground p-morpheus-s rounded-morpheus">
+        {messages.toggle}
+      </button>
+      <div id="server-transition" class="transition-colors duration-morpheus">Server motion</div>
+      <div
+        id="recipe-transition"
+        class="transition-colors duration-morpheus data-[morpheus-motion=reduced]:duration-[0ms] motion-reduce:duration-[0ms]"
+      >
+        Recipe motion
+      </div>
+      {island && <Island client:load id={island === "system" ? "system-island" : "island-surface"} resolution={resolution} theme={island} motion="full" />}
+    </main>
+    {scopeMode === "class" && (
+      <script is:inline>
+        document.getElementById("toggle-theme")?.addEventListener("click", () => {
+          document.documentElement.classList.toggle("dark")
+        })
+      </script>
+    )}
+  </body>
+</html>
