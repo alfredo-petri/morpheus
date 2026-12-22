@@ -1,12 +1,12 @@
 # PostgreSQL reference repository
 
-Available since v0.4.0. `@alfredo-petri/morphic/postgres` implements the [publication](publication.md) repository port on PostgreSQL 18. It ships no database driver: you pass a `SqlClient` built on the driver your host already uses, so installing Morphic adds no production dependency.
+Available since v0.4.0. `@alfredo-petri/morpheus/postgres` implements the [publication](publication.md) repository port on PostgreSQL 18. It ships no database driver: you pass a `SqlClient` built on the driver your host already uses, so installing Morpheus adds no production dependency.
 
 ## Imports
 
 | Entry point | Exports |
 | --- | --- |
-| `@alfredo-petri/morphic/postgres` | `createPostgresDesignRepository`, `postgresSchemaSql` and the types `SqlClient`, `PostgresRepositoryOptions` |
+| `@alfredo-petri/morpheus/postgres` | `createPostgresDesignRepository`, `postgresSchemaSql` and the types `SqlClient`, `PostgresRepositoryOptions` |
 
 ## Example
 
@@ -15,9 +15,9 @@ Create the tables, publish from two sessions at once and read the head. The exam
 ```ts
 import assert from "node:assert/strict"
 import pg from "pg"
-import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morphic/core"
-import { createPostgresDesignRepository, postgresSchemaSql, type SqlClient } from "@alfredo-petri/morphic/postgres"
-import { createDesignPublication, type DesignRevisionPublished } from "@alfredo-petri/morphic/publication"
+import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { createPostgresDesignRepository, postgresSchemaSql, type SqlClient } from "@alfredo-petri/morpheus/postgres"
+import { createDesignPublication, type DesignRevisionPublished } from "@alfredo-petri/morpheus/publication"
 
 const url = process.env.DATABASE_URL
 if (!url) throw new Error("Set DATABASE_URL to a disposable PostgreSQL 18 database")
@@ -61,7 +61,7 @@ const config: DesignConfig = {
 }
 
 // A throwaway schema for this example; in production apply postgresSchemaSql() with your migrations.
-const schema = `morphic_example_${process.pid}`
+const schema = `morpheus_example_${process.pid}`
 await pool.query(postgresSchemaSql(schema))
 try {
   const delivered: DesignRevisionPublished[] = []
@@ -93,11 +93,13 @@ try {
 
 ## Schema
 
-`postgresSchemaSql(schema?)` returns idempotent DDL for schema version 1 in the schema you name (default `morphic`; lowercase letters, digits and `_`). Apply it with your migration tool before creating the repository, with a role allowed to create objects. It creates no roles and grants nothing. A separate runtime role needs `USAGE` on the schema and `SELECT`, `INSERT` and `UPDATE` on its three tables, and nothing else; without `USAGE`, every call fails with `permission denied for schema`:
+> **Upgrading to 0.6.0:** the default schema is now `morpheus`. If your deployment used the former default schema, follow the [0.6.0 schema migration steps](releases.md#060) before applying `postgresSchemaSql()` or starting 0.6.0. The new schema can shadow the old rows, and renaming after the default DDL fails until the empty new schema is handled.
+
+`postgresSchemaSql(schema?)` returns idempotent DDL for schema version 1 in the schema you name (default `morpheus`; lowercase letters, digits and `_`). Apply it with your migration tool before creating the repository, with a role allowed to create objects. It creates no roles and grants nothing. A separate runtime role needs `USAGE` on the schema and `SELECT`, `INSERT` and `UPDATE` on its three tables, and nothing else; without `USAGE`, every call fails with `permission denied for schema`:
 
 ```sql
-GRANT USAGE ON SCHEMA morphic TO morphic_runtime;
-GRANT SELECT, INSERT, UPDATE ON morphic.design_revision, morphic.design_draft, morphic.design_outbox TO morphic_runtime;
+GRANT USAGE ON SCHEMA morpheus TO morpheus_runtime;
+GRANT SELECT, INSERT, UPDATE ON morpheus.design_revision, morpheus.design_draft, morpheus.design_outbox TO morpheus_runtime;
 ```
 
 The immutability trigger also applies to the owner, so revisions cannot be changed even by the migration role.
@@ -108,7 +110,7 @@ The immutability trigger also applies to the owner, so revisions cannot be chang
 | `design_draft` | The single draft of each organization and surface with its `draft_version` |
 | `design_outbox` | One pending event per revision until it is delivered (`delivered_at` set once) |
 
-Pass the same name as `createPostgresDesignRepository(client, { schema })`. Configurations and events are stored as `jsonb`, which reorders object keys; Morphic compares data structurally, so this never matters.
+Pass the same name as `createPostgresDesignRepository(client, { schema })`. Configurations and events are stored as `jsonb`, which reorders object keys; Morpheus compares data structurally, so this never matters.
 
 ## SqlClient
 
@@ -129,7 +131,7 @@ Two relays may read the same pending event and both deliver it; `delivered_at` i
 
 ## Verify your setup
 
-Run `runDesignRepositoryConformance(() => createPostgresDesignRepository(client, { schema }))` from `@alfredo-petri/morphic/publication/conformance` against a disposable database, with a fresh schema per call. Morphic runs the same suite, plus parallel publications, isolation, immutability, rollback and relays, on `postgres:18-alpine` in CI.
+Run `runDesignRepositoryConformance(() => createPostgresDesignRepository(client, { schema }))` from `@alfredo-petri/morpheus/publication/conformance` against a disposable database, with a fresh schema per call. Morpheus runs the same suite, plus parallel publications, isolation, immutability, rollback and relays, on `postgres:18-alpine` in CI.
 
 ## Limits
 

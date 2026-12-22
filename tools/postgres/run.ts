@@ -1,5 +1,5 @@
 // Local database tests: starts a disposable PostgreSQL with `docker --context rootless`, runs
-// `pnpm test:postgres` (or the command after `--`) with MORPHIC_TEST_DATABASE_URL and removes the
+// `pnpm test:postgres` (or the command after `--`) with MORPHEUS_TEST_DATABASE_URL and removes the
 // container. Usage: node tools/postgres/run.ts [-- pnpm release:rehearse]
 import { execFileSync, spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto"
 /** Same image and digest as the CI service (checked by tools/release/workflows.test.ts). */
 export const POSTGRES_IMAGE = "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 
-const context = process.env.MORPHIC_DOCKER_CONTEXT ?? "rootless"
+const context = process.env.MORPHEUS_DOCKER_CONTEXT ?? "rootless"
 const docker = (...args: string[]) => execFileSync("docker", ["--context", context, ...args], { encoding: "utf8" }).trim()
 
 if (import.meta.main) {
@@ -16,7 +16,7 @@ if (import.meta.main) {
   let container = ""
   for (let attempt = 1; !container; attempt++) {
     try {
-      container = docker("run", "--detach", "--rm", "--label", "morphic-test=1", "--env", `POSTGRES_PASSWORD=${password}`,
+      container = docker("run", "--detach", "--rm", "--label", "morpheus-test=1", "--env", `POSTGRES_PASSWORD=${password}`,
         "--publish", "127.0.0.1::5432", POSTGRES_IMAGE)
     } catch (error) {
       if (attempt >= 5 || !String(error).includes("address already in use")) throw error
@@ -37,7 +37,7 @@ if (import.meta.main) {
     const [command = "pnpm", ...args] = separator >= 0 ? process.argv.slice(separator + 1) : ["pnpm", "test:postgres", ...process.argv.slice(2)]
     status = spawnSync(command, args, {
       stdio: "inherit",
-      env: { ...process.env, MORPHIC_TEST_DATABASE_URL: url },
+      env: { ...process.env, MORPHEUS_TEST_DATABASE_URL: url },
     }).status ?? 1
   } finally {
     docker("rm", "--force", container)

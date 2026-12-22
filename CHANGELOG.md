@@ -1,5 +1,17 @@
 # Releases
 
+## 0.6.0 — 2026-12-22
+
+### Minor Changes
+
+- 2ca2a3b: Breaking: rename the package and public contract to Morpheus, with no aliases or coexistence period.
+  
+  - Package `@alfredo-petri/morpheus` (scope unchanged) and repository URL `https://github.com/alfredo-petri/morpheus`.
+  - CSS custom properties use `--morpheus-*`; any `data-morpheus-*` attributes, identifiers, test and CI variables, the `.agents/skills/morpheus-docs` skill and the MCP server name and resource URIs (`morpheus://docs/...`) use the new name.
+  - The DTCG brand token extension key is `io.github.alfredo-petri.morpheus`; the default PostgreSQL schema is `morpheus`.
+  - Stored configurations, revisions, events and `design_*` rows do not migrate: table names, JSON values, locks and roles stay unchanged.
+  - **PostgreSQL schema upgrade:** the default schema changed to `morpheus`. Deployments using the former default schema must rename it or pass the explicit `{ schema }` name to both calls **before applying `postgresSchemaSql()` or starting 0.6.0**. See the [0.6.0 migration guide](docs/releases.md#060), including detection and recovery when the new empty schema was created first and rollback steps.
+
 ## 0.5.0 — 2026-12-21
 
 ### Minor Changes

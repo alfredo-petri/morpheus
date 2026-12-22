@@ -1,5 +1,5 @@
 // Stored configurations written for 0.2.0. Their resolutions and CSS maps were recorded with the
-// v0.2.0 tag in `0.2.0.json` and must stay identical.
+// v0.2.0 tag in `0.2.0.json`; the compatibility test maps the renamed identifiers before comparing.
 import type { DesignConfig } from "../../src/core/index.ts"
 import { profiles } from "../fixtures.ts"
 

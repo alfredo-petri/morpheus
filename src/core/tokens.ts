@@ -7,7 +7,7 @@ function color(requested: OklchColor, source?: OklchColor): ColorToken {
     $type: "color",
     $value: { colorSpace: "oklch", components: [l, c, h], alpha: 1, hex: toSrgbHex(requested) },
   }
-  return source ? { ...token, $extensions: { "io.github.alfredo-petri.morphic": { source: { ...source } } } } : token
+  return source ? { ...token, $extensions: { "io.github.alfredo-petri.morpheus": { source: { ...source } } } } : token
 }
 
 const ON_BRAND: readonly OklchColor[] = [{ l: 1, c: 0, h: 0 }, { l: 0, c: 0, h: 0 }]

@@ -6,10 +6,14 @@ import { toCssVariables } from "../../src/css/index.ts"
 import { capabilities, context } from "../fixtures.ts"
 import { samples } from "./samples.ts"
 
-const recorded: Record<string, { result: unknown; css: unknown }> = JSON.parse(readFileSync(join(import.meta.dirname, "0.2.0.json"), "utf8"))
+// The fixture keeps the output recorded with the v0.2.0 tag. D-040 renamed the public
+// identifiers, so the recorded names are mapped before comparing the same stored configurations.
+const former = ["mor", "phic"].join("")
+const recorded: Record<string, { result: unknown; css: unknown }> = JSON.parse(
+  readFileSync(join(import.meta.dirname, "0.2.0.json"), "utf8").replaceAll(former, "morpheus"))
 const root = join(import.meta.dirname, "../..")
 
-it("C11: resolves configurations stored for 0.2.0 exactly as v0.2.0 did", () => {
+it("C11: resolves configurations stored for 0.2.0 with the renamed public identifiers", () => {
   expect(Object.keys(recorded).sort()).toEqual(Object.keys(samples).sort())
   for (const [name, config] of Object.entries(samples)) {
     const result = resolveDesign({ context, capabilities, manifest: referenceManifest, config })

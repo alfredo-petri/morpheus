@@ -14,7 +14,7 @@ const failures: string[] = []
 
 // 1. dist/ is ignored by default; prove the compiled files tracked in HEAD are a clean build.
 const tracked = run("git", ["ls-files", "dist"]).split("\n").filter(Boolean).sort()
-const out = mkdtempSync(join(tmpdir(), "morphic-build-"))
+const out = mkdtempSync(join(tmpdir(), "morpheus-build-"))
 try {
   run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.build.json", "--outDir", out])
   const built = readdirSync(out, { recursive: true, encoding: "utf8" })

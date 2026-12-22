@@ -1,5 +1,5 @@
 import { deepFreeze } from "./own.js";
-/** Reference definitions of the three Morphic patterns. Register them explicitly in `resolveDesign`. */
+/** Reference definitions of the three Morpheus patterns. Register them explicitly in `resolveDesign`. */
 export const referenceManifest = deepFreeze({
     patterns: [
         {

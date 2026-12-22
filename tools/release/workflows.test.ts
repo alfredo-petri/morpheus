@@ -22,14 +22,14 @@ it("runs the database tests in CI on the same pinned PostgreSQL image as the loc
   const images = [...workflow.matchAll(/^\s*image:\s*(\S+)/gm)].map(match => match[1])
   expect(images).toEqual([POSTGRES_IMAGE])
   expect(workflow).toMatch(/^\s*-?\s*run: pnpm test:postgres\s*$/m)
-  expect(workflow).toMatch(/MORPHIC_TEST_DATABASE_URL:/)
+  expect(workflow).toMatch(/MORPHEUS_TEST_DATABASE_URL:/)
 })
 
 it("fails the database tests without a database instead of skipping them (C16)", () => {
   const env = { ...process.env }
-  delete env.MORPHIC_TEST_DATABASE_URL
+  delete env.MORPHEUS_TEST_DATABASE_URL
   const result = spawnSync(process.execPath, [join(root, "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.postgres.config.ts"],
     { cwd: root, env, encoding: "utf8" })
   expect(result.status).not.toBe(0)
-  expect(`${result.stdout}${result.stderr}`).toContain("MORPHIC_TEST_DATABASE_URL is not set")
+  expect(`${result.stdout}${result.stderr}`).toContain("MORPHEUS_TEST_DATABASE_URL is not set")
 }, 60_000)

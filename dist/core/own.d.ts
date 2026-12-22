@@ -4,8 +4,8 @@
  */
 export declare function own<T>(record: Readonly<Record<string, T>> | undefined, key: string): T | undefined;
 /** CSS custom property of a range control, or undefined if the ID cannot form a valid name. */
-export declare function controlProperty(id: string): `--morphic-control-${string}` | undefined;
-export declare function isMorphicProperty(name: string): boolean;
+export declare function controlProperty(id: string): `--morpheus-control-${string}` | undefined;
+export declare function isMorpheusProperty(name: string): boolean;
 /** Freeze a value and everything it contains. */
 export declare function deepFreeze<T>(value: T): T;
 export declare function isRecord(value: unknown): value is Record<string, unknown>;

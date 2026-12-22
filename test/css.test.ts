@@ -30,21 +30,21 @@ describe("variable maps", () => {
     expect(Object.keys(sets)).toEqual(["light", "dark"])
     const light = sets.light.full
     expect(light).toMatchObject({
-      "--morphic-color-background": editorial.tokens.color.light.background.$value.hex,
-      "--morphic-color-on-brand": editorial.tokens.color.light.onBrand.$value.hex,
-      "--morphic-font-heading": "\"Fraunces\", serif",
-      "--morphic-space-m": "16px",
-      "--morphic-radius": "6px",
-      "--morphic-duration": "200ms",
-      "--morphic-control-reading-width": "72ch",
+      "--morpheus-color-background": editorial.tokens.color.light.background.$value.hex,
+      "--morpheus-color-on-brand": editorial.tokens.color.light.onBrand.$value.hex,
+      "--morpheus-font-heading": "\"Fraunces\", serif",
+      "--morpheus-space-m": "16px",
+      "--morpheus-radius": "6px",
+      "--morpheus-duration": "200ms",
+      "--morpheus-control-reading-width": "72ch",
     })
-    expect(sets.dark.full["--morphic-color-text"]).toBe(editorial.tokens.color.dark.text.$value.hex)
-    expect(sets.light.reduced["--morphic-duration"]).toBe("0ms")
+    expect(sets.dark.full["--morpheus-color-text"]).toBe(editorial.tokens.color.dark.text.$value.hex)
+    expect(sets.light.reduced["--morpheus-duration"]).toBe("0ms")
     for (const theme of [sets.light, sets.dark]) {
       for (const map of [theme.full, theme.reduced]) {
         expect(Object.keys(map).sort()).toEqual(Object.keys(light).sort())
         for (const [name, value] of Object.entries(map)) {
-          expect(name).toMatch(/^--morphic-[a-z0-9]+(-[a-z0-9]+)*$/)
+          expect(name).toMatch(/^--morpheus-[a-z0-9]+(-[a-z0-9]+)*$/)
           expect(value).toMatch(VALUE)
         }
       }
@@ -53,7 +53,7 @@ describe("variable maps", () => {
 
   it("does not emit choice controls or the controls of other patterns", () => {
     const product = toCssVariables(ok(resolveDesign(input(withActive(profiles, "product")))))
-    expect(Object.keys(product.light.full).filter(name => name.startsWith("--morphic-control-"))).toEqual([])
+    expect(Object.keys(product.light.full).filter(name => name.startsWith("--morpheus-control-"))).toEqual([])
   })
 
   it("emits a negative range control the manifest allows", () => {
@@ -64,7 +64,13 @@ describe("variable maps", () => {
       }),
     })
     const resolution = ok(resolveDesign(input(profiles, { manifest })))
-    expect(toCssVariables(resolution).light.full["--morphic-control-offset"]).toBe("-2px")
+    expect(toCssVariables(resolution).light.full["--morpheus-control-offset"]).toBe("-2px")
+  })
+
+  it("rejects the former prefix so no alias survives the rename", () => {
+    const target = new Surface()
+    const name = `--${["mor", "phic"].join("")}-duration`
+    expect(() => applyCssVariables(target, { [name]: "0ms" } as unknown as CssVariables)).toThrow(/--morpheus-/)
   })
 
   it("accepts only a valid resolution", () => {
@@ -99,12 +105,12 @@ describe("surfaces", () => {
       expect(first.snapshot()).toEqual(next)
       expect(second.snapshot()).toEqual(untouched)
     }
-    expect(first.properties.get("--morphic-duration")).toBe("0ms")
+    expect(first.properties.get("--morpheus-duration")).toBe("0ms")
 
     const product = toCssVariables(ok(resolveDesign(input(withActive(profiles, "product"))))).dark.reduced
     applyCssVariables(first, product, current)
     expect(first.snapshot()).toEqual(product)
-    expect(first.properties.has("--morphic-control-reading-width")).toBe(false)
+    expect(first.properties.has("--morpheus-control-reading-width")).toBe(false)
     expect(second.snapshot()).toEqual(untouched)
     expect(Object.keys(globalThis).sort()).toEqual(globals)
   })

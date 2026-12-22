@@ -45,12 +45,20 @@ Alfredo aprovou a [spec 003](../specs/003-design-publication.md#decisões-aprova
 
 ### Seguimentos da 0.4.0 (2026-12-21)
 
-Alfredo decidiu os itens 2–4 da [issue #4](https://github.com/alfredo-petri/morphic/issues/4#issuecomment-7909667806); a [spec 004](../specs/004-design-follow-ups.md) registra a emenda à 003. Motivo: rastreabilidade e não comparar dados que a biblioteca não entende.
+Alfredo decidiu os itens 2–4 da [issue #4](https://github.com/alfredo-petri/morpheus/issues/4#issuecomment-7909667806); a [spec 004](../specs/004-design-follow-ups.md) registra a emenda à 003. Motivo: rastreabilidade e não comparar dados que a biblioteca não entende.
 
 - `compare` do serviço confere os dois lados contra o manifesto: versão mais nova → `schema.unsupported-version`, mesmo com os lados iguais. `diffDesign` não muda.
 - `restoredFrom` aponta para a restauração mais recente; edições, presets e migrações do rascunho aberto o preservam até a revisão e o evento.
 - Na porta, `before` ou `limit` fora de inteiro seguro dão página vazia, com paridade memória × PostgreSQL na suíte de conformidade.
 - `effective` com Hybrid ativo: `diffDesign` aceita `{ manifest }` opcional e o `compare` do serviço sempre o passa; perfis das origens usadas pelas seções contam, controle com o mesmo ID no Hybrid prevalece sobre o da origem (no objeto `controls` inteiro, só é efetivo se ao menos um ID não estiver sombreado) e a identidade comum mantém a prioridade. `resolveDesign` e `suspended` não mudam.
+
+### D-040 · Renomear a biblioteca para Morpheus (2026-12-22)
+
+Alfredo decidiu que a biblioteca passa a se chamar Morpheus e que todas as referências vigentes ao nome anterior são substituídas de uma vez, sem aliases nem período de convivência. Motivo: identidade própria do projeto. O escopo do pacote permanece (`@alfredo-petri/morpheus`), assim como a distribuição por tags Git; URLs do repositório passam a apontar para `alfredo-petri/morpheus`. Variáveis CSS `--morpheus-*`, atributos `data-morpheus-*` (quando existirem), identificadores, variáveis de teste e CI, a skill `.agents/skills/morpheus-docs` e os nomes e URIs do MCP acompanham o novo nome.
+
+- Ficam como registros históricos: tags e releases até 0.5.0, as entradas existentes do CHANGELOG, as seções antigas de `docs/releases.md`, as specs 001–004 e o snapshot de compatibilidade da 0.2.0. O teste de compatibilidade normaliza somente os identificadores renomeados antes de comparação.
+- Linhas e JSON persistidos não mudam. Configurações, revisões e eventos guardados não contêm o nome; tabelas `design_*`, colunas, chaves de trava (a linha de rascunho), hashes, discriminadores e papéis ficam inalterados. O nome padrão do schema PostgreSQL muda para `morpheus` e localiza os dados: quem usa o schema padrão anterior precisa renomeá-lo antes de aplicar o DDL padrão ou iniciar a 0.6.0, ou continuar passando o nome explicitamente nas duas chamadas; aplicar o DDL padrão antes cria um schema novo vazio, e o guia da 0.6.0 documenta detecção, recuperação e rollback. Papéis e grants existentes acompanham o schema no rename. A extensão DTCG dos tokens passa a ser `io.github.alfredo-petri.morpheus`.
+- A 0.6.0 documenta a migração em inglês no manual e declara a quebra de contrato em 0.x.
 
 ## Por que separar
 

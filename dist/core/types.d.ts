@@ -139,7 +139,7 @@ export interface ColorToken {
     readonly $type: "color";
     readonly $value: DtcgColor;
     readonly $extensions?: {
-        readonly "io.github.alfredo-petri.morphic": {
+        readonly "io.github.alfredo-petri.morpheus": {
             readonly source: OklchColor;
         };
     };
