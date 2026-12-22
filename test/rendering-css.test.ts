@@ -77,6 +77,26 @@ describe("toCssText values (T15 round trip)", () => {
     expect(css).toContain(":where(.dark) [data-morpheus-org=\"acme\"][data-morpheus-surface=\"public\"] {")
   })
 
+  it("accepts exponential notation emitted by toCssVariables for tiny numbers", () => {
+    const config: DesignConfig = deepFreeze({
+      ...profiles,
+      identity: { ...profiles.identity, radius: 1e-7, motion: 1e-7 },
+    })
+    const resolved = ok(resolveDesign(input(config)))
+    const sets = toCssVariables(resolved)
+    expect(sets.light.full["--morpheus-radius"]).toBe("1e-7px")
+    expect(sets.light.full["--morpheus-duration"]).toBe("1e-7ms")
+    const painted = structuredClone(resolved) as DesignResolution
+    const width = painted.controls.readingWidth
+    if (!width || width.kind !== "range") throw new Error("range fixture missing")
+    ;(painted.controls as Record<string, unknown>).readingWidth = { ...width, value: 1e-7 }
+    const controlSets = toCssVariables(painted)
+    expect(controlSets.light.full["--morpheus-control-reading-width"]).toBe("1e-7ch")
+    const css = toCssText(sets, { surface: ACME_PUBLIC, dark: ":where(.dark) &" })
+    expect(css).toContain("--morpheus-radius: 1e-7px;")
+    expect(() => toCssText(controlSets, { surface: ACME_PUBLIC, dark: ":where(.dark) &" })).not.toThrow()
+  })
+
   it("revalidates the variable sets and refuses invalid values before emitting", () => {
     const scope = { surface: ACME_PUBLIC, dark: ":where(.dark) &" }
     expect(typeof toCssText(cloneSets(editorial), scope)).toBe("string")
@@ -352,6 +372,7 @@ describe("surfaceAttributes (C2)", () => {
   it("emits pattern and choice controls only, in kebab case, never identity", () => {
     const product = resolution("product")
     const attrs = surfaceAttributes(product)
+    expect(Object.isFrozen(attrs)).toBe(true)
     expect(attrs).toEqual({
       "data-morpheus-pattern": "product",
       "data-morpheus-control-density": "compact",

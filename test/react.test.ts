@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement } from "react"
+import { StrictMode, createElement } from "react"
 import type { ReactNode } from "react"
 import { act, cleanup, render } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -290,6 +290,20 @@ describe("MorpheusSurface", () => {
     expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
     expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.dark.brand.$value.hex)
     view.unmount()
+  })
+
+  it("survives StrictMode double effects and cleans up on unmount", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const view = render(createElement(StrictMode, null,
+      createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+        createElement("span", null, "strict"))))
+    const surface = surfaceOf(view.container)
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("200ms")
+    expect(surface.getAttribute("data-morpheus-pattern")).toBe("editorial")
+    view.unmount()
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe("")
+    expect(surface.hasAttribute("data-morpheus-pattern")).toBe(false)
   })
 
 })

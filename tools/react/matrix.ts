@@ -31,8 +31,9 @@ for (const major of versions) {
     mkdirSync(join(work, "test"))
     copyFileSync(join(root, "test/react.test.ts"), join(work, "test/react.test.ts"))
     copyFileSync(join(root, "test/react-ssr.test.ts"), join(work, "test/react-ssr.test.ts"))
+    copyFileSync(join(root, "test/react-hydration.test.ts"), join(work, "test/react-hydration.test.ts"))
     copyFileSync(join(root, "test/fixtures.ts"), join(work, "test/fixtures.ts"))
-    const testFiles = ["test/react.test.ts", "test/react-ssr.test.ts"]
+    const testFiles = ["test/react.test.ts", "test/react-ssr.test.ts", "test/react-hydration.test.ts"]
     if (major === "19") {
       copyFileSync(join(root, "test/react-activity.test.ts"), join(work, "test/react-activity.test.ts"))
       testFiles.push("test/react-activity.test.ts")
