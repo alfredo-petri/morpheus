@@ -228,6 +228,8 @@ describe("MorpheusSurface", () => {
     expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
     expect(surface.getAttribute("style")).not.toContain("200ms")
     view.unmount()
+    expect(media.listenerCount(REDUCED)).toBe(0)
+    expect(media.listenerCount(DARK)).toBe(0)
   })
 
   it("reduces motion explicitly and resolves sections through hooks", () => {
