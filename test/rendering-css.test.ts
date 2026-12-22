@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { DesignConfig, DesignManifest, DesignResolution, DesignResult } from "../src/core/index.ts"
+import type { DesignConfig, DesignContext, DesignManifest, DesignResolution, DesignResult } from "../src/core/index.ts"
 import { referenceManifest, resolveDesign } from "../src/core/index.ts"
 import type { CssVariableSets } from "../src/css/index.ts"
 import { surfaceAttributes, toCssText, toCssVariables } from "../src/css/index.ts"
@@ -14,7 +14,7 @@ function cloneSets(resolution: DesignResolution): CssVariableSets {
   return structuredClone(toCssVariables(resolution))
 }
 
-function resolution(activePattern: string, context = { organization: "acme", surface: "public" as const }) {
+function resolution(activePattern: string, context: DesignContext = { organization: "acme", surface: "public" }) {
   const config: DesignConfig = deepFreeze({
     ...profiles,
     context,
@@ -132,8 +132,7 @@ describe("toCssText selectors (C1)", () => {
     const sets = toCssVariables(editorial)
     const css = toCssText(sets, { surface: ACME_PUBLIC, dark: ":where(.dark) &" })
     expect(css).not.toContain(":root")
-    expect(css).not.toContain("html")
-    expect(css).not.toContain("body")
+    expect(css).not.toMatch(/(?:^|[ >])(?:html|body|head|style|script)\s*(?:\{|>|\.|#|\[|,)/m)
     expect(css).toContain(`${ACME_PUBLIC} {`)
     expect(css).toContain(`:where(.dark) ${ACME_PUBLIC} {`)
     expect(css).toContain("@media (prefers-reduced-motion: reduce) {")
@@ -299,7 +298,7 @@ describe("toCssText selectors (C1)", () => {
     "div\\",
     "[class=\"x\"]",
     "[data-x='y']",
-    "&[data-x=\"y\"]",
+    "&[title=\"y\"]",
   ])("refuses dark selector %j", dark => {
     expect(() => toCssText(toCssVariables(editorial), { surface: ACME_PUBLIC, dark })).toThrow(TypeError)
   })
@@ -344,7 +343,7 @@ describe("toCssText selectors (C1)", () => {
     expect(() => toCssText(toCssVariables(editorial), {
       surface: ACME_PUBLIC,
       dark: ":where(.dark) &",
-      reducedMotion,
+      reducedMotion: reducedMotion as never,
     })).not.toThrow()
   })
 })

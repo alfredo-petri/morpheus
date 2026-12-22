@@ -2,6 +2,8 @@ import { z } from "zod"
 import { controlProperty, isMorpheusProperty } from "../core/own.ts"
 import { checkContrast } from "../core/tokens.ts"
 import type { DesignResolution, DesignTokens } from "../core/types.ts"
+export { surfaceAttributes, toCssText } from "./text.ts"
+export type { CssTextScope, DarkScope, ReducedMotionScope } from "./text.ts"
 
 export type CssVariables = Readonly<Record<`--morpheus-${string}`, string>>
 
