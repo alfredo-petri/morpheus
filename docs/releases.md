@@ -25,7 +25,7 @@ The previous package, prefixes, keys, skill, server and URIs are no longer accep
 
 ### Default PostgreSQL schema migration
 
-The schema name locates the tables. If you used the former default schema, stop every writer and rename the schema before applying the default DDL or starting 0.6.0.
+The schema name locates the tables. Routes A and B are mutually exclusive: choose exactly one route and stop every writer first; do not mix them.
 
 **Route A — rename the schema first (recommended).** Stop every writer, rename in place, then apply the default DDL and start 0.6.0:
 
@@ -46,7 +46,7 @@ await client.query(postgresSchemaSql("morphic"))
 const repository = createPostgresDesignRepository(client, { schema: "morphic" })
 ```
 
-Reapplying `postgresSchemaSql("morphic")` is idempotent and leaves the `morpheus` schema uncreated. Every other DDL step, script or repository instance must use the same explicit name.
+Reapplying `postgresSchemaSql("morphic")` is idempotent and leaves the `morpheus` schema uncreated. Every other DDL step, script or repository instance must use the same explicit name. Do not combine Route B with Route A's rename.
 
 **If the default DDL already created the new schema first.** `CREATE SCHEMA IF NOT EXISTS "morpheus"` succeeds without touching the old schema, so the default repository reads empty data and a later rename fails because the destination exists. Inspect both schemas before removing anything:
 
@@ -69,18 +69,26 @@ ALTER SCHEMA morphic RENAME TO morpheus;
 
 If both schemas have data, stop and reconcile them explicitly before continuing; do not remove either schema. If only the new schema has data, keep it and verify the old one is empty before dropping anything.
 
-**Rollback to 0.5.0.** Stop every writer. If you renamed the schema, either rename it back before starting 0.5.0 with its default schema or keep `morpheus` and pass it explicitly to both calls:
+**Rollback to 0.5.0.** Stop every writer. Execute only one of these two mutually exclusive options; do not mix them.
+
+**Option 1 — rename the schema back to the 0.5.0 default.** Rename the schema to `morphic`, then start 0.5.0 with its default schema:
 
 ```sql
 ALTER SCHEMA morpheus RENAME TO morphic;
 ```
 
 ```ts
+await client.query(postgresSchemaSql())
+```
+
+**Option 2 — do not rename; keep `morpheus` explicitly.** Leave the schema named `morpheus` and start 0.5.0 passing that name to both calls:
+
+```ts
 await client.query(postgresSchemaSql("morpheus"))
 const repository = createPostgresDesignRepository(client, { schema: "morpheus" })
 ```
 
-Roles and grants follow the schema object on rename back as well; no re-grant is needed.
+Do not mix the options or start 0.5.0 with the wrong schema choice: if you keep the schema named `morpheus` (Option 2) but apply the 0.5.0 default DDL, or rename it back (Option 1) but pass `morpheus` explicitly, PostgreSQL creates a new empty schema for the other name and the repository reads no data while the real rows stay in the original schema. A later rename then fails because that new empty schema already occupies the destination; inspect both schemas with the detection query above before removing anything. Roles and grants follow the schema object under either option; no re-grant is needed.
 
 Install with `pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.6.0'`.
 
