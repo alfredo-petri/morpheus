@@ -25,7 +25,7 @@ The previous package, prefixes, keys, skill, server and URIs are no longer accep
 
 ### Default PostgreSQL schema migration
 
-The schema name locates the tables. Routes A and B are mutually exclusive: choose exactly one route and stop every writer first; do not mix them.
+The schema name locates the tables. If you used the former default schema, act before applying the default DDL or starting 0.6.0: stop every writer, then follow exactly one of the two mutually exclusive routes below; do not mix them. New installations and hosts that already pass the schema explicitly to both `postgresSchemaSql(schema)` and `createPostgresDesignRepository(client, { schema })` need no action.
 
 **Route A — rename the schema first (recommended).** Stop every writer, rename in place, then apply the default DDL and start 0.6.0:
 
