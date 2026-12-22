@@ -79,7 +79,7 @@ describe("fromSrgbHex", () => {
     [undefined, "undefined", "not-string"],
     [true, "boolean", "not-string"],
     ["#abc", "string", "format"],
-    ["#rrggbb", "string", "format"],
+    ["#zzzzzz", "string", "format"],
     ["#ff0000ff", "string", "format"],
     ["ff0000", "string", "format"],
     [" #ff0000", "string", "format"],

@@ -1,4 +1,4 @@
-export { contrastRatio, meetsContrast, toSrgbHex } from "./color.ts"
+export { contrastRatio, fromSrgbHex, meetsContrast, toSrgbHex } from "./color.ts"
 export { diffDesign } from "./diff.ts"
 export { applyMigration, planMigration } from "./migrate.ts"
 export { applyPreset } from "./preset.ts"

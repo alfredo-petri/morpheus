@@ -42,6 +42,7 @@
     "release:check": "node tools/release/check.ts",
     "release:rehearse": "node tools/release/rehearse.ts",
     "test": "vitest run",
+    "test:colors": "node tools/colors/run.ts",
     "test:coverage": "vitest run --coverage",
     "test:postgres": "vitest run --config vitest.postgres.config.ts",
     "test:postgres:docker": "node tools/postgres/run.ts",
