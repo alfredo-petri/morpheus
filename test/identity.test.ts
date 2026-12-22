@@ -64,6 +64,30 @@ it("keeps the former name only in explicit historical records and migration mapp
   expect(failures).toEqual([])
 })
 
+it("anchors the migration exception to 0.6.0 and its schema migration excerpt, not the installed version", () => {
+  const row = `| Package and imports | \`@alfredo-petri/${former}\` | \`@alfredo-petri/morpheus\` |`
+  const guide = `## 0.6.0\n${row}\n\n### Default PostgreSQL schema migration\nALTER SCHEMA ${former} RENAME TO morpheus;\n`
+  expect(offendingLines("docs/releases.md", guide)).toEqual([])
+  expect(offendingLines("docs/releases.md", guide.replace("## 0.6.0", "## 0.7.0"))).toHaveLength(2)
+})
+
+it("documents the real default-schema migration commands and links the warnings", () => {
+  const releases = readFileSync(join(root, "docs/releases.md"), "utf8")
+  const start = releases.indexOf("## 0.6.0\n")
+  const end = releases.indexOf("\n## 0.5.0", start)
+  const guide = releases.slice(start, end)
+  expect(guide).toContain(`ALTER SCHEMA ${former} RENAME TO morpheus;`)
+  expect(guide).toContain(`ALTER SCHEMA morpheus RENAME TO ${former};`)
+  expect(guide).toContain(`postgresSchemaSql("${former}")`)
+  expect(guide).toContain(`{ schema: "${former}" }`)
+  expect(guide).not.toContain("<previous name>")
+  expect(guide).toContain("before applying")
+  expect(readFileSync(join(root, "docs/postgres.md"), "utf8")).toContain("(releases.md#060)")
+  const changelog = readFileSync(join(root, "CHANGELOG.md"), "utf8")
+  const changelogSection = changelog.slice(changelog.indexOf("## 0.6.0"), changelog.indexOf("\n## 0.5.0"))
+  expect(changelogSection).toContain("(docs/releases.md#060)")
+})
+
 it("publishes the new package identity and default PostgreSQL schema", () => {
   expect(pkg.name).toBe("@alfredo-petri/morpheus")
   const ddl = postgresSchemaSql()
