@@ -28,6 +28,7 @@ import type { PreviewHost } from "../../preview/client.ts"
 import { validateEditorPreviewBinding } from "../../internal/preview-binding.ts"
 import { choosePreviewTarget, modeForTarget, type PreviewMode } from "./preview-paths.ts"
 import { previewUpdateFor } from "./preview-update.ts"
+import { identityLimits } from "./limits.ts"
 import { PreviewFrame } from "./PreviewFrame.tsx"
 import { RangeControl } from "./RangeControl.tsx"
 import {
@@ -211,6 +212,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const [revisionBefore, setRevisionBefore] = useState("")
   const [hexDraft, setHexDraft] = useState(() => (state.config ? toSrgbHex(state.config.identity.brand) : "#000000"))
   const [hexError, setHexError] = useState<string | null>(null)
+  const [widthDraft, setWidthDraft] = useState(() => String(preferences.values.previewDefaultWidth))
+  const [widthError, setWidthError] = useState<string | null>(null)
+  const widthInputRef = useRef<HTMLInputElement | null>(null)
   const [previewMode, setPreviewMode] = useState<PreviewMode>(() => (binding ? modeForTarget(binding.initial.target) : "working"))
   const currentPathRef = useRef(binding?.initial.path ?? "/")
   const currentTargetRef = useRef<"draft" | "published">(binding?.initial.target.kind ?? "draft")
@@ -305,6 +309,12 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     if (state.config) setHexDraft(toSrgbHex(state.config.identity.brand))
     setHexError(null)
   }, [state.config])
+
+  useEffect(() => {
+    if (typeof document !== "undefined" && document.activeElement === widthInputRef.current) return
+    setWidthDraft(String(preferences.values.previewDefaultWidth))
+    setWidthError(null)
+  }, [preferences.values.previewDefaultWidth])
 
   // Latest visual update of the preview (variables, range controls, preview theme/motion).
   useEffect(() => {
@@ -663,6 +673,43 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     else if (stateRef.current.config) setHexDraft(toSrgbHex(stateRef.current.config.identity.brand))
   }
 
+  function validWidthDraftText(text: string, min: number, max: number): number | null {
+    if (text.trim() === "") return null
+    const parsed = Number(text)
+    if (!Number.isInteger(parsed) || parsed < min || parsed > max) return null
+    return parsed
+  }
+
+  async function commitWidthDraft(): Promise<void> {
+    if (locked("previewDefaultWidth")) return
+    const parsed = validWidthDraftText(widthDraft, 280, 2560)
+    if (parsed === null) {
+      setWidthError(t("ui.preview.widthRange"))
+      return
+    }
+    if (parsed === preferencesRef.current.values.previewDefaultWidth) {
+      setWidthError(null)
+      return
+    }
+    setError(null)
+    setStatusKey(null)
+    try {
+      const result = await sessionRef.current.updatePreferences({ previewDefaultWidth: parsed })
+      if (result.ok) {
+        setWidthDraft(String(parsed))
+        setWidthError(null)
+        setStatusKey("result.ok")
+      } else {
+        const reason = "reason" in result.error ? result.error.reason as Readonly<Record<string, unknown>> : {}
+        setWidthError(policyReason({ code: result.error.code, reason }, messages, locale))
+        setError({ code: result.error.code, reason })
+      }
+    } catch {
+      setWidthError(errorMessage(messages, "editor.infrastructure-failed"))
+      setError({ code: "editor.infrastructure-failed" })
+    }
+  }
+
   async function handleApplyPreset(): Promise<void> {
     await runCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode })
   }
@@ -813,6 +860,14 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   )
 
   const identity = state.config?.identity ?? null
+  const activePatternId = state.config?.activePattern ?? ""
+  const limits = identityLimits(session.manifest, activePatternId)
+  const outOfLimit = (value: number, bound: { readonly min: number; readonly max: number }): boolean =>
+    value < bound.min || value > bound.max
+  const limitReason = (value: number, bound: { readonly min: number; readonly max: number }): string | undefined =>
+    outOfLimit(value, bound)
+      ? labeledError("identity.incompatible", messages, locale, { pattern: activePatternId, max: bound.max })
+      : undefined
   const fontOptions = (options?.fonts ?? (identity ? [{ id: identity.fonts, available: true }] : [])).map(font => ({ value: font.id, label: font.id }))
   const patternOptions = Object.keys(state.config?.patterns ?? {}).map(pattern => ({
     value: pattern,
@@ -1033,28 +1088,34 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 <RangeControl
                   label={t("ui.brandLightness")}
                   value={identity.brand.l}
-                  min={0}
-                  max={1}
-                  step={0.001}
+                  min={limits.brand.l.min}
+                  max={limits.brand.l.max}
+                  step={limits.brand.l.step}
                   unit=""
+                  disabled={outOfLimit(identity.brand.l, limits.brand.l)}
+                  reason={limitReason(identity.brand.l, limits.brand.l)}
                   onCommit={value => commitIdentity({ brand: { ...identity.brand, l: value } })}
                 />
                 <RangeControl
                   label={t("ui.brandChroma")}
                   value={identity.brand.c}
-                  min={0}
-                  max={0.37}
-                  step={0.001}
+                  min={limits.brand.c.min}
+                  max={limits.brand.c.max}
+                  step={limits.brand.c.step}
                   unit=""
+                  disabled={outOfLimit(identity.brand.c, limits.brand.c)}
+                  reason={limitReason(identity.brand.c, limits.brand.c)}
                   onCommit={value => commitIdentity({ brand: { ...identity.brand, c: value } })}
                 />
                 <RangeControl
                   label={t("ui.brandHue")}
                   value={identity.brand.h}
-                  min={0}
-                  max={359}
-                  step={1}
+                  min={limits.brand.h.min}
+                  max={limits.brand.h.max}
+                  step={limits.brand.h.step}
                   unit="°"
+                  disabled={outOfLimit(identity.brand.h, limits.brand.h)}
+                  reason={limitReason(identity.brand.h, limits.brand.h)}
                   onCommit={value => commitIdentity({ brand: { ...identity.brand, h: value } })}
                 />
               </fieldset>
@@ -1074,9 +1135,39 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   options={fontOptions}
                   onValueChange={value => { void commitIdentity({ fonts: value }) }}
                 />
-                <RangeControl label={t("ui.space")} value={identity.space} min={0} max={16} step={1} unit="px" onCommit={value => commitIdentity({ space: value })} />
-                <RangeControl label={t("ui.radius")} value={identity.radius} min={0} max={32} step={1} unit="px" onCommit={value => commitIdentity({ radius: value })} />
-                <RangeControl label={t("ui.motion")} value={identity.motion} min={0} max={1000} step={10} unit="ms" onCommit={value => commitIdentity({ motion: value })} />
+                <RangeControl
+                  label={t("ui.space")}
+                  value={identity.space}
+                  min={limits.space.min}
+                  max={limits.space.max}
+                  step={limits.space.step}
+                  unit="px"
+                  disabled={outOfLimit(identity.space, limits.space)}
+                  reason={limitReason(identity.space, limits.space)}
+                  onCommit={value => commitIdentity({ space: value })}
+                />
+                <RangeControl
+                  label={t("ui.radius")}
+                  value={identity.radius}
+                  min={limits.radius.min}
+                  max={limits.radius.max}
+                  step={limits.radius.step}
+                  unit="px"
+                  disabled={outOfLimit(identity.radius, limits.radius)}
+                  reason={limitReason(identity.radius, limits.radius)}
+                  onCommit={value => commitIdentity({ radius: value })}
+                />
+                <RangeControl
+                  label={t("ui.motion")}
+                  value={identity.motion}
+                  min={limits.motion.min}
+                  max={limits.motion.max}
+                  step={limits.motion.step}
+                  unit="ms"
+                  disabled={outOfLimit(identity.motion, limits.motion)}
+                  reason={limitReason(identity.motion, limits.motion)}
+                  onCommit={value => commitIdentity({ motion: value })}
+                />
               </fieldset>
             ) : null}
           </section>
@@ -1216,22 +1307,36 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             <div className="me-field">
               <label htmlFor={`${scopeClass}-preview-width`}>{t("pref.previewDefaultWidth")}</label>
               <input
+                ref={widthInputRef}
                 id={`${scopeClass}-preview-width`}
                 type="number"
                 min={280}
                 max={2560}
                 step={1}
-                value={preferences.values.previewDefaultWidth}
+                value={widthDraft}
                 aria-disabled={locked("previewDefaultWidth") ? "true" : undefined}
                 readOnly={locked("previewDefaultWidth")}
-                aria-describedby={locked("previewDefaultWidth") ? `${scopeClass}-preview-width-desc` : undefined}
+                aria-invalid={widthError ? "true" : undefined}
+                aria-describedby={
+                  [locked("previewDefaultWidth") ? `${scopeClass}-preview-width-desc` : undefined, widthError ? `${scopeClass}-preview-width-error` : undefined]
+                    .filter(Boolean).join(" ") || undefined
+                }
                 onChange={event => {
                   if (locked("previewDefaultWidth")) return
-                  const parsed = Number(event.currentTarget.value)
-                  void handleUpdatePreference("previewDefaultWidth", parsed)
+                  const text = event.currentTarget.value
+                  setWidthDraft(text)
+                  setWidthError(validWidthDraftText(text, 280, 2560) === null ? t("ui.preview.widthRange") : null)
+                }}
+                onBlur={() => { void commitWidthDraft() }}
+                onKeyDown={event => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    void commitWidthDraft()
+                  }
                 }}
               />
               {locked("previewDefaultWidth") ? <span id={`${scopeClass}-preview-width-desc`} className="me-reason">{t("ui.locked")}</span> : null}
+              {widthError ? <span id={`${scopeClass}-preview-width-error`} role="alert" className="me-reason">{widthError}</span> : null}
             </div>
             <div className="me-field">
               <label htmlFor={`${scopeClass}-history-depth`}>{t("pref.historyDepth")}</label>

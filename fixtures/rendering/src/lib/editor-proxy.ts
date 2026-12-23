@@ -5,6 +5,7 @@ import type {
   PreferencesResult, ResolvedEditorPreferences, ToolCatalog, ToolCatalogEntry, UserPreferencePatch,
 } from "@alfredo-petri/morpheus/editor"
 import type { EditorState } from "@alfredo-petri/morpheus/editor"
+import type { DesignManifest } from "@alfredo-petri/morpheus/core"
 
 export interface EditorProxyConfig {
   readonly endpoint: string
@@ -21,6 +22,7 @@ interface SnapshotEnvelope {
   readonly sequence: number
   readonly state: EditorState
   readonly preferences: ResolvedEditorPreferences
+  readonly manifest?: DesignManifest
   readonly toolCatalog: { readonly entries: readonly ToolCatalogEntry[] }
 }
 
@@ -56,6 +58,7 @@ export class EditorProxy implements EditorSession {
     sequence: number
     state: EditorState
     preferences: ResolvedEditorPreferences
+    manifest?: DesignManifest
     toolCatalog: ToolCatalog
   }
   private readonly listeners = new Set<EditorSessionListener>()
@@ -69,6 +72,7 @@ export class EditorProxy implements EditorSession {
       sequence: envelope.sequence,
       state: freeze(envelope.state),
       preferences: freeze(envelope.preferences),
+      ...(envelope.manifest === undefined ? {} : { manifest: freeze(envelope.manifest) }),
       toolCatalog: catalogOf(envelope.toolCatalog.entries),
     }
     this.startEvents()
@@ -107,7 +111,8 @@ export class EditorProxy implements EditorSession {
     const state = freeze(envelope.state)
     const preferences = freeze(envelope.preferences)
     const toolCatalog = catalogOf(freeze(envelope.toolCatalog.entries))
-    this.current = { sequence: envelope.sequence, state, preferences, toolCatalog }
+    const manifest = envelope.manifest === undefined ? this.current.manifest : freeze(envelope.manifest)
+    this.current = { sequence: envelope.sequence, state, preferences, ...(manifest === undefined ? {} : { manifest }), toolCatalog }
     for (const listener of [...this.listeners]) {
       try {
         listener({ state, preferences })
@@ -178,6 +183,10 @@ export class EditorProxy implements EditorSession {
 
   toolCatalog(): ToolCatalog {
     return this.current.toolCatalog
+  }
+
+  get manifest(): DesignManifest | undefined {
+    return this.current.manifest
   }
 
   subscribe(listener: EditorSessionListener): () => void {

@@ -13,8 +13,10 @@ export function messageFor(messages, key, fallbackKey) {
     }
     return FALLBACK_TABLE["error.editor.config-invalid"] ?? "";
 }
-export function enumLabel(messages, value, fallbackKey = "error.editor.config-invalid") {
-    return messageFor(messages, `ui.value.${value}`, fallbackKey);
+export function enumLabel(messages, value) {
+    const table = messages;
+    const key = `ui.value.${value}`;
+    return table[key] ?? FALLBACK_TABLE[key] ?? value;
 }
 export function patternLabel(messages, labels, pattern) {
     return labels.patterns?.[pattern]?.label ?? (() => {
@@ -57,11 +59,6 @@ export function variantLabel(messages, labels, variant, pattern) {
 }
 export function labeledError(error, messages, locale, reason) {
     const code = typeof error === "string" ? error : error;
-    const key = `error.${code}`;
-    const table = messages;
-    if (table[key] !== undefined || FALLBACK_TABLE[key] !== undefined) {
-        return messageFor(messages, key);
-    }
     return formatDesignError({ code: code, path: [], reason: reason ?? {} }, messages, locale);
 }
 export function errorMessage(messages, code) {

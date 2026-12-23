@@ -1,6 +1,6 @@
 import type { EditorError, EditorMessages, HostManifestLabels } from "../../editor/index.ts";
 export declare function messageFor(messages: EditorMessages, key: string, fallbackKey?: string): string;
-export declare function enumLabel(messages: EditorMessages, value: string, fallbackKey?: string): string;
+export declare function enumLabel(messages: EditorMessages, value: string): string;
 export declare function patternLabel(messages: EditorMessages, labels: HostManifestLabels, pattern: string): string;
 export declare function controlLabel(messages: EditorMessages, labels: HostManifestLabels, pattern: string, control: string): string;
 export declare function sectionLabel(messages: EditorMessages, section: string): string;

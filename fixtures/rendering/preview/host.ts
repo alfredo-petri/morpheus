@@ -6,7 +6,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { createRequire } from "node:module"
 import { dirname, extname, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
-import type { DesignConfig, DesignContext } from "@alfredo-petri/morpheus/core"
+import type { DesignConfig, DesignContext, DesignManifest } from "@alfredo-petri/morpheus/core"
 import { referenceManifest } from "@alfredo-petri/morpheus/core"
 import { toCssText, toCssVariables } from "@alfredo-petri/morpheus/css"
 import type { EditorPreviewBinding } from "@alfredo-petri/morpheus/preview"
@@ -62,6 +62,7 @@ interface SnapshotEnvelope {
   readonly sequence: number
   readonly state: EditorState
   readonly preferences: ResolvedEditorPreferences
+  readonly manifest?: DesignManifest
   readonly toolCatalog: { readonly entries: readonly ToolCatalogEntry[] }
 }
 
@@ -301,6 +302,7 @@ ${bootstrap}
       sequence: ++tab.seq,
       state,
       preferences,
+      manifest: referenceManifest,
       toolCatalog: { entries: tab.session.toolCatalog().entries },
     }
     tab.envelope = envelope

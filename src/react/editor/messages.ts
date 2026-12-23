@@ -17,8 +17,10 @@ export function messageFor(messages: EditorMessages, key: string, fallbackKey?: 
   return FALLBACK_TABLE["error.editor.config-invalid"] ?? ""
 }
 
-export function enumLabel(messages: EditorMessages, value: string, fallbackKey = "error.editor.config-invalid"): string {
-  return messageFor(messages, `ui.value.${value}`, fallbackKey)
+export function enumLabel(messages: EditorMessages, value: string): string {
+  const table = messages as MessageTable
+  const key = `ui.value.${value}`
+  return table[key] ?? FALLBACK_TABLE[key] ?? value
 }
 
 export function patternLabel(messages: EditorMessages, labels: HostManifestLabels, pattern: string): string {
@@ -63,11 +65,6 @@ export function variantLabel(messages: EditorMessages, labels: HostManifestLabel
 
 export function labeledError(error: EditorError | string, messages: EditorMessages, locale: string, reason?: Readonly<Record<string, unknown>>): string {
   const code = typeof error === "string" ? error : error
-  const key = `error.${code}`
-  const table = messages as MessageTable
-  if (table[key] !== undefined || FALLBACK_TABLE[key] !== undefined) {
-    return messageFor(messages, key)
-  }
   return formatDesignError({ code: code as never, path: [], reason: reason ?? {} } as never, messages, locale)
 }
 

@@ -848,6 +848,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
   }
 
   return {
+    manifest,
     async execute(command, input, envelope) {
       if (!isEditorCommand(command)) {
         return deepFreeze({ ok: false, command, error: { code: "editor.invalid-command", reason: { reason: "unknown-command" } } })

@@ -791,6 +791,7 @@ export async function createEditorSession(ports) {
         return leave("session.dispose", { intent: "dispose", ...(confirmation === undefined ? {} : { decision: { confirmation } }) }, true);
     }
     return {
+        manifest,
         async execute(command, input, envelope) {
             if (!isEditorCommand(command)) {
                 return deepFreeze({ ok: false, command, error: { code: "editor.invalid-command", reason: { reason: "unknown-command" } } });

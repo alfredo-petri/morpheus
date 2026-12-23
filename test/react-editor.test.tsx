@@ -97,14 +97,16 @@ interface SessionOptions {
   readonly migrations?: EditorSessionPorts["migrations"]
   readonly policy?: PublicationPolicy
   readonly sessionId?: string
+  readonly manifest?: typeof referenceManifest
 }
 
 async function makeSession(options: SessionOptions = {}) {
   const clock = { now: () => new Date("2026-12-23T12:00:00.000Z") }
   const policy: PublicationPolicy = options.policy ?? { authorize: async () => ({ allowed: true }) }
   const repository = options.repository ?? createInMemoryDesignRepository()
+  const manifest = options.manifest ?? referenceManifest
   const publication = createDesignPublication({
-    repository, policy, clock, events: { deliver: async () => {} }, manifest: referenceManifest,
+    repository, policy, clock, events: { deliver: async () => {} }, manifest,
     ...(options.migrations === undefined ? {} : { migrations: options.migrations }),
   })
   if (options.savedDraft || options.published) {
@@ -121,7 +123,7 @@ async function makeSession(options: SessionOptions = {}) {
     }
   }
   const session = await createEditorSession({
-    publication, policy, clock, context, actor: "ana", sessionId: options.sessionId ?? "tab-1", capabilities, manifest: referenceManifest,
+    publication, policy, clock, context, actor: "ana", sessionId: options.sessionId ?? "tab-1", capabilities, manifest,
     ...(options.savedDraft || options.published ? {} : options.config === undefined ? {} : { initialConfig: options.config }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     ...(options.labels === undefined ? {} : { labels: options.labels }),
@@ -467,6 +469,122 @@ describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(session.state().dirty).toBe(true)
     expect(session.state().config?.activePattern).toBe("editorial")
+  })
+})
+
+describe("derived control limits and value labels (round 1 items 5, 6 and 13)", () => {
+  it("derives identity bounds from the schema and the active pattern without hardcoded bounds", async () => {
+    const manifest = {
+      patterns: referenceManifest.patterns.map(pattern =>
+        pattern.kind === "concrete" && pattern.id === "editorial"
+          ? { ...pattern, identity: { radius: { max: 10 } } }
+          : pattern),
+    }
+    const { session } = await makeSession({ config: profiles, manifest })
+    const view = await renderEditor(session)
+    const chroma = screen.getByLabelText("Brand chroma") as HTMLInputElement
+    expect(chroma.getAttribute("max")).toBe("0.5")
+    expect(chroma.getAttribute("min")).toBe("0")
+    expect((screen.getByLabelText("Brand lightness") as HTMLInputElement).getAttribute("max")).toBe("1")
+    expect((screen.getByLabelText("Brand hue") as HTMLInputElement).getAttribute("max")).toBe("359")
+    const space = screen.getByLabelText("Spacing unit") as HTMLInputElement
+    expect(space.getAttribute("min")).toBe("2")
+    expect(space.getAttribute("max")).toBe("16")
+    const radius = screen.getByLabelText("Corner radius") as HTMLInputElement
+    expect(radius.getAttribute("max")).toBe("10")
+    expect(radius.getAttribute("min")).toBe("0")
+    const motionDuration = screen.getByLabelText("Motion duration") as HTMLInputElement
+    expect(motionDuration.getAttribute("min")).toBe("0")
+    expect(motionDuration.getAttribute("max")).toBe("1000")
+    void view
+  })
+
+  it("keeps brand chroma 0.45 on focus and commits exactly one step per key", async () => {
+    const config = { ...profiles, identity: { ...profiles.identity, brand: { l: 0.55, c: 0.45, h: 220 } } }
+    const { session } = await makeSession({ config })
+    const view = await renderEditor(session)
+    const execute = vi.spyOn(session, "execute")
+    const chroma = screen.getByLabelText("Brand chroma") as HTMLInputElement
+    expect(chroma.value).toBe("0.45")
+    expect(chroma.getAttribute("max")).toBe("0.5")
+    chroma.focus()
+    expect(chroma.value).toBe("0.45")
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(0)
+    fireEvent.keyDown(chroma, { key: "ArrowRight" })
+    await waitFor(() => expect(session.state().config?.identity.brand.c).toBeCloseTo(0.451, 6))
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(1)
+  })
+
+  it("labels unknown choice values with their own ID in both languages and never uses the error fallback", async () => {
+    const manifest = {
+      patterns: referenceManifest.patterns.map(pattern =>
+        pattern.kind === "concrete" && pattern.id === "editorial"
+          ? {
+            ...pattern,
+            controls: {
+              ...pattern.controls,
+              motion: { kind: "choice" as const, values: ["bold", "calm"], default: "bold" },
+            },
+          }
+          : pattern),
+    }
+    const { session } = await makeSession({ config: { ...withActive(profiles, "product"), preferences: { ...profiles.preferences } }, manifest })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.textContent).toContain("Technical Editorial"))
+    fireEvent.change(selectWithOption(view.container, "Technical Editorial"), { target: { value: "editorial" } })
+    await waitFor(() => expect(session.state().config?.activePattern).toBe("editorial"))
+    for (const locale of ["en", "pt-BR"] as const) {
+      await act(async () => { await session.updatePreferences({ locale }) })
+      await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe(locale))
+      const bold = screen.getByLabelText("bold") as HTMLInputElement
+      const calm = screen.getByLabelText("calm") as HTMLInputElement
+      expect(bold).toBeTruthy()
+      expect(calm).toBeTruthy()
+      expect(bold.closest("fieldset")?.textContent).not.toMatch(/invalid|inválida/i)
+    }
+    expect(view.container.textContent).not.toMatch(/64|Reading width:.*invalid/i)
+  })
+
+  it("uses the raw id fallback for suspended numeric values instead of the invalid-configuration message", async () => {
+    const config = withActive(profiles, "product")
+    const { session } = await makeSession({ config })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.textContent).toContain("Suspended preferences"))
+    expect(view.container.textContent).not.toContain("The configuration is invalid.")
+    await act(async () => { await session.updatePreferences({ locale: "pt-BR" }) })
+    await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("pt-BR"))
+    expect(view.container.textContent).not.toContain("A configuração é inválida.")
+  })
+
+  it("keeps a local draft of the initial preview width until blur or Enter and associates the error", async () => {
+    const { session } = await makeSession({ config: profiles })
+    await renderEditor(session)
+    const input = screen.getByLabelText("Initial preview width") as HTMLInputElement
+    expect(input.value).toBe("768")
+    input.focus()
+    for (const value of ["1", "12", "128", "1280"]) {
+      fireEvent.change(input, { target: { value } })
+      expect(input.value).toBe(value)
+    }
+    expect(session.preferences().values.previewDefaultWidth).toBe(768)
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(session.preferences().values.previewDefaultWidth).toBe(1280))
+    expect(input.value).toBe("1280")
+    fireEvent.change(input, { target: { value: "9999" } })
+    expect(input.getAttribute("aria-invalid")).toBe("true")
+    let described = input.getAttribute("aria-describedby")
+    expect(described).toBeTruthy()
+    expect(document.getElementById(described!)?.textContent).toContain("280")
+    fireEvent.blur(input)
+    await act(async () => { await Promise.resolve() })
+    expect(input.value).toBe("9999")
+    expect(session.preferences().values.previewDefaultWidth).toBe(1280)
+    expect(input.getAttribute("aria-invalid")).toBe("true")
+    fireEvent.change(input, { target: { value: "1280" } })
+    expect(input.getAttribute("aria-invalid")).toBeNull()
+    fireEvent.blur(input)
+    await act(async () => { await Promise.resolve() })
+    expect(input.value).toBe("1280")
   })
 })
 

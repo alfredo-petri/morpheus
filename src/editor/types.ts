@@ -482,6 +482,8 @@ export type EditorSessionListener = (snapshot: {
 }) => void
 
 export interface EditorSession {
+  /** Frozen manifest captured when the session was created; optional for older host proxies. */
+  readonly manifest?: DesignManifest
   execute(command: string, input: unknown, envelope?: CommandEnvelope): Promise<ExecuteResult>
   state(): EditorState
   preferences(): ResolvedEditorPreferences

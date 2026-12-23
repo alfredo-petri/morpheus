@@ -460,6 +460,9 @@ export function formatDesignError(error, messages = editorMessages.en, locale = 
     if (typeof reason.minimum === "number" && Number.isFinite(reason.minimum)) {
         details.push(new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(reason.minimum));
     }
+    if (typeof reason.max === "number" && Number.isFinite(reason.max)) {
+        details.push(new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(reason.max));
+    }
     return details.length === 0 ? base : `${base} (${details.join(" / ")})`;
 }
 const messageFor = (messages, key, fallback = "") => {
