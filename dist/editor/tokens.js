@@ -47,7 +47,6 @@ export function validateConfirmationSecret(secret) {
     if (typeof secret !== "string")
         return { ok: false };
     let bytes = null;
-    let format;
     if (secret.startsWith("hex:")) {
         const value = secret.slice(4);
         if (value.length < 64 || value.length % 2 !== 0 || !HEX.test(value))
@@ -56,7 +55,6 @@ export function validateConfirmationSecret(secret) {
         for (let index = 0; index < value.length; index += 2) {
             bytes[index / 2] = Number.parseInt(value.slice(index, index + 2), 16);
         }
-        format = "hex";
     }
     else if (secret.startsWith("base64url:")) {
         const value = secret.slice(10);
@@ -66,9 +64,8 @@ export function validateConfirmationSecret(secret) {
         if (!bytes)
             return { ok: false };
         // Reject non-canonical encodings so invalid base64url strings are not accepted.
-        if (encodeBase64Url(bytes) !== value.replace(/=+$/, ""))
+        if (encodeBase64Url(bytes) !== value)
             return { ok: false };
-        format = "base64url";
     }
     else {
         return { ok: false };
@@ -77,15 +74,15 @@ export function validateConfirmationSecret(secret) {
         return { ok: false };
     if (new Set(bytes).size < 16)
         return { ok: false };
-    return { ok: true, bytes, format };
+    return { ok: true, bytes };
 }
-export function randomToken(bytes = 24) {
+function randomToken(bytes = 24) {
     const buffer = new Uint8Array(bytes);
     globalThis.crypto.getRandomValues(buffer);
     return encodeBase64Url(buffer);
 }
 /** Stable JSON serialization: object keys sorted recursively; arrays keep order. */
-export function stableStringify(value) {
+function stableStringify(value) {
     if (value === null)
         return "null";
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean")
@@ -99,16 +96,10 @@ export function stableStringify(value) {
     }
     return "null";
 }
-async function sha256(value) {
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(value));
+/** SHA-256 of the canonical JSON (sorted keys) of a binding. */
+export async function bindingHash(binding) {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(stableStringify(binding)));
     return encodeBase64Url(new Uint8Array(digest));
-}
-/** Canonical content hash: sorted object keys, stable JSON, SHA-256 base64url. */
-export async function contentHash(value) {
-    return sha256(stableStringify(value));
-}
-export async function bindingHash(parts) {
-    return sha256(stableStringify(parts));
 }
 function hmacKey(secret) {
     return globalThis.crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
@@ -170,66 +161,75 @@ function decodeSignedPayload(token) {
         return null;
     }
 }
-export function createTokenAuthority() {
+const refused = (failure) => ({ ok: false, failure });
+export function createTokenAuthority(mode) {
+    return mode.mode === "session" ? sessionAuthority() : hmacAuthority(mode.secret, mode.store);
+}
+function sessionAuthority() {
     const records = new Map();
     const prune = (now) => {
-        for (const [token, record] of records) {
+        for (const [token, record] of records)
             if (now >= record.expiresAt)
                 records.delete(token);
-        }
     };
     return {
-        async create(mode, binding, ttlMs, now) {
+        async issue(binding, ttlMs, now) {
             prune(now);
-            const jti = randomToken(18);
             const expiresAt = now + ttlMs;
-            if (mode.mode === "session") {
-                const token = createSessionToken(jti, expiresAt);
-                records.set(token, { jti, binding, expiresAt, consumed: false });
-                return { token, expiresAt };
-            }
-            return { token: await createSignedToken(mode.secret, jti, binding, expiresAt), expiresAt };
+            const token = createSessionToken(randomToken(18), expiresAt);
+            records.set(token, { binding, expiresAt, consumed: false });
+            return token;
         },
-        async consume(mode, token, binding, now) {
+        async check(token, binding, now) {
             prune(now);
-            if (mode.mode === "session") {
-                const payload = decodeSessionToken(token);
-                if (!payload)
-                    return { ok: false, failure: "stale" };
-                if (now >= payload.e)
-                    return { ok: false, failure: "expired" };
-                const record = records.get(token);
-                if (!record)
-                    return { ok: false, failure: "stale" };
-                if (record.binding !== binding)
-                    return { ok: false, failure: "stale" };
-                if (record.consumed)
-                    return { ok: false, failure: "reused" };
-                records.set(token, { ...record, consumed: true });
-                return { ok: true };
-            }
-            const parts = token.split(".");
-            if (parts.length !== 3 || parts[0] !== "v1")
-                return { ok: false, failure: "stale" };
+            const payload = decodeSessionToken(token);
+            if (!payload)
+                return refused("stale");
+            if (now >= payload.e)
+                return refused("expired");
+            const record = records.get(token);
+            if (!record || record.binding !== binding)
+                return refused("stale");
+            if (record.consumed)
+                return refused("reused");
+            return {
+                ok: true,
+                async redeem(at) {
+                    if (at >= record.expiresAt)
+                        return "expired";
+                    if (record.consumed)
+                        return "reused";
+                    record.consumed = true;
+                    return null;
+                },
+            };
+        },
+    };
+}
+function hmacAuthority(secret, store) {
+    return {
+        issue: (binding, ttlMs, now) => createSignedToken(secret, randomToken(18), binding, now + ttlMs),
+        async check(token, binding) {
             const payload = decodeSignedPayload(token);
             if (!payload)
-                return { ok: false, failure: "stale" };
-            const signature = decodeBase64Url(parts[2]);
-            if (!signature || encodeBase64Url(signature) !== parts[2])
-                return { ok: false, failure: "stale" };
-            if (!await verifySignature(mode.secret, parts[1], signature))
-                return { ok: false, failure: "stale" };
+                return refused("stale");
+            const [, encoded, signed] = token.split(".");
+            const signature = decodeBase64Url(signed);
+            if (!signature || encodeBase64Url(signature) !== signed)
+                return refused("stale");
+            if (!await verifySignature(secret, encoded, signature))
+                return refused("stale");
             if (payload.b !== binding)
-                return { ok: false, failure: "stale" };
-            const consumed = await mode.store.consume(payload.jti, { expiresAt: new Date(payload.e), now: new Date(now) });
-            if (!consumed) {
-                if (now >= payload.e)
-                    return { ok: false, failure: "expired" };
-                return { ok: false, failure: "reused" };
-            }
-            if (now >= payload.e)
-                return { ok: false, failure: "expired" };
-            return { ok: true };
+                return refused("stale");
+            return {
+                ok: true,
+                async redeem(at) {
+                    const consumed = await store.consume(payload.jti, { expiresAt: new Date(payload.e), now: new Date(at) });
+                    if (at >= payload.e)
+                        return "expired";
+                    return consumed === true ? null : "reused";
+                },
+            };
         },
     };
 }

@@ -1,5 +1,5 @@
 import type { DesignError, MigrationError, PresetError, ErrorCode } from "../core/types.ts";
-import type { EditorErrorCode, EditorPreferenceKey } from "./types.ts";
+import type { EditorErrorCode } from "./types.ts";
 declare const en: {
     readonly "error.schema.invalid": "The value does not match the expected schema.";
     readonly "error.schema.unsupported-version": "The stored data uses a version newer than this library supports.";
@@ -111,7 +111,5 @@ export type EditorMessages = Readonly<Record<keyof typeof en, string>>;
 export declare const editorMessages: Readonly<Record<"en" | "pt-BR", EditorMessages>>;
 /** Localized text for one structured design, migration or preset error; never echoes free text. */
 export declare function formatDesignError(error: DesignError | MigrationError | PresetError, messages?: EditorMessages, locale?: string): string;
-export declare const messageFor: (messages: EditorMessages, key: string, fallback?: string) => string;
 export declare const errorMessage: (messages: EditorMessages, code: EditorErrorCode | ErrorCode | string, fallback?: EditorErrorCode) => string;
-export declare const preferenceKeyMessage: (messages: EditorMessages, key: EditorPreferenceKey) => string;
 export {};

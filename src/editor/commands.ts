@@ -52,8 +52,6 @@ const inputSchemas = {
   "design.migrate": z.strictObject({}),
 } as const
 
-type SchemaMap = typeof inputSchemas
-
 const ACTIONS: Readonly<Record<EditorCommand, readonly PublicationAction[]>> = {
   "design.options": ["draft.read", "published.read"],
   "design.state": ["draft.read", "published.read"],
@@ -145,17 +143,16 @@ export const ORDERED_COMMANDS: readonly EditorCommand[] = [
   "design.applyPreset", "design.publish", "design.restore", "design.migrate",
 ]
 
-const definitions: CommandDefinition[] = ORDERED_COMMANDS.map(name => ({
+// Frozen: the session authorizes with these action lists.
+export const DESIGN_COMMANDS: readonly CommandDefinition[] = Object.freeze(ORDERED_COMMANDS.map(name => Object.freeze({
   name,
   input: inputSchemas[name] as unknown as CommandDefinition["input"],
   envelope: ENVELOPE_SCHEMA,
-  actions: [...ACTIONS[name]],
+  actions: Object.freeze([...ACTIONS[name]]),
   risk: RISK[name],
   sensitive: SENSITIVE[name],
-  variants: [...VARIANTS[name]],
-}))
-
-export const DESIGN_COMMANDS: readonly CommandDefinition[] = Object.freeze(definitions)
+  variants: Object.freeze([...VARIANTS[name]]),
+})))
 
 const commandByName = new Map(DESIGN_COMMANDS.map(definition => [definition.name, definition]))
 
@@ -197,9 +194,7 @@ export function commandOfToolName(name: string): EditorCommand | undefined {
   return found?.[0]
 }
 
-export const DESIGN_TOOL_NAMES: readonly DesignToolName[] = ORDERED_COMMANDS.map(toolNameOf)
-
-export type McpInputSchemaMap = SchemaMap
+export const DESIGN_TOOL_NAMES: readonly DesignToolName[] = Object.freeze(ORDERED_COMMANDS.map(toolNameOf))
 
 /** Strict MCP input schema: command fields plus the optional envelope fields. */
 export function mcpInputSchema(command: EditorCommand): z.ZodType {
@@ -208,21 +203,18 @@ export function mcpInputSchema(command: EditorCommand): z.ZodType {
   return z.strictObject(shape)
 }
 
-export function envelopeFromArgs(args: unknown): { readonly ok: true; readonly input: unknown; readonly envelope: CommandEnvelope } | { readonly ok: false; readonly issues: unknown } {
-  if (typeof args !== "object" || args === null || Array.isArray(args)) return { ok: false, issues: "input" }
-  const record = { ...(args as Record<string, unknown>) }
-  const confirmation = record.confirmation
-  const discard = record.discard
-  delete record.confirmation
-  delete record.discard
-  const parsed = ENVELOPE_SCHEMA.safeParse({ ...(confirmation === undefined ? {} : { confirmation }), ...(discard === undefined ? {} : { discard }) })
-  if (!parsed.success) return { ok: false, issues: parsed.error.issues }
-  return { ok: true, input: record, envelope: parsed.data }
+/** Splits flat MCP arguments into command input and envelope; `execute` validates both. */
+export function splitEnvelope(args: unknown): { readonly input: unknown; readonly envelope: CommandEnvelope } {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return { input: args, envelope: {} }
+  const { confirmation, discard, ...input } = args as Record<string, unknown>
+  return {
+    input,
+    envelope: { ...(confirmation === undefined ? {} : { confirmation }), ...(discard === undefined ? {} : { discard }) } as CommandEnvelope,
+  }
 }
 
-export function isSensitiveVariant(command: EditorCommand, variant: ToolVariantId): boolean {
-  if (variant === "replace" || variant === "withLosses" || variant === "publish") return true
-  return false
+export function isSensitiveVariant(variant: ToolVariantId): boolean {
+  return variant === "replace" || variant === "withLosses" || variant === "publish"
 }
 
 export function variantForInput(command: EditorCommand, input: CommandInputs[EditorCommand]): ToolVariantId {
@@ -264,7 +256,7 @@ export function buildToolCatalog(tools?: ToolConfiguration): ToolCatalog {
     const toolName = toolNameOf(definition.name)
     const commandEnabled = enabled === undefined || enabled.includes(toolName)
     const variants: ToolVariantAvailability[] = definition.variants.map(variant => {
-      const sensitive = isSensitiveVariant(definition.name, variant)
+      const sensitive = isSensitiveVariant(variant)
       const configured = commandEnabled && sensitiveConfigured(definition.name, variant, tools)
       const dependsOnPlan = variant === "withLosses"
       const available = configured && !dependsOnPlan
@@ -296,19 +288,7 @@ export function variantConfigured(catalog: ToolCatalog, command: EditorCommand, 
   return entry?.variants.find(candidate => candidate.id === variant)?.configured === true
 }
 
-export function variantSensitive(command: EditorCommand, variant: ToolVariantId): boolean {
-  return isSensitiveVariant(command, variant)
-}
-
-export { parsedInputSchema as inputSchemaFor }
-
-function parsedInputSchema(command: EditorCommand): z.ZodType {
-  return inputSchemas[command] as z.ZodType
-}
-
 /** Convert the strict MCP input schema of a command to an exportable JSON Schema. */
 export function inputJsonSchema(command: EditorCommand): Readonly<Record<string, unknown>> {
   return z.toJSONSchema(mcpInputSchema(command)) as Readonly<Record<string, unknown>>
 }
-
-export { inputSchemas as commandInputSchemas }

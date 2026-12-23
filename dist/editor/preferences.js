@@ -17,7 +17,6 @@ const USER_KEYS = [
     "locale", "theme", "motion", "editorDensity", "editorPanel", "previewTheme", "previewMotion",
     "previewDefaultWidth", "previewCompare", "historyDepth", "undoAfterSave", "leaveWithUnsaved",
 ];
-const USER_EDITABLE_KEYS = USER_KEYS;
 const themeSchema = z.enum(["light", "dark", "system", "inherit"]);
 const motionSchema = z.enum(["full", "reduced", "system"]);
 const densitySchema = z.enum(["comfortable", "compact"]);
@@ -219,7 +218,7 @@ function normalizeLabels(labels) {
     };
 }
 /** Effective catalogs: built-ins plus host additions completed from the base catalog. */
-export function buildCatalogs(base, added, onMissing) {
+function buildCatalogs(base, added, onMissing) {
     const all = {
         en: editorMessages.en,
         "pt-BR": editorMessages["pt-BR"],
@@ -302,10 +301,6 @@ export function resolveEditorPreferences(input) {
     const effectiveCatalogs = buildCatalogs(base, catalogsInspection.raw, missing => {
         diagnostics.push({ code: "locale-fallback", layer: "host", option: "locale", reason: { keys: [...missing] } });
     });
-    // Ensure a completed host catalog reflects the host language itself.
-    if (hostLocale !== "en" && hostLocale !== "pt-BR" && Object.hasOwn(catalogsInspection.raw, hostLocale)) {
-        // Already completed above; nothing else to do.
-    }
     const rawValues = { ...DEFAULT_VALUES, locale: hostLocale };
     for (const key of HOST_KEYS) {
         if (key === "locale")
@@ -429,98 +424,20 @@ function failure(option, issue) {
         },
     });
 }
-/** Validated explicit user-layer keys, or empty when the layer is structurally invalid (discarded whole). */
-export function extractValidUserLayer(raw, lockedOptions) {
-    const result = parseLayer(raw, "user", USER_KEYS, [...lockedOptions]);
-    if (!result.ok)
-        return {};
-    const values = {};
-    for (const key of USER_EDITABLE_KEYS) {
-        if (lockedOptions.includes(key))
-            continue;
-        if (result.values[key] !== undefined)
-            values[key] = result.values[key];
-    }
-    return values;
+/**
+ * User layer of a new session: every unlocked key with its resolved value, then the keys the user
+ * chose, even when they resolved to a fallback. A structurally invalid layer is discarded whole.
+ */
+export function initialUserLayer(raw, resolved) {
+    const locked = resolved.lockedOptions;
+    const chosen = parseLayer(raw, "user", USER_KEYS, locked);
+    const unlocked = USER_KEYS.filter(key => !locked.includes(key)).map(key => [key, resolved.values[key]]);
+    return { ...Object.fromEntries(unlocked), ...(chosen.ok ? chosen.values : {}) };
 }
-/** Exported for the session's queue validation of one user patch. */
-export function validateUserPatch(patch, context) {
-    if (!isRecord(patch))
-        return { ok: false, reason: { layer: "user", issue: "layer-invalid" } };
-    const locked = inspectLocked(context.lockedOptions);
-    if (!locked)
-        return { ok: false, reason: { layer: "user", issue: "locked-options" } };
-    const clean = {};
-    for (const [key, value] of Object.entries(patch)) {
-        if (!ALL_KEYS.includes(key))
-            return { ok: false, reason: { layer: "user", issue: "unknown-key", key } };
-        const option = key;
-        if (!USER_EDITABLE_KEYS.includes(option)) {
-            return { ok: false, option, reason: { layer: "user", issue: "out-of-scope" } };
-        }
-        if (locked.includes(option))
-            return { ok: false, option, reason: { layer: "user", issue: "locked" } };
-        if (option === "previewWidths")
-            return { ok: false, option, reason: { layer: "user", issue: "out-of-scope" } };
-        const parsed = parseKey(option, value);
-        if (!parsed.ok)
-            return { ok: false, option, reason: { layer: "user", issue: parsed.issue } };
-        clean[option] = parsed.value;
-    }
-    const current = resolveEditorPreferences({
-        host: context.host,
-        ...(context.organization === undefined ? {} : { organization: context.organization }),
-        ...(context.user === undefined ? {} : { user: context.user }),
-        ...(context.lockedOptions === undefined ? {} : { lockedOptions: context.lockedOptions }),
-        ...(context.catalogs === undefined ? {} : { catalogs: context.catalogs }),
-        ...(context.systemReducedMotion === undefined ? {} : { systemReducedMotion: context.systemReducedMotion }),
-        ...(context.inheritedTheme === undefined ? {} : { inheritedTheme: context.inheritedTheme }),
-        ...(context.labels === undefined ? {} : { labels: context.labels }),
-    });
-    if (!current.ok) {
-        if (current.error.code === "editor.session-expired")
-            return { ok: false, reason: current.error.reason };
-        return { ok: false, ...(current.error.option ? { option: current.error.option } : {}), reason: current.error.reason };
-    }
-    // Build the normalized user layer for the unlocked keys: current resolved values, the
-    // session's user layer and then the patch. Locked keys belong to host/organization layers
-    // and are never synthesized into the user layer or handed to persistUser.
-    const lockedKeys = new Set(locked);
-    const baseUser = {};
-    for (const key of USER_EDITABLE_KEYS) {
-        if (lockedKeys.has(key))
-            continue;
-        baseUser[key] = current.value.values[key];
-    }
-    if (isRecord(context.user)) {
-        for (const key of USER_EDITABLE_KEYS) {
-            if (lockedKeys.has(key))
-                continue;
-            if (Object.hasOwn(context.user, key))
-                baseUser[key] = context.user[key];
-        }
-    }
-    for (const [key, value] of Object.entries(clean)) {
-        if (lockedKeys.has(key))
-            continue;
-        baseUser[key] = value;
-    }
-    const normalizedUser = baseUser;
-    const accepted = resolveEditorPreferences({
-        host: context.host,
-        ...(context.organization === undefined ? {} : { organization: context.organization }),
-        user: normalizedUser,
-        ...(context.lockedOptions === undefined ? {} : { lockedOptions: context.lockedOptions }),
-        ...(context.catalogs === undefined ? {} : { catalogs: context.catalogs }),
-        ...(context.systemReducedMotion === undefined ? {} : { systemReducedMotion: context.systemReducedMotion }),
-        ...(context.inheritedTheme === undefined ? {} : { inheritedTheme: context.inheritedTheme }),
-        ...(context.labels === undefined ? {} : { labels: context.labels }),
-    });
-    if (!accepted.ok) {
-        if (accepted.error.code === "editor.session-expired")
-            return { ok: false, reason: accepted.error.reason };
-        return { ok: false, ...(accepted.error.option ? { option: accepted.error.option } : {}), reason: accepted.error.reason };
-    }
-    // The normalized user value keeps the chosen locale even when its catalog is missing.
-    return { ok: true, patch: clean, user: deepFreeze(normalizedUser) };
+/** Validates one user patch against the user scope and the locked options. */
+export function parseUserPatch(patch, locked) {
+    const parsed = parseLayer(patch ?? null, "user", USER_KEYS, locked);
+    if (parsed.ok)
+        return { ok: true, patch: parsed.values };
+    return { ok: false, ...(parsed.option ? { option: parsed.option } : {}), reason: { layer: "user", issue: parsed.issue, ...(parsed.extra ?? {}) } };
 }

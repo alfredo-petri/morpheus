@@ -465,13 +465,7 @@ export interface EditorSessionPorts {
     readonly initialConfig?: unknown;
     readonly telemetry?: (event: TelemetryReasonEvent) => void;
 }
-export interface TelemetryReasonEvent {
-    readonly command: string;
-    readonly outcome: string;
-    readonly durationMs: number;
-    readonly reason?: TelemetryReason;
-    readonly discardedDirty?: boolean;
-}
+export type TelemetryReasonEvent = TelemetryEvent;
 export type EditorSessionListener = (snapshot: {
     readonly state: EditorState;
     readonly preferences: ResolvedEditorPreferences;

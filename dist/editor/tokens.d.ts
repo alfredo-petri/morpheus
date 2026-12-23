@@ -2,46 +2,27 @@ import type { ConfirmationStore } from "./types.ts";
 export type SecretCheck = {
     readonly ok: true;
     readonly bytes: Uint8Array;
-    readonly format: "hex" | "base64url";
 } | {
     readonly ok: false;
 };
 /** Validate the host HMAC secret: explicit prefix, at least 32 decoded bytes and 16 distinct byte values. */
 export declare function validateConfirmationSecret(secret: unknown): SecretCheck;
-export declare function randomToken(bytes?: number): string;
-/** Stable JSON serialization: object keys sorted recursively; arrays keep order. */
-export declare function stableStringify(value: unknown): string;
-/** Canonical content hash: sorted object keys, stable JSON, SHA-256 base64url. */
-export declare function contentHash(value: unknown): Promise<string>;
-export declare function bindingHash(parts: {
+/** Everything a confirmation is bound to; the proof only holds while all of it is the same. */
+export interface TokenBinding {
     readonly kind: "command" | "leave";
-    readonly sessionKey: {
+    readonly session: {
         readonly organization: string;
         readonly surface: string;
         readonly actor: string;
         readonly sessionId: string;
     };
-    readonly command?: string;
-    readonly input?: unknown;
-    readonly state: {
-        readonly draftVersion: number | null;
-        readonly head: number | null;
-        readonly config: unknown;
-        readonly manifest?: string;
-        readonly summary?: string;
-        readonly presented?: string;
-    };
+    readonly manifest: unknown;
     readonly localRevision: number;
-    readonly intent?: string;
-}): Promise<string>;
-export interface TokenRecord {
-    readonly token: string;
-    readonly jti: string;
-    readonly bindingHash: string;
-    readonly expiresAt: number;
-    readonly consumed: boolean;
-    readonly expiresAtLabel: string;
+    /** What the actor asked for and was shown. */
+    readonly presented: unknown;
 }
+/** SHA-256 of the canonical JSON (sorted keys) of a binding. */
+export declare function bindingHash(binding: TokenBinding): Promise<string>;
 export type TokenFailure = "expired" | "stale" | "reused";
 export type ChallengeMode = {
     readonly mode: "session";
@@ -50,16 +31,17 @@ export type ChallengeMode = {
     readonly secret: Uint8Array;
     readonly store: ConfirmationStore;
 };
+/** A token that belongs to this session and state; redeeming it is the single, atomic use. */
+export type TokenCheck = {
+    readonly ok: true;
+    readonly redeem: (now: number) => Promise<TokenFailure | null>;
+} | {
+    readonly ok: false;
+    readonly failure: TokenFailure;
+};
 export interface TokenAuthority {
-    create(mode: ChallengeMode, binding: string, ttlMs: number, now: number): Promise<{
-        readonly token: string;
-        readonly expiresAt: number;
-    }>;
-    consume(mode: ChallengeMode, token: string, binding: string, now: number): Promise<{
-        readonly ok: true;
-    } | {
-        readonly ok: false;
-        readonly failure: TokenFailure;
-    }>;
+    issue(binding: string, ttlMs: number, now: number): Promise<string>;
+    /** Verifies the token without spending it, so the caller can still stop before the proof is consumed. */
+    check(token: string, binding: string, now: number): Promise<TokenCheck>;
 }
-export declare function createTokenAuthority(): TokenAuthority;
+export declare function createTokenAuthority(mode: ChallengeMode): TokenAuthority;

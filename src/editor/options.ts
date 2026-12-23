@@ -1,7 +1,7 @@
 import { deepFreeze, own } from "../core/own.ts"
 import { resolveDesign } from "../core/resolve.ts"
 import { configSchema, parse } from "../core/schema.ts"
-import type { ConcretePattern, ControlValue, DesignConfig, PatternDefinition } from "../core/types.ts"
+import type { ControlValue, DesignConfig } from "../core/types.ts"
 import { effectiveControls } from "../core/validate.ts"
 import type {
   DesignOptions,
@@ -159,5 +159,3 @@ export function designOptions(input: DesignInput): OptionsResult {
   }
   return deepFreeze({ ok: true, value })
 }
-
-export type { PatternDefinition, ConcretePattern }

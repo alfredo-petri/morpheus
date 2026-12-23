@@ -186,6 +186,12 @@ export interface DesignPublication {
     readonly preset: PresetInput["preset"]
     readonly mode: PresetInput["mode"]
     readonly expectedDraftVersion: number | null
+    /**
+     * Result of the preset that the caller already computed and the actor confirmed. It is validated
+     * and written as given, without reading the registry again. Trusted host code only: never take it
+     * from a request, because `preset.apply` is the only permission asked.
+     */
+    readonly result?: DesignConfig
   }): Promise<PublicationResult<DesignDraft>>
   publish(request: SessionRequest & {
     readonly capabilities: HostCapabilities

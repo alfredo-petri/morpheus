@@ -1,4 +1,4 @@
-import { commandOfToolName, DESIGN_COMMANDS, envelopeFromArgs } from "../editor/commands.ts"
+import { commandOfToolName, DESIGN_COMMANDS, splitEnvelope } from "../editor/commands.ts"
 import { editorMessages, errorMessage, type EditorMessages } from "../editor/messages.ts"
 import type { DesignToolName, EditorCommand, ExecuteResult, ToolCatalog } from "../editor/index.ts"
 import type { PublicationAction } from "../publication/index.ts"
@@ -9,7 +9,6 @@ import type {
   DesignToolSummary,
   RegisterDesignToolsOptions,
   SessionLookup,
-  SessionResolution,
   ToolDiscoveryFilter,
   ToolResult,
 } from "./types.ts"
@@ -33,41 +32,11 @@ function localizedResult(result: ExecuteResult, messages: EditorMessages): ToolR
   }
 }
 
-function resolutionFailure(command: EditorCommand, status: "expired" | "denied", messages: EditorMessages): ToolResult {
-  const actions = COMMAND_ACTIONS.get(command) ?? []
-  const error = status === "expired"
-    ? { code: "editor.session-expired" as const, reason: { writeDelivered: false } }
-    : { code: "publication.unauthorized" as const, reason: { action: actions[0]! } }
-  return {
-    content: [{ type: "text", text: errorMessage(messages, error.code, "editor.config-invalid") }],
-    structuredContent: { ok: false, command, error },
-    isError: true,
-  }
-}
+type Refused = Extract<ExecuteResult, { readonly ok: false }>["error"]
 
-type SessionLookupOutcome =
-  | { readonly ok: true; readonly resolution: SessionResolution }
-  | { readonly ok: false }
-
-/** Session lookup failures stay distinct from access denial and never echo the original message. */
-async function resolveSession(options: RegisterDesignToolsOptions, lookup: SessionLookup): Promise<SessionLookupOutcome> {
-  try {
-    return { ok: true, resolution: await options.session(lookup) }
-  } catch {
-    return { ok: false }
-  }
-}
-
-function infrastructureFailure(command: EditorCommand, messages: EditorMessages): ToolResult {
-  const error = {
-    code: "editor.infrastructure-failed" as const,
-    reason: { source: "policy" as const, phase: "authorize" as const },
-  }
-  return {
-    content: [{ type: "text", text: errorMessage(messages, error.code, "editor.config-invalid") }],
-    structuredContent: { ok: false, command, error },
-    isError: true,
-  }
+/** Typed refusal without a usable session, in the language the host fixed at registration. */
+function refusal(command: EditorCommand, error: Pick<Refused, "code" | "reason">, messages: EditorMessages): ToolResult {
+  return localizedResult({ ok: false, command, error } as ExecuteResult, messages)
 }
 
 /** Visible canonical names for discovery; shared catalog logic, never reads storage. */
@@ -99,21 +68,20 @@ export async function registerDesignTools(server: DesignMcpServer, options: Regi
         ...(extra?.authInfo === undefined ? {} : { authInfo: extra.authInfo }),
         ...(extra?.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
       }
-      const outcome = await resolveSession(options, lookup)
-      if (!outcome.ok) return infrastructureFailure(canonical, fallbackMessages)
-      const resolution = outcome.resolution
-      if (resolution.status !== "valid") return resolutionFailure(canonical, resolution.status, fallbackMessages)
-      const parsed = envelopeFromArgs(args)
-      if (!parsed.ok) {
-        const result = {
-          ok: false,
-          command: canonical,
-          error: { code: "schema.invalid", reason: { issue: "invalid-arguments" } },
-        } as ExecuteResult
-        return localizedResult(result, resolution.session.preferences().messages)
+      try {
+        const resolution = await options.session(lookup)
+        if (resolution?.status === "valid") {
+          const { input, envelope } = splitEnvelope(args)
+          const result = await resolution.session.execute(canonical, input, envelope)
+          return localizedResult(result, resolution.session.preferences().messages)
+        }
+        return resolution?.status === "expired"
+          ? refusal(canonical, { code: "editor.session-expired", reason: { writeDelivered: false } }, fallbackMessages)
+          : refusal(canonical, { code: "publication.unauthorized", reason: { action: COMMAND_ACTIONS.get(canonical)![0]! } }, fallbackMessages)
+      } catch {
+        // A failing session lookup or session is a host failure, not a denial, and its message stays here.
+        return refusal(canonical, { code: "editor.infrastructure-failed", reason: { source: "policy", phase: "authorize" } }, fallbackMessages)
       }
-      const result = await resolution.session.execute(canonical, parsed.input, parsed.envelope)
-      return localizedResult(result, resolution.session.preferences().messages)
     })
   }
 
@@ -125,11 +93,13 @@ export async function registerDesignTools(server: DesignMcpServer, options: Regi
         ...(request.authInfo === undefined ? {} : { authInfo: request.authInfo }),
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
       }
-      const outcome = await resolveSession(options, lookup)
-      if (!outcome.ok) return toolNames.filter(name => !CANONICAL.has(name))
-      const resolution = outcome.resolution
-      if (resolution.status !== "valid") return toolNames.filter(name => !CANONICAL.has(name))
-      const visible = visibleNames(resolution.session.toolCatalog())
+      let visible = new Set<string>()
+      try {
+        const resolution = await options.session(lookup)
+        if (resolution?.status === "valid") visible = visibleNames(resolution.session.toolCatalog())
+      } catch {
+        // Without a session only the foreign tools are listed.
+      }
       return toolNames.filter(name => !CANONICAL.has(name) || visible.has(name))
     }
     server.registerToolDiscoveryFilter!(filter)

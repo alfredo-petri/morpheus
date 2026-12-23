@@ -1,6 +1,6 @@
 import { deepFreeze } from "../core/own.ts"
 import type { DesignError, MigrationError, PresetError, ErrorCode } from "../core/types.ts"
-import type { EditorErrorCode, EditorPreferenceKey } from "./types.ts"
+import type { EditorErrorCode } from "./types.ts"
 
 const en = {
   "error.schema.invalid": "The value does not match the expected schema.",
@@ -243,7 +243,7 @@ export function formatDesignError(
   return details.length === 0 ? base : `${base} (${details.join(" / ")})`
 }
 
-export const messageFor = (messages: EditorMessages, key: string, fallback = ""): string => {
+const messageFor = (messages: EditorMessages, key: string, fallback = ""): string => {
   const internal = messages as Record<string, string | undefined>
   return internal[key] ?? fallback
 }
@@ -253,6 +253,3 @@ export const errorMessage = (
   code: EditorErrorCode | ErrorCode | string,
   fallback: EditorErrorCode = "editor.config-invalid",
 ): string => messageFor(messages, `error.${code}`, messageFor(messages, `error.${fallback}`))
-
-export const preferenceKeyMessage = (messages: EditorMessages, key: EditorPreferenceKey): string =>
-  messageFor(messages, `pref.${key}`, key)

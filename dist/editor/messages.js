@@ -229,9 +229,8 @@ export function formatDesignError(error, messages = editorMessages.en, locale = 
     }
     return details.length === 0 ? base : `${base} (${details.join(" / ")})`;
 }
-export const messageFor = (messages, key, fallback = "") => {
+const messageFor = (messages, key, fallback = "") => {
     const internal = messages;
     return internal[key] ?? fallback;
 };
 export const errorMessage = (messages, code, fallback = "editor.config-invalid") => messageFor(messages, `error.${code}`, messageFor(messages, `error.${fallback}`));
-export const preferenceKeyMessage = (messages, key) => messageFor(messages, `pref.${key}`, key);

@@ -1,5 +1,5 @@
 import { deepFreeze } from "../core/own.ts"
-import { DESIGN_COMMANDS, inputJsonSchema, toolNameOf } from "../editor/commands.ts"
+import { DESIGN_COMMANDS, DESIGN_TOOL_NAMES, inputJsonSchema, toolNameOf } from "../editor/commands.ts"
 import type { DesignToolName } from "../editor/index.ts"
 import { generatedSkill } from "./skill.generated.ts"
 import type { DesignSkill, DesignToolDefinition } from "./types.ts"
@@ -31,7 +31,7 @@ export const designSkill: DesignSkill = deepFreeze({
   content: generatedSkill.content,
 })
 
-export const DESIGN_TOOL_NAMES: readonly DesignToolName[] = deepFreeze(DESIGN_COMMANDS.map(definition => toolNameOf(definition.name)))
+export { DESIGN_TOOL_NAMES }
 
 export const DESIGN_TOOL_CATALOG: readonly DesignToolDefinition[] = deepFreeze(DESIGN_COMMANDS.map(definition => {
   const name = toolNameOf(definition.name)

@@ -1,5 +1,5 @@
 import { deepFreeze } from "../core/own.js";
-import { DESIGN_COMMANDS, inputJsonSchema, toolNameOf } from "../editor/commands.js";
+import { DESIGN_COMMANDS, DESIGN_TOOL_NAMES, inputJsonSchema, toolNameOf } from "../editor/commands.js";
 import { generatedSkill } from "./skill.generated.js";
 const DESCRIPTIONS = {
     design_options: "Read the applicable design options, disabled values with reasons and suspended choices (design.options).",
@@ -26,7 +26,7 @@ export const designSkill = deepFreeze({
     description: generatedSkill.description,
     content: generatedSkill.content,
 });
-export const DESIGN_TOOL_NAMES = deepFreeze(DESIGN_COMMANDS.map(definition => toolNameOf(definition.name)));
+export { DESIGN_TOOL_NAMES };
 export const DESIGN_TOOL_CATALOG = deepFreeze(DESIGN_COMMANDS.map(definition => {
     const name = toolNameOf(definition.name);
     return {

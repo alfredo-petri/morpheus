@@ -24,8 +24,8 @@ import {
   seedPublished,
   spyRepository,
 } from "./editor-helpers.ts"
-import { context, capabilities, profiles } from "./fixtures.ts"
-import { referenceManifest, resolveDesign } from "../src/core/index.ts"
+import { context, capabilities, identity, profiles } from "./fixtures.ts"
+import type { DesignConfig } from "../src/core/index.ts"
 
 function sdkAdapter(server: McpServer): DesignMcpServer {
   return {
@@ -433,50 +433,104 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
     }
   })
 
-  it("executes all 18 canonical commands through the real SDK 2.6.0 server", async () => {
-    const inputs: Record<string, Record<string, unknown>> = {
-      design_options: {},
-      design_state: {},
-      design_compare: { from: 1, to: "head" },
-      design_revisions: { limit: 5 },
-      design_revision: { number: 1 },
-      design_set_identity: {},
-      design_set_pattern: { pattern: "editorial", version: "1.0.0" },
-      design_set_control: { control: "readingWidth", value: 70 },
-      design_set_section: { section: "notes", variant: "list" },
-      design_reset: {},
-      design_undo: {},
-      design_redo: {},
-      design_reload: { discard: true },
-      design_save: {},
-      design_apply_preset: { preset: { id: "editorial-focus", version: "1.0.0" }, mode: "merge", discard: true },
-      design_publish: {},
-      design_restore: { revision: 1 },
-      design_migrate: {},
+  it("executes all 18 canonical commands through the real SDK 2.6.0 server with the expected result of each", async () => {
+    const width = (readingWidth: number): DesignConfig => ({ ...profiles, preferences: { ...profiles.preferences, editorial: { controls: { readingWidth } } } })
+    /** Revision 1 holds 72 and revision 2 holds 64; `draft` leaves 66 in an open draft (version 5). */
+    async function seed(start: "head" | "draft") {
+      const { repository, service } = await seedPublished()
+      const request = { context, actor: "ana" }
+      expect((await service.saveDraft({ ...request, config: width(64), expectedDraftVersion: 2 })).ok).toBe(true)
+      expect((await service.publish({ ...request, capabilities, expectedHead: 1, expectedDraftVersion: 3 })).ok).toBe(true)
+      if (start === "draft") expect((await service.saveDraft({ ...request, config: width(66), expectedDraftVersion: 4 })).ok).toBe(true)
+      return repository
     }
-    const { session } = await makeEditor({ repository: await seedDraft() })
-    const world = await startWorld({ session, hideDisabled: false })
+    const edited = (config: DesignConfig, extra: Record<string, unknown> = {}) => ({ origin: "draft", config, dirty: true, localRevision: 1, canUndo: true, ...extra })
+    const stored = (config: DesignConfig, draftVersion: number, extra: Record<string, unknown> = {}) =>
+      ({ origin: "draft", head: 2, draft: { draftVersion, open: true }, config, baseline: config, dirty: false, ...extra })
+    const change = (before: number, after: number) => ({ path: ["preferences", "editorial", "controls", "readingWidth"], kind: "changed", before, after, effective: true })
+    interface Case {
+      readonly args: Record<string, unknown>
+      readonly start?: "head"
+      /** Local edits made before the call. */
+      readonly edits?: readonly (readonly [string, unknown])[]
+      readonly value: unknown
+      readonly challenge?: unknown
+    }
+    const edit = ["design.setControl", { control: "readingWidth", value: 70 }] as const
+    const radius = { ...identity, radius: 8 }
+    const cases: Record<DesignToolName, Case> = {
+      design_options: { args: {}, value: { controls: { readingWidth: { kind: "range", effective: 66, stored: 66, unit: "ch" } }, sections: { notes: { effective: "list" } } } },
+      design_state: { args: {}, value: { ...stored(width(66), 5), published: { revision: 2, config: width(64) }, localRevision: 0 } },
+      design_compare: { args: { from: 1, to: 2 }, value: [change(72, 64)] },
+      design_revisions: { args: { limit: 5 }, value: [{ number: 2, previous: 1 }, { number: 1, previous: null }] },
+      design_revision: { args: { number: 1 }, value: { number: 1, config: profiles, actor: "ana" } },
+      design_set_identity: { args: { identity: radius }, value: edited({ ...width(66), identity: radius }) },
+      design_set_pattern: { args: { pattern: "product", version: "1.0.0" }, value: edited({ ...width(66), activePattern: "product" }) },
+      design_set_control: { args: { control: "readingWidth", value: 70 }, value: edited(width(70)) },
+      design_set_section: { args: { section: "notes", variant: "list" }, value: edited({ ...width(66), preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 66 }, sections: { notes: { variant: "list" } } } } }) },
+      design_reset: { args: {}, edits: [edit], value: { config: width(66), dirty: false, localRevision: 2, canUndo: true } },
+      design_undo: { args: {}, edits: [edit], value: { config: width(66), dirty: false, localRevision: 2, canUndo: false, canRedo: true } },
+      design_redo: { args: {}, edits: [edit, ["design.undo", {}]], value: { config: width(70), dirty: true, localRevision: 3, canRedo: false } },
+      design_reload: { args: { discard: true }, edits: [edit], value: stored(width(66), 5, { localRevision: 2, canUndo: false }) },
+      design_save: { args: {}, edits: [edit], value: stored(width(70), 6, { localRevision: 1, canUndo: true }) },
+      design_apply_preset: {
+        args: { preset: { id: "editorial-focus", version: "1.0.0" }, mode: "replace" },
+        challenge: { command: "design.applyPreset", draftVersion: 5, head: 2 },
+        value: stored({ ...profiles, preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 72, motion: "none" } } } }, 6),
+      },
+      design_publish: {
+        args: {},
+        challenge: { command: "design.publish", draftVersion: 5, head: 2, changes: [change(64, 66)] },
+        value: { origin: "head", head: 3, draft: { draftVersion: 6, open: false }, published: { revision: 3, config: width(66) }, config: width(66), dirty: false },
+      },
+      design_restore: { args: { revision: 1 }, start: "head", value: stored(profiles, 5, { localRevision: 1 }) },
+      design_migrate: { args: {}, value: { ...stored(width(66), 5), localRevision: 0 } },
+    }
+    const { session } = await makeEditor({ repository: await seed("draft") })
+    const world = await startWorld({ session })
     try {
       for (const [index, definition] of DESIGN_COMMANDS.entries()) {
         const toolName = DESIGN_TOOL_NAMES[index]!
-        const args = { ...inputs[toolName]! }
+        const { args, start = "draft", edits = [], value, challenge } = cases[toolName]
+        const repository = await seed(start)
         const harness = await makeEditor({
-          repository: await seedDraft(),
-          presets: samplePresets,
-          tools: { enabled: DESIGN_TOOL_NAMES, sensitive: { publish: true, presetReplace: true, restoreReplace: true, migrationLosses: true } },
+          repository, presets: samplePresets,
+          tools: { sensitive: { publish: true, presetReplace: true, restoreReplace: true, migrationLosses: true } },
         })
-        if (toolName === "design_set_identity") {
-          const config = harness.session.state().config
-          if (!config) throw new Error("expected config")
-          args.identity = { ...config.identity }
-        }
+        for (const [command, input] of edits) expect((await harness.session.execute(command, input)).ok, toolName).toBe(true)
         world.setActive({ status: "valid", session: harness.session })
-        const result = await world.client.callTool({ name: toolName, arguments: args })
-        const structured = result.structuredContent as { command?: string } | undefined
-        expect(structured, `${toolName} ${JSON.stringify(result)}`).toBeTruthy()
-        expect(structured!.command, toolName).toBe(definition.name)
-        expect(textOf(result).length, toolName).toBeGreaterThan(0)
+        let result = await world.client.callTool({ name: toolName, arguments: args })
+        if (challenge) {
+          expect(result.isError, toolName).toBe(true)
+          expect(textOf(result), toolName).toBe(editorMessages.en["error.editor.confirmation-required"])
+          expect(result.structuredContent, toolName).toMatchObject({ ok: false, command: definition.name, error: { code: "editor.confirmation-required", summary: challenge } })
+          const { confirmation } = (result.structuredContent as { error: { confirmation: string } }).error
+          result = await world.client.callTool({ name: toolName, arguments: { ...args, confirmation } })
+        }
+        expect(result.isError, `${toolName} ${JSON.stringify(result.structuredContent)}`).not.toBe(true)
+        expect(textOf(result), toolName).toBe(editorMessages.en["result.ok"])
+        expect(result.structuredContent, toolName).toMatchObject({ ok: true, command: definition.name, value })
+        if (definition.risk === "edit") expect((result.structuredContent as { value: unknown }).value, toolName).toEqual(harness.session.state())
+        const persisted = (value as { draft?: { draftVersion: number } }).draft?.draftVersion
+        if (persisted !== undefined) expect((await repository.draft(context))?.draftVersion, toolName).toBe(persisted)
       }
+    } finally {
+      await world.close()
+    }
+  })
+
+  it("answers a failing or malformed session without echoing its message", async () => {
+    const { session } = await makeEditor({ repository: await seedDraft() })
+    const world = await startWorld({ session, hideDisabled: true, foreign: true })
+    try {
+      world.setActive({ status: "valid", session: { ...session, execute: async () => { throw new Error("proxy-secret") }, toolCatalog: () => { throw new Error("proxy-secret") } } })
+      const failed = await world.client.callTool({ name: "design_state", arguments: {} })
+      expect(failed.structuredContent).toEqual({ ok: false, command: "design.state", error: { code: "editor.infrastructure-failed", reason: { source: "policy", phase: "authorize" } } })
+      expect(JSON.stringify(failed)).not.toContain("proxy-secret")
+      expect((await world.client.listTools()).tools.map(tool => tool.name)).toEqual(["foreign_tool"])
+      world.setActive(undefined as never)
+      expect((await world.client.callTool({ name: "design_state", arguments: {} })).structuredContent).toEqual({ ok: false, command: "design.state", error: { code: "publication.unauthorized", reason: { action: "draft.read" } } })
+      expect((await world.client.listTools()).tools.map(tool => tool.name)).toEqual(["foreign_tool"])
     } finally {
       await world.close()
     }

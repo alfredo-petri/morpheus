@@ -117,249 +117,101 @@ function effectiveAt(summary: { changes?: readonly { path: readonly (string | nu
 }
 
 describe("Round 2 I1: confirmation token binds the presented summary, manifest and plan", () => {
-  it("rejects a publish confirmation when the manifest changes between challenge and confirmation in both modes", async () => {
-    for (const mode of MODES) {
-      const { manifest, raw } = mutableManifest()
-      hybridSections(raw, "editorial")
-      const repository = await seedDraft(hybridConfig())
-      const { session } = await makeEditor({
-        repository,
-        manifest,
-        tools: { sensitive: { publish: true } },
-        confirmation: confirmationOptions(mode),
-      })
-      const first = challenge(await session.execute("design.publish", {}))
-      expect(effectiveAt(first.summary, ["preferences", "product", "controls", "density"])).toBe(false)
-      hybridSections(raw, "product")
-      const result = await session.execute("design.publish", {}, { confirmation: first.token })
-      expect(result.ok, mode).toBe(false)
-      if (!result.ok) expect(result.error.code).toBe("editor.confirmation-stale")
-      const draft = await repository.draft(context)
-      const head = await repository.head(context)
-      expect(head).toBeNull()
-      expect(draft).toMatchObject({ state: "open", draftVersion: 1 })
-      expect(draft?.config).toEqual(hybridConfig())
-      expect(session.state()).toMatchObject({ origin: "draft", head: null, localRevision: 0, dirty: false })
-      expect(session.state().config).toEqual(hybridConfig())
-      const fresh = challenge(await session.execute("design.publish", {}))
-      expect(effectiveAt(fresh.summary, ["preferences", "product", "controls", "density"])).toBe(true)
-    }
+  const presets = {
+    presets: [{ id: "hybrid-tune", version: "1.0.0", pattern: "editorial", patternVersion: "1.0.0", activate: false, controls: { motion: "subtle" } }],
+  }
+  const restoreSource = deepFreeze<DesignConfig>({
+    ...hybridConfig(),
+    preferences: { ...hybridConfig().preferences, editorial: { controls: { readingWidth: 66, motion: "subtle" } } },
   })
+  /** Revision 1 is the restore source and the open draft holds the Hybrid configuration. */
+  async function seedHybrid() {
+    const { repository, service } = await seedPublished(restoreSource)
+    const saved = await service.saveDraft({ context, actor: "ana", config: hybridConfig(), expectedDraftVersion: 2 })
+    expect(saved.ok).toBe(true)
+    return repository
+  }
+  const sensitive = [
+    { command: "design.publish", input: {}, path: ["preferences", "editorial", "controls", "motion"] },
+    { command: "design.applyPreset", input: { preset: { id: "hybrid-tune", version: "1.0.0" }, mode: "replace" }, path: ["preferences", "editorial", "controls", "motion"] },
+    { command: "design.restore", input: { revision: 1, replace: true }, path: ["preferences", "editorial", "controls", "motion"] },
+  ] as const
 
-  it("rejects an applyPreset replace confirmation when the manifest changes in both modes", async () => {
-    const presets = {
-      presets: [{
-        id: "hybrid-tune",
-        version: "1.0.0",
-        pattern: "editorial",
-        patternVersion: "1.0.0",
-        activate: false,
-        controls: { motion: "subtle" },
-      }],
-    }
-    for (const mode of MODES) {
-      const { manifest, raw } = mutableManifest()
-      hybridSections(raw, "editorial")
-      const repository = await seedDraft(hybridConfig())
-      const { session } = await makeEditor({
-        repository,
-        manifest,
-        presets,
-        tools: { sensitive: { presetReplace: true } },
-        confirmation: confirmationOptions(mode),
-      })
-      const first = challenge(await session.execute(
-        "design.applyPreset",
-        { preset: { id: "hybrid-tune", version: "1.0.0" }, mode: "replace" },
-      ))
-      expect(effectiveAt(first.summary, ["preferences", "editorial", "controls", "motion"])).toBe(true)
-      hybridSections(raw, "product")
-      const result = await session.execute(
-        "design.applyPreset",
-        { preset: { id: "hybrid-tune", version: "1.0.0" }, mode: "replace" },
-        { confirmation: first.token },
-      )
-      expect(result.ok, mode).toBe(false)
-      if (!result.ok) expect(result.error.code).toBe("editor.confirmation-stale")
-      expect((await repository.draft(context))?.draftVersion).toBe(1)
-      expect((await repository.draft(context))?.config).toEqual(hybridConfig())
-      expect(session.state()).toMatchObject({ localRevision: 0, dirty: false })
-      const fresh = challenge(await session.execute(
-        "design.applyPreset",
-        { preset: { id: "hybrid-tune", version: "1.0.0" }, mode: "replace" },
-      ))
-      expect(effectiveAt(fresh.summary, ["preferences", "editorial", "controls", "motion"])).toBe(false)
-    }
-  })
-
-  it("rejects a restore replace confirmation when the manifest changes in both modes", async () => {
-    const baseConfig = hybridConfig()
-    const targetConfig = deepFreeze<DesignConfig>({
-      ...baseConfig,
-      preferences: {
-        ...baseConfig.preferences,
-        editorial: { controls: { readingWidth: 66, motion: "subtle" } },
-      },
-    })
-    for (const mode of MODES) {
-      const { manifest, raw } = mutableManifest()
-      hybridSections(raw, "editorial")
-      const { repository, service } = await seedPublished(baseConfig)
-      const open = await service.saveDraft({ context, actor: "ana", config: targetConfig, expectedDraftVersion: 2 })
-      expect(open.ok).toBe(true)
-      if (!open.ok) continue
-      const published = await service.publish({
-        context,
-        actor: "ana",
-        capabilities,
-        expectedHead: 1,
-        expectedDraftVersion: open.value.draftVersion,
-      })
-      expect(published.ok).toBe(true)
-      if (!published.ok) continue
-      const { session } = await makeEditor({
-        repository,
-        manifest,
-        tools: { sensitive: { restoreReplace: true } },
-        confirmation: confirmationOptions(mode),
-      })
-      const first = challenge(await session.execute("design.restore", { revision: 1, replace: true }))
-      expect(effectiveAt(first.summary, ["preferences", "editorial", "controls", "motion"])).toBe(true)
-      hybridSections(raw, "product")
-      const result = await session.execute(
-        "design.restore",
-        { revision: 1, replace: true },
-        { confirmation: first.token },
-      )
-      expect(result.ok, mode).toBe(false)
-      if (!result.ok) expect(result.error.code).toBe("editor.confirmation-stale")
-      expect((await repository.head(context))?.number).toBe(2)
-      expect((await repository.draft(context))?.draftVersion).toBe(open.value.draftVersion + 1)
-      expect((await repository.draft(context))?.state).toBe("closed")
-      expect(session.state()).toMatchObject({ origin: "head", head: 2, localRevision: 0, dirty: false })
-      expect(session.state().config).toEqual(targetConfig)
-      const fresh = challenge(await session.execute("design.restore", { revision: 1, replace: true }))
-      expect(effectiveAt(fresh.summary, ["preferences", "editorial", "controls", "motion"])).toBe(false)
-    }
-  })
-
-  it("rejects a lossy migrate confirmation when the manifest adds losses and presents all losses on the next challenge in both modes", async () => {
-    const migrations = {
-      patterns: [
-        { pattern: "editorial", from: "1.0.0", to: "1.1.0", steps: [{ op: "dropControl" as const, control: "readingWidth" }] },
-        { pattern: "editorial", from: "1.1.0", to: "1.2.0", steps: [{ op: "dropControl" as const, control: "motion" }] },
-      ],
-    }
-    const oldConfig: DesignConfig = deepFreeze({
-      ...profiles,
-      preferences: { editorial: { controls: { readingWidth: 72, motion: "none" } } },
-    })
-    for (const mode of MODES) {
-      const { manifest, raw } = mutableManifest()
-      pattern(raw, "editorial").version = "1.1.0"
-      const repository = createInMemoryDesignRepository()
-      await repository.saveDraft(context, {
-        config: oldConfig,
-        base: null,
-        state: "open",
-        origin: "edit",
-        restoredFrom: null,
-      }, { draftVersion: null })
-      const { session } = await makeEditor({
-        repository,
-        manifest,
-        migrations,
-        tools: { sensitive: { migrationLosses: true } },
-        confirmation: confirmationOptions(mode),
-      })
-      const first = challenge(await session.execute("design.migrate", {}))
-      expect(first.summary.losses?.map(item => item.id)).toEqual(["readingWidth"])
-      pattern(raw, "editorial").version = "1.2.0"
-      const result = await session.execute("design.migrate", {}, { confirmation: first.token })
-      expect(result.ok, mode).toBe(false)
-      if (!result.ok) expect(result.error.code).toBe("editor.confirmation-stale")
-      expect((await repository.draft(context))?.draftVersion).toBe(1)
-      expect((await repository.draft(context))?.config).toEqual(oldConfig)
-      expect((await repository.head(context))).toBeNull()
-      expect(session.state()).toMatchObject({ origin: "draft", localRevision: 0, dirty: false })
-      expect(session.state().config).toEqual(oldConfig)
-      const fresh = challenge(await session.execute("design.migrate", {}))
-      expect(fresh.summary.losses?.map(item => item.id).sort()).toEqual(["motion", "readingWidth"])
-    }
-  })
-
-  it("binds the migration destination and plan even when losses stay the same in both modes", async () => {
-    const oldConfig: DesignConfig = deepFreeze({
-      ...profiles,
-      preferences: { editorial: { controls: { readingWidth: 72, motion: "none" } } },
-    })
-    for (const mode of MODES) {
-      const migrations = {
-        patterns: [{
-          pattern: "editorial",
-          from: "1.0.0",
-          to: "1.1.0",
-          steps: [
-            { op: "mapControlValue" as const, control: "readingWidth", from: 72, to: 80 },
-            { op: "dropControl" as const, control: "motion" },
-          ],
-        }],
+  for (const { command, input, path } of sensitive) {
+    it(`${command}: a host manifest change does not reach the session, whose confirmation applies what was presented`, async () => {
+      for (const mode of MODES) {
+        const { manifest, raw } = mutableManifest()
+        hybridSections(raw, "editorial")
+        const { session } = await makeEditor({
+          repository: await seedHybrid(), manifest, presets,
+          tools: { sensitive: { publish: true, presetReplace: true, restoreReplace: true } },
+          confirmation: confirmationOptions(mode),
+        })
+        const first = challenge(await session.execute(command, input))
+        expect(effectiveAt(first.summary, path), mode).toBe(true)
+        hybridSections(raw, "product")
+        expect(effectiveAt(challenge(await session.execute(command, input)).summary, path), mode).toBe(true)
+        expect(await session.execute(command, input, { confirmation: first.token }), mode).toMatchObject({ ok: true })
       }
-      const { manifest, raw } = mutableManifest()
-      pattern(raw, "editorial").version = "1.1.0"
-      const repository = createInMemoryDesignRepository()
-      await repository.saveDraft(context, {
-        config: oldConfig,
-        base: null,
-        state: "open",
-        origin: "edit",
-        restoredFrom: null,
-      }, { draftVersion: null })
-      const { session } = await makeEditor({
-        repository,
-        manifest,
-        migrations,
-        tools: { sensitive: { migrationLosses: true } },
-        confirmation: confirmationOptions(mode),
-      })
-      const first = challenge(await session.execute("design.migrate", {}))
-      expect(first.summary.losses?.map(item => item.id)).toEqual(["motion"])
-      migrations.patterns[0]!.steps[0] = { op: "mapControlValue", control: "readingWidth", from: 72, to: 82 }
-      const result = await session.execute("design.migrate", {}, { confirmation: first.token })
-      expect(result.ok, mode).toBe(false)
-      if (!result.ok) expect(result.error.code).toBe("editor.confirmation-stale")
-      expect((await repository.draft(context))?.draftVersion).toBe(1)
-      expect((await repository.draft(context))?.config).toEqual(oldConfig)
-      expect(session.state()).toMatchObject({ localRevision: 0, dirty: false })
-      expect(session.state().config).toEqual(oldConfig)
-    }
-  })
+    })
 
-  it("recomputes resolution and options consistently when the host mutates the shared manifest reference", async () => {
-    const { manifest, raw } = mutableManifest()
-    const { session } = await makeEditor({ repository: await seedDraft(), manifest })
-    const initial = session.state()
-    expect(Array.isArray(initial.resolution)).toBe(false)
-    pattern(raw, "editorial").controls.extra = { kind: "choice", values: ["a", "b"], default: "a" }
-    const changed = session.state()
-    expect(Array.isArray(changed.resolution)).toBe(false)
-    const changedResolution = changed.resolution as { controls?: Record<string, unknown> } | readonly unknown[] | null
-    expect((changedResolution as { controls: Record<string, unknown> }).controls).toHaveProperty("extra")
-    const options = await session.execute("design.options", {})
-    expect(options.ok).toBe(true)
-    if (options.ok && options.command === "design.options") {
-      expect(options.value.controls).toHaveProperty("extra")
-    }
-    pattern(raw, "editorial").constraints = [
-      { control: "readingWidth", equals: 72, target: "motion", allowed: ["none"] },
+    it(`${command}: a session created with another manifest refuses the token as stale without writing`, async () => {
+      const confirmation = confirmationOptions("hmac")
+      const repository = await seedHybrid()
+      const open = async (source: "editorial" | "product") => {
+        const { manifest, raw } = mutableManifest()
+        hybridSections(raw, source)
+        return (await makeEditor({
+          repository, manifest, presets, confirmation,
+          tools: { sensitive: { publish: true, presetReplace: true, restoreReplace: true } },
+        })).session
+      }
+      const first = challenge(await (await open("editorial")).execute(command, input))
+      const renewed = await open("product")
+      const before = renewed.state()
+      expect(await renewed.execute(command, input, { confirmation: first.token })).toMatchObject({ ok: false, error: { code: "editor.confirmation-stale" } })
+      expect(renewed.state()).toBe(before)
+      expect(await repository.draft(context)).toMatchObject({ state: "open", draftVersion: 3, config: hybridConfig() })
+      expect((await repository.head(context))?.number).toBe(1)
+      expect(effectiveAt(challenge(await renewed.execute(command, input)).summary, path)).toBe(false)
+    })
+  }
+
+  it("binds the losses, destination and plan of a migration to the token of a session created again", async () => {
+    const oldConfig: DesignConfig = deepFreeze({
+      ...profiles,
+      preferences: { editorial: { controls: { readingWidth: 72, motion: "none" } } },
+    })
+    const steps = (to: number) => [
+      { op: "mapControlValue" as const, control: "readingWidth", from: 72, to },
+      { op: "dropControl" as const, control: "motion" },
     ]
-    const invalid = session.state()
-    expect(Array.isArray(invalid.resolution)).toBe(true)
-    const blocked = await session.execute("design.options", {})
-    expect(blocked).toMatchObject({ ok: false, error: { code: "editor.config-invalid" } })
-    if (!blocked.ok && blocked.error.code === "editor.config-invalid") {
-      expect(blocked.error.errors).toEqual(invalid.resolution)
+    const registry = (first: ReturnType<typeof steps>) => ({
+      patterns: [
+        { pattern: "editorial", from: "1.0.0", to: "1.1.0", steps: first },
+        { pattern: "editorial", from: "1.1.0", to: "1.2.0", steps: [{ op: "dropControl" as const, control: "readingWidth" }] },
+      ],
+    })
+    const repository = createInMemoryDesignRepository()
+    await repository.saveDraft(context, { config: oldConfig, base: null, state: "open", origin: "edit", restoredFrom: null }, { draftVersion: null })
+    const confirmation = confirmationOptions("hmac")
+    const open = async (version: string, to: number) => {
+      const { manifest, raw } = mutableManifest()
+      pattern(raw, "editorial").version = version
+      return (await makeEditor({ repository, manifest, migrations: registry(steps(to)), confirmation, tools: { sensitive: { migrationLosses: true } } })).session
     }
+    const first = challenge(await (await open("1.1.0", 80)).execute("design.migrate", {}))
+    expect(first.summary.losses?.map(item => item.id)).toEqual(["motion"])
+    // The same losses with another destination, and a longer plan with more losses.
+    for (const [version, to, losses] of [["1.1.0", 82, ["motion"]], ["1.2.0", 80, ["motion", "readingWidth"]]] as const) {
+      const renewed = await open(version, to)
+      const before = renewed.state()
+      expect(await renewed.execute("design.migrate", {}, { confirmation: first.token })).toMatchObject({ ok: false, error: { code: "editor.confirmation-stale" } })
+      expect(renewed.state()).toBe(before)
+      expect(await repository.draft(context)).toMatchObject({ draftVersion: 1, config: oldConfig })
+      expect(challenge(await renewed.execute("design.migrate", {})).summary.losses?.map(item => item.id).sort()).toEqual(losses)
+    }
+    expect(await (await open("1.1.0", 80)).execute("design.migrate", {}, { confirmation: first.token })).toMatchObject({ ok: true })
   })
 
   it("rejects confirmation when the presented discard intent changes", async () => {
@@ -500,8 +352,8 @@ describe("Round 2 adjustment 4: documentation and spec match the implemented con
 
     expect(editorDoc).toContain("Clock failure")
     expect(editorDoc).toContain("Confirmation store failure")
-    expect(editorDoc).toContain("Manifest updates")
-    expect(editorDoc).toContain("same manifest reference")
+    expect(editorDoc).toContain("### Host data")
+    expect(editorDoc).not.toContain("same manifest reference")
     expect(mcpDoc).not.toContain("A rejected lookup promise is treated as `denied`")
     expect(mcpDoc).toMatch(/rejected lookup[^\n]*infrastructure-failed/i)
     expect(spec).not.toContain("TelemetryReason = CommandErrorCodeByCommand[EditorCommand] | \"logout\" | \"revocation\" | \"shutdown\"")
@@ -509,7 +361,8 @@ describe("Round 2 adjustment 4: documentation and spec match the implemented con
     expect(spec).toContain("PresetError[\"code\"]")
     expect(spec).not.toContain("`design.setPattern` só escolhe o padrão ativo e nunca altera a versão guardada de um padrão: se `patterns` já tiver uma versão diferente da pedida (por exemplo, uma versão mais antiga que exige migração), o comando falha atomicamente com `pattern.version-mismatch` (`errors` estruturado e `reason: { expected, stored, issue: \"migration-required\" }`) sem mudar config, resolution, histórico, `localRevision` ou `dirty`; somente `design.migrate` altera versões de padrões.")
     expect(spec).toContain("resumo canônico")
-    expect(spec).toContain("Política de atualização do manifesto")
+    expect(spec).toContain("Dados do host capturados na criação")
+    expect(spec).not.toContain("a sessão detecta na próxima observação")
     expect(spec).not.toContain("Rejeição de `options.session` em lookup `call` ou `list` é tratada como `denied` fail-closed")
     expect(spec).toContain("Clock failure")
     expect(spec).toContain("Confirmation store failure")

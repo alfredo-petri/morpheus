@@ -460,27 +460,6 @@ describe("Round 1 class 2: setPattern, migration, telemetry, manifest, state and
     expect(productChanges.every(change => change.effective === false)).toBe(true)
   })
 
-  it("shares the exact manifest reference with the publication and validates against later mutations", async () => {
-    const mutable = structuredClone(referenceManifest) as unknown as {
-      patterns: { id: string; controls: Record<string, unknown>; sections: Record<string, { variants?: string[]; default?: unknown }>; version: string; kind: string }[]
-    }
-    const manifest = mutable as unknown as DesignManifest
-    const repository = await seedDraft()
-    const { session } = await makeEditor({ repository, manifest })
-    // Add a new control to the shared manifest after session creation; a cloned manifest would reject it.
-    const editorial = (manifest.patterns as readonly unknown[]).find(item => (item as { id: string }).id === "editorial") as {
-      controls: Record<string, unknown>
-    }
-    editorial.controls.extra = { kind: "choice", values: ["a", "b"], default: "a" }
-    const result = await session.execute("design.setControl", { control: "extra", value: "b" })
-    expect(result).toMatchObject({ ok: true })
-    const options = await session.execute("design.options", {})
-    expect(options.ok).toBe(true)
-    if (options.ok && options.command === "design.options") {
-      expect(options.value.controls).toHaveProperty("extra")
-    }
-  })
-
   it("keeps state() reference across preference updates and forced dispose between port return and continuation", async () => {
     {
       const { session } = await makeEditor({

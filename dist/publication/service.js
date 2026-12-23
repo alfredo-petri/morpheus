@@ -95,6 +95,14 @@ export function createDesignPublication(ports) {
             return fail("publication.invalid", {}, [{ code: "context.mismatch", path: ["context"], reason: { fields } }]);
         return parsed.data;
     }
+    /** A preset result computed by the caller passes the same validation as one computed here. */
+    function givenResult(context, capabilities, result) {
+        const parsed = parse(configSchema, result, "schema.invalid");
+        if (!parsed.ok)
+            return parsed;
+        const resolved = resolveDesign({ context, capabilities, manifest, config: parsed.data });
+        return resolved.ok ? { ok: true, value: { config: parsed.data } } : resolved;
+    }
     const isFailure = (value) => "ok" in value && value.ok === false;
     return {
         published: request => guard(async () => {
@@ -159,7 +167,9 @@ export function createDesignPublication(ports) {
             const start = open ? draft.config : head?.config;
             const versions = start ? checkStoredVersions(start, manifest) : [];
             const applied = start && versions.length === 0
-                ? applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
+                ? request.result === undefined
+                    ? applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
+                    : givenResult(context, request.capabilities, request.result)
                 : undefined;
             const current = draft?.draftVersion ?? null;
             if (current !== request.expectedDraftVersion) {

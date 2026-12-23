@@ -122,16 +122,16 @@ export const ORDERED_COMMANDS = [
     "design.reset", "design.undo", "design.redo", "design.reload", "design.save",
     "design.applyPreset", "design.publish", "design.restore", "design.migrate",
 ];
-const definitions = ORDERED_COMMANDS.map(name => ({
+// Frozen: the session authorizes with these action lists.
+export const DESIGN_COMMANDS = Object.freeze(ORDERED_COMMANDS.map(name => Object.freeze({
     name,
     input: inputSchemas[name],
     envelope: ENVELOPE_SCHEMA,
-    actions: [...ACTIONS[name]],
+    actions: Object.freeze([...ACTIONS[name]]),
     risk: RISK[name],
     sensitive: SENSITIVE[name],
-    variants: [...VARIANTS[name]],
-}));
-export const DESIGN_COMMANDS = Object.freeze(definitions);
+    variants: Object.freeze([...VARIANTS[name]]),
+})));
 const commandByName = new Map(DESIGN_COMMANDS.map(definition => [definition.name, definition]));
 export function commandDefinition(command) {
     return commandByName.get(command);
@@ -166,30 +166,25 @@ export function commandOfToolName(name) {
     const found = Object.entries(TOOL_NAME_BY_COMMAND).find(([, tool]) => tool === name);
     return found?.[0];
 }
-export const DESIGN_TOOL_NAMES = ORDERED_COMMANDS.map(toolNameOf);
+export const DESIGN_TOOL_NAMES = Object.freeze(ORDERED_COMMANDS.map(toolNameOf));
 /** Strict MCP input schema: command fields plus the optional envelope fields. */
 export function mcpInputSchema(command) {
     const base = inputSchemas[command];
     const shape = { ...base.shape, confirmation: z.string().min(1).optional(), discard: z.boolean().optional() };
     return z.strictObject(shape);
 }
-export function envelopeFromArgs(args) {
+/** Splits flat MCP arguments into command input and envelope; `execute` validates both. */
+export function splitEnvelope(args) {
     if (typeof args !== "object" || args === null || Array.isArray(args))
-        return { ok: false, issues: "input" };
-    const record = { ...args };
-    const confirmation = record.confirmation;
-    const discard = record.discard;
-    delete record.confirmation;
-    delete record.discard;
-    const parsed = ENVELOPE_SCHEMA.safeParse({ ...(confirmation === undefined ? {} : { confirmation }), ...(discard === undefined ? {} : { discard }) });
-    if (!parsed.success)
-        return { ok: false, issues: parsed.error.issues };
-    return { ok: true, input: record, envelope: parsed.data };
+        return { input: args, envelope: {} };
+    const { confirmation, discard, ...input } = args;
+    return {
+        input,
+        envelope: { ...(confirmation === undefined ? {} : { confirmation }), ...(discard === undefined ? {} : { discard }) },
+    };
 }
-export function isSensitiveVariant(command, variant) {
-    if (variant === "replace" || variant === "withLosses" || variant === "publish")
-        return true;
-    return false;
+export function isSensitiveVariant(variant) {
+    return variant === "replace" || variant === "withLosses" || variant === "publish";
 }
 export function variantForInput(command, input) {
     if (command === "design.applyPreset")
@@ -221,7 +216,7 @@ export function buildToolCatalog(tools) {
         const toolName = toolNameOf(definition.name);
         const commandEnabled = enabled === undefined || enabled.includes(toolName);
         const variants = definition.variants.map(variant => {
-            const sensitive = isSensitiveVariant(definition.name, variant);
+            const sensitive = isSensitiveVariant(variant);
             const configured = commandEnabled && sensitiveConfigured(definition.name, variant, tools);
             const dependsOnPlan = variant === "withLosses";
             const available = configured && !dependsOnPlan;
@@ -251,15 +246,7 @@ export function variantConfigured(catalog, command, variant) {
     const entry = catalog.entries.find(candidate => candidate.name === toolName);
     return entry?.variants.find(candidate => candidate.id === variant)?.configured === true;
 }
-export function variantSensitive(command, variant) {
-    return isSensitiveVariant(command, variant);
-}
-export { parsedInputSchema as inputSchemaFor };
-function parsedInputSchema(command) {
-    return inputSchemas[command];
-}
 /** Convert the strict MCP input schema of a command to an exportable JSON Schema. */
 export function inputJsonSchema(command) {
     return z.toJSONSchema(mcpInputSchema(command));
 }
-export { inputSchemas as commandInputSchemas };

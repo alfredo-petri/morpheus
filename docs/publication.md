@@ -130,6 +130,8 @@ Revision numbers and draft versions are positive safe integers. Any other number
 
 `applyPreset` checks `publication.unauthorized`, `draft.conflict`, `draft.not-found` (no open draft and no head), versions, then `publication.invalid` with preset or validation errors. `saveDraft` checks `publication.unauthorized`, versions, `publication.invalid` and `draft.conflict`.
 
+Since v0.8.0 `applyPreset` accepts an optional `result`: the configuration your code already computed with the core's `applyPreset` and the actor confirmed. The service validates its context, schema, versions and resolution and writes it as given, with `origin: "preset"`, instead of applying the registry again; the checks and their order do not change. The [editor session](editor.md) uses it to store exactly what was confirmed. It is trusted host input: `preset.apply` is the only permission asked, so never copy `result` from a request.
+
 `compare` checks `publication.unauthorized`, `draft.not-found` or `revision.not-found` for each side, then `schema.unsupported-version` when either side has a `schemaVersion` or pattern version newer than your manifest, even if both sides agree (since v0.5.0); each error has `reason.side`, `from` or `to`. Then come the checks of `diffDesign` between the two sides, with your manifest, so an active Hybrid marks changes to the profiles of its used sources as `effective` (since v0.5.0): `migration.required` when their versions differ, and `publication.invalid` for schema or context errors. Two sides with the same older version are still compared.
 
 ## Events

@@ -3,7 +3,7 @@ import { applyPreset } from "../core/preset.ts"
 import { deepFreeze, sameData } from "../core/own.ts"
 import { resolveDesign } from "../core/resolve.ts"
 import { configSchema, contextSchema, MAX_PAGE, pageSchema, parse } from "../core/schema.ts"
-import type { DesignConfig, DesignContext, DesignError, MigrationError, PresetError } from "../core/types.ts"
+import type { DesignConfig, DesignContext, DesignError, HostCapabilities, MigrationError, PresetError } from "../core/types.ts"
 import { checkStoredVersions } from "../core/versions.ts"
 import type {
   DesignPublication,
@@ -111,6 +111,14 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
     return parsed.data
   }
 
+  /** A preset result computed by the caller passes the same validation as one computed here. */
+  function givenResult(context: DesignContext, capabilities: HostCapabilities, result: unknown): { readonly ok: true; readonly value: { readonly config: DesignConfig } } | { readonly ok: false; readonly errors: readonly DesignError[] } {
+    const parsed = parse(configSchema, result, "schema.invalid")
+    if (!parsed.ok) return parsed
+    const resolved = resolveDesign({ context, capabilities, manifest, config: parsed.data })
+    return resolved.ok ? { ok: true, value: { config: parsed.data } } : resolved
+  }
+
   const isFailure = (value: object): value is Failure => "ok" in value && value.ok === false
 
   return {
@@ -171,7 +179,9 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
       const start = open ? draft.config : head?.config
       const versions = start ? checkStoredVersions(start, manifest) : []
       const applied = start && versions.length === 0
-        ? applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
+        ? request.result === undefined
+          ? applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
+          : givenResult(context, request.capabilities, request.result)
         : undefined
       const current = draft?.draftVersion ?? null
       if (current !== request.expectedDraftVersion) {
