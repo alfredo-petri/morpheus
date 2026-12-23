@@ -7,6 +7,7 @@ const root = join(import.meta.dirname, "../..")
 /** Non-generated assets listed in `ENTRY_POINTS`, source to dist-relative target. */
 export const BUILD_ASSETS = [
   ["src/tailwind/theme.css", "tailwind/theme.css"],
+  ["src/mcp/skills/morpheus-design/SKILL.md", "skills/morpheus-design/SKILL.md"],
 ] as const
 
 export function copyAssets(outDir: string): void {

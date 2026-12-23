@@ -1,0 +1,16 @@
+export const EDITOR_ERROR_CODES = [
+    "editor.invalid-command",
+    "editor.action-disabled",
+    "editor.confirmation-required",
+    "editor.confirmation-stale",
+    "editor.confirmation-expired",
+    "editor.confirmation-reused",
+    "editor.session-expired",
+    "editor.load-failed",
+    "editor.preferences-invalid",
+    "editor.config-invalid",
+    "editor.nothing-to-undo",
+    "editor.nothing-to-redo",
+    "editor.unsaved-changes",
+    "editor.infrastructure-failed",
+];

@@ -7,7 +7,7 @@ Available since v0.2.0; comparison, presets and migrations since v0.3.0; see [re
 Use Node 26 LTS and pnpm 11.8.0. Morpheus is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.7.0'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.0'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
@@ -216,4 +216,4 @@ The core does not certify a page. Keyboard order, real focus visibility, every l
 
 ## Planned
 
-Not available yet: the visual editor, components and renderers, preview, reference presets, design operations over MCP, DTCG file exchange and automatic contrast adjustment. Since v0.7.0 the CSS, Tailwind, React and Astro rendering adapters are available; only the [documentation tools](mcp.md) are exposed over MCP.
+Not available yet: the visual React editor, components and renderers, preview, reference presets, DTCG file exchange and automatic contrast adjustment. Since v0.7.0 the CSS, Tailwind, React and Astro rendering adapters are available; since v0.8.0 the headless editor session and design commands are available in `./editor`, and the [design MCP tools](design-mcp.md) expose them alongside the read-only [documentation server](mcp.md). The visual editor and preview are planned for v0.9.0.

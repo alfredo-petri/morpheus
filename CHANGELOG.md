@@ -1,5 +1,14 @@
 # Releases
 
+## 0.8.0 — 2026-12-23
+
+### Minor Changes
+
+- Add the 0.8.0 headless editor and design MCP contract (spec 005 M3b): `./editor` exports `designOptions`, `DESIGN_COMMANDS`, `createEditorSession`, `resolveEditorPreferences`, `editorMessages`, `formatDesignError` and `EDITOR_ERROR_CODES` with frozen snapshots, layered preferences, session/FIFO lifecycle, local history, persisted commands, conflicts, reload, presets, restore, session-only migrations, confirmation tokens (session and HMAC with `ConfirmationStore`), typed infrastructure failures without exception messages, and the new `editor.infrastructure-failed` code. `./mcp` exports `registerDesignTools`, `designToolDefinitions`, `DESIGN_TOOL_CATALOG`, `DESIGN_TOOL_NAMES`, `designSkill` and `DesignToolRegistrationError`, with generated `src/mcp/skill.generated.ts` and the distributed `dist/skills/morpheus-design/SKILL.md` asset, validated against `@modelcontextprotocol/server` 2.6.0 and 2.5.0. Add the English `editor.md` and `design-mcp.md` guides and executable examples; existing core, CSS, publication, PostgreSQL and rendering contracts are preserved.
+- The editor session copies the manifest, presets, migrations and other host data when it is created; changing them needs a new session. Every command asks the policy again right before it returns, consumes a token or writes, settles its result before notifying, and does nothing after the session closes.
+- `applyPreset` in the publication service accepts an optional `expected`. It still computes the result from its own registry and only compares; a different expectation is refused with `draft.conflict` (`reason.issue: "unexpected-result"`) without writing anything. Calls without it behave as in 0.7.0.
+- A lock added after the user stored preferences ignores only the locked keys, with a diagnostic. MCP results carry the localized text and, in a second text block, the JSON of `structuredContent` for clients that only read `content`.
+
 ## 0.7.0 — 2026-12-22
 
 ### Minor Changes

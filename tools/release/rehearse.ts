@@ -1,8 +1,8 @@
 // Consumer rehearsal (spec 002 C9, spec 005 C21): publish HEAD under a rehearsal tag in a
 // temporary bare repository, install it by Git tag in clean projects outside the workspace,
 // check types, run every documented example, inspect imports and the bundle budget, then
-// reinstall from the lockfile. 0.7.0 rehearses a consumer without React (React is not installed)
-// and consumers with React 18 and 19.
+// reinstall from the lockfile. 0.8.0 rehearses a consumer without React (React is not installed),
+// consumers with React 18 and 19, and 0.8.0 MCP/skill consumers with the exact SDK 2.6.0 and 2.5.0.
 // Usage: node tools/release/rehearse.ts [--keep]
 // Promotion: node tools/release/rehearse.ts --source=git+https://github.com/alfredo-petri/morpheus.git
 // installs the real tag v<version> from that URL instead of a temporary copy of HEAD.
@@ -19,6 +19,7 @@ const pkg: { name: string; version: string; devDependencies: Record<string, stri
   JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const tag = `v${pkg.version}`
 const REACT_VERSIONS = { "18": "18.3.1", "19": "19.3.1" } as const
+const SDK_VERSIONS = (process.env.MORPHEUS_REHEARSAL_SDK_VERSIONS?.split(",").map(value => value.trim()).filter(Boolean) ?? ["2.6.0", "2.5.0"])
 
 function run(cwd: string, command: string, args: string[]) {
   return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "true" } })
@@ -39,6 +40,7 @@ interface Consumer {
   readonly dir: string
   readonly installed: string
   readonly react: string | null
+  readonly checks?: readonly string[]
 }
 
 try {
@@ -75,6 +77,206 @@ try {
     check(JSON.stringify(examples.sort()) === JSON.stringify(Object.keys(EXAMPLES).sort()), `examples in ${tag} differ from the rehearsal markers`)
     for (const file of examples) writeFileSync(join(dir, file.slice("examples/".length)), readExample(remote, tag, file))
   }
+  const writeMcpCheck = (dir: string) => {
+    writeFileSync(join(dir, "mcp-check.ts"), `import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { createDesignPublication, createInMemoryDesignRepository } from "@alfredo-petri/morpheus/publication"
+import { createEditorSession } from "@alfredo-petri/morpheus/editor"
+import { designSkill, designToolDefinitions, DESIGN_TOOL_NAMES, DesignToolRegistrationError, registerDesignTools, type DesignMcpServer, type ToolResult } from "@alfredo-petri/morpheus/mcp"
+
+const context = { organization: "rehearsal", surface: "public" } as const
+const capabilities: HostCapabilities = {
+  sections: [{ id: "intro", type: "hero" }, { id: "notes", type: "articles" }, { id: "work", type: "projects" }],
+  renderers: { hero: ["typographic", "showcase"], articles: ["list", "cards"], projects: ["list", "grid", "bento"] },
+  fonts: { editorial: { heading: ["Fraunces", "serif"], body: ["Inter", "sans-serif"] } },
+}
+const config: DesignConfig = {
+  schemaVersion: 1, context,
+  identity: { brand: { l: 0.55, c: 0.15, h: 220 }, contrast: "standard", fonts: "editorial", space: 4, radius: 6, motion: 200 },
+  activePattern: "editorial", patterns: { editorial: "1.0.0", product: "1.0.0" },
+  preferences: { editorial: { controls: { readingWidth: 72 } } },
+}
+const policy = { authorize: async () => ({ allowed: true }) }
+const clock = { now: () => new Date("2026-12-23T12:00:00.000Z") }
+const publication = createDesignPublication({ repository: createInMemoryDesignRepository(), policy, clock, events: { deliver: async () => {} }, manifest: referenceManifest })
+const session = await createEditorSession({ publication, policy, clock, context, actor: "editor", sessionId: "tab-1", capabilities, manifest: referenceManifest, initialConfig: config })
+const handlers = new Map<string, (args: unknown, extra: { authInfo?: unknown; sessionId?: string }) => Promise<ToolResult>>()
+const server: DesignMcpServer = { registerTool(name, _config, handler) { handlers.set(name, handler); return undefined } }
+let registered: string | undefined
+const summary = await registerDesignTools(server, {
+  session: async () => ({ status: "valid", session }),
+  skills: { registerSkill: async skill => { registered = skill.name; assert.equal(skill.content, designSkill.content) } },
+})
+assert.equal(summary.tools.length, DESIGN_TOOL_NAMES.length)
+assert.equal(designToolDefinitions().length, 18)
+assert.equal(summary.skill?.registered, true)
+assert.equal(registered, "morpheus-design")
+const skillAsset = readFileSync(new URL("./node_modules/@alfredo-petri/morpheus/dist/skills/morpheus-design/SKILL.md", import.meta.url), "utf8")
+assert.equal(skillAsset, designSkill.content)
+const state = await handlers.get("design_state")!({}, {})
+assert.ok(!state.isError && state.structuredContent)
+let rejected: unknown
+try {
+  await registerDesignTools({ registerTool() { return undefined } }, { session: async () => ({ status: "denied" }), hideDisabled: true })
+} catch (error) { rejected = error }
+assert.ok(rejected instanceof DesignToolRegistrationError)
+assert.equal((rejected as DesignToolRegistrationError).code, "editor.config-invalid")
+`)
+  }
+  const writeSdkCheck = (dir: string) => {
+    writeFileSync(join(dir, "mcp-sdk-check.ts"), `import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync, writeFileSync as write } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { McpServer, InMemoryTransport, fromJsonSchema } from "@modelcontextprotocol/server"
+import { memorySkillFiles, SkillsExtension } from "@modelcontextprotocol/server/ext/skills"
+import { Client } from "@modelcontextprotocol/client"
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills"
+import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { createDesignPublication, createInMemoryDesignRepository } from "@alfredo-petri/morpheus/publication"
+import { createEditorSession, editorMessages } from "@alfredo-petri/morpheus/editor"
+import { designSkill, DESIGN_TOOL_NAMES, registerDesignTools, type DesignMcpServer } from "@alfredo-petri/morpheus/mcp"
+
+const sdkVersion = JSON.parse(readFileSync(new URL("./node_modules/@modelcontextprotocol/server/package.json", import.meta.url), "utf8")).version as string
+const context = { organization: "rehearsal", surface: "public" } as const
+const capabilities: HostCapabilities = {
+  sections: [{ id: "intro", type: "hero" }, { id: "notes", type: "articles" }, { id: "work", type: "projects" }],
+  renderers: { hero: ["typographic", "showcase"], articles: ["list", "cards"], projects: ["list", "grid", "bento"] },
+  fonts: { editorial: { heading: ["Fraunces", "serif"], body: ["Inter", "sans-serif"] } },
+}
+const config: DesignConfig = {
+  schemaVersion: 1, context,
+  identity: { brand: { l: 0.55, c: 0.15, h: 220 }, contrast: "standard", fonts: "editorial", space: 4, radius: 6, motion: 200 },
+  activePattern: "editorial", patterns: { editorial: "1.0.0", product: "1.0.0" },
+  preferences: { editorial: { controls: { readingWidth: 72 } } },
+}
+let policyCalls = 0
+const policy = { authorize: async () => { policyCalls++; return { allowed: true } } }
+const clock = { now: () => new Date("2026-12-23T12:00:00.000Z") }
+const publication = createDesignPublication({ repository: createInMemoryDesignRepository(), policy, clock, events: { deliver: async () => {} }, manifest: referenceManifest })
+const session = await createEditorSession({
+  publication, policy, clock, context, actor: "editor", sessionId: "tab-1", capabilities, manifest: referenceManifest, initialConfig: config,
+  tools: { enabled: DESIGN_TOOL_NAMES.filter(name => name !== "design_state"), sensitive: { publish: true, presetReplace: true, restoreReplace: true, migrationLosses: true } },
+})
+const saved = await session.execute("design.save", {})
+assert.equal(saved.ok, true)
+const files: Record<string, string> = {}
+const catalog = await SkillsExtension.load(memorySkillFiles(files), { strict: true })
+const Ctor = McpServer as unknown as new (info: { name: string; version: string }, options?: { extensions?: unknown[] }) => McpServer
+const mcp = sdkVersion.startsWith("2.6.")
+  ? new Ctor({ name: "rehearsal-sdk", version: "1.0.0" }, { extensions: [catalog] })
+  : (() => {
+    const instance = new Ctor({ name: "rehearsal-sdk", version: "1.0.0" })
+    ;(catalog as unknown as { attach(server: McpServer): void }).attach(instance)
+    return instance
+  })()
+const sdkServer = mcp as unknown as {
+  registerTool(name: string, config: { title?: string; description: string; inputSchema: unknown; annotations?: unknown }, handler: (args: unknown, ctx: unknown) => Promise<unknown>): unknown
+  server: { use(method: string, middleware: (request: unknown, ctx: unknown, next: (request: unknown, ctx: unknown) => Promise<unknown>) => Promise<unknown>): unknown }
+}
+const adapter: DesignMcpServer = {
+  registerTool(name, config, handler) {
+    sdkServer.registerTool(name, {
+      ...(config.title === undefined ? {} : { title: config.title }),
+      description: config.description,
+      inputSchema: fromJsonSchema(config.inputSchema as never),
+      ...(config.annotations === undefined ? {} : { annotations: config.annotations }),
+    }, async (args, ctx) => {
+      const extra = ctx as { sessionId?: string; http?: { authInfo?: unknown } }
+      return await handler(args, {
+        ...(extra.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
+        ...(extra.http?.authInfo === undefined ? {} : { authInfo: extra.http.authInfo }),
+      }) as never
+    })
+  },
+  registerToolDiscoveryFilter(filter) {
+    sdkServer.server.use("tools/list", async (request, ctx, next) => {
+      const result = await next(request, ctx) as { tools?: { name: string }[] }
+      if (!result?.tools) return result
+      const extra = ctx as { sessionId?: string; http?: { authInfo?: unknown } }
+      const visible = await filter({
+        ...(extra.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
+        ...(extra.http?.authInfo === undefined ? {} : { authInfo: extra.http.authInfo }),
+      }, result.tools.map(tool => tool.name))
+      const keep = new Set(visible)
+      return { ...result, tools: result.tools.filter(tool => keep.has(tool.name)) }
+    })
+  },
+}
+let reloadChanges: unknown
+let rejectLookup: string | null = null
+const summary = await registerDesignTools(adapter, {
+  session: async () => {
+    if (rejectLookup !== null) throw new Error(rejectLookup)
+    return { status: "valid", session }
+  },
+  hideDisabled: true,
+  skills: {
+    registerSkill: async skill => {
+      files[skill.name + "/SKILL.md"] = skill.content
+      reloadChanges = await catalog.reload()
+      return reloadChanges
+    },
+  },
+})
+assert.equal(summary.skill?.registered, true)
+assert.equal(summary.discoveryFilter, "middleware")
+assert.equal((reloadChanges as { listChanged?: boolean }).listChanged, true)
+const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+await mcp.connect(serverTransport)
+const client = new Client({ name: "rehearsal-client", version: "1.0.0" })
+const skills = new SkillsClient(client)
+await client.connect(clientTransport as never)
+try {
+  const tools = await client.listTools()
+  const names = tools.tools.map(tool => tool.name)
+  assert.ok(names.includes("design_options"))
+  assert.ok(names.includes("design_publish"))
+  assert.ok(!names.includes("design_state"))
+  const state = await client.callTool({ name: "design_state", arguments: {} })
+  assert.equal(state.isError, true)
+  const invalid = await client.callTool({ name: "design_options", arguments: { bogus: true } })
+  assert.equal(invalid.isError, true)
+  assert.ok(String((invalid.content as { text?: string }[])[0]?.text ?? "").includes("Input validation error"))
+  const challenge = await client.callTool({ name: "design_publish", arguments: {} })
+  assert.equal(challenge.isError, true)
+  const structured = challenge.structuredContent as { error: { code: string; confirmation?: string } }
+  assert.equal(structured.error.code, "editor.confirmation-required")
+  const published = await client.callTool({ name: "design_publish", arguments: { confirmation: structured.error.confirmation } })
+  assert.notEqual(published.isError, true)
+  const sentinel = "rehearsal-lookup-sentinel-7d41"
+  rejectLookup = sentinel
+  policyCalls = 0
+  const deniedCall = await client.callTool({ name: "design_options", arguments: {} })
+  assert.equal(deniedCall.isError, true)
+  const deniedText = (deniedCall.content as { text?: string }[])[0]?.text ?? ""
+  assert.equal(deniedText, editorMessages.en["error.editor.infrastructure-failed"])
+  assert.ok(!JSON.stringify(deniedCall).includes(sentinel))
+  const deniedStructured = deniedCall.structuredContent as { ok: boolean; command: string; error: { code: string; reason: { source: string; phase: string } } }
+  assert.equal(deniedStructured.ok, false)
+  assert.equal(deniedStructured.command, "design.options")
+  assert.equal(deniedStructured.error.code, "editor.infrastructure-failed")
+  assert.equal(deniedStructured.error.reason.source, "policy")
+  assert.equal(deniedStructured.error.reason.phase, "authorize")
+  assert.equal(policyCalls, 0)
+  const deniedList = await client.listTools()
+  assert.ok(!deniedList.tools.some(tool => (DESIGN_TOOL_NAMES as readonly string[]).includes(tool.name)))
+  assert.ok(!JSON.stringify(deniedList).includes(sentinel))
+  assert.equal(policyCalls, 0)
+  rejectLookup = null
+  const listed = await skills.list()
+  assert.equal(listed.skills.length, 1)
+  const read = await skills.read(listed.skills[0])
+  assert.equal(read.verified, true)
+  assert.equal(read.text, designSkill.content)
+} finally {
+  await client.close()
+  await mcp.close()
+}
+void mkdtempSync; void tmpdir; void join; void write
+`)
+  }
   const addDev = (dir: string, names: readonly string[]) => {
     const spec = (name: string) => `${name}@${pkg.devDependencies[name]}`
     run(dir, "pnpm", ["add", store, "--save-dev", ...names.map(spec)])
@@ -101,6 +303,8 @@ try {
       tailwind: /^\.\.?\//,
       react: /^(\.\.?\/|react$|react\/jsx-runtime$)/,
       astro: /^\.\.\/css\//,
+      editor: /^(\.\.?\/|zod$)/,
+      mcp: /^(\.\.?\/|zod$)/,
     }
     for (const [entry, files] of filesByEntry) {
       const pattern = allowed[entry]
@@ -145,19 +349,26 @@ try {
         check(output.includes(marker), `${label}: ${file} did not print ${marker}`)
       }
     }
-    report.push(`${label}: types checked${runExamples ? `, ${Object.keys(EXAMPLES).length} examples ran with their markers` : ""}`)
+    for (const checkFile of consumer.checks ?? []) {
+      execFileSync(process.execPath, [checkFile], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, DATABASE_URL: database } })
+    }
+    report.push(`${label}: types checked${runExamples ? `, ${Object.keys(EXAMPLES).length} examples ran with their markers` : ""}${(consumer.checks ?? []).length > 0 ? `, ${(consumer.checks ?? []).length} extra check(s)` : ""}`)
   }
 
   // Consumer without React: React is never installed; ./react is only an optional peer.
   const baseDir = prepare("consumer")
   writeExamples(baseDir)
+  writeMcpCheck(baseDir)
   addDev(baseDir, ["typescript", "@types/node", "pg", "@types/pg"])
   run(baseDir, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
-  const base: Consumer = { dir: baseDir, installed: join(baseDir, "node_modules", pkg.name), react: null }
+  const base: Consumer = { dir: baseDir, installed: join(baseDir, "node_modules", pkg.name), react: null, checks: ["mcp-check.ts"] }
   check(!existsSync(join(baseDir, "node_modules/react")), "the base consumer installed React")
   const files = readdirSync(base.installed, { recursive: true, encoding: "utf8" }).filter(file => !file.startsWith("node_modules"))
   check(!files.some(file => file.startsWith("src") || file.startsWith("test") || file.startsWith("tools")), "sources or tests were installed")
-  report.push(`installed ${pkg.name}@${pkg.version}: ${files.filter(file => file.startsWith("dist/") && /\.(js|d\.ts)$/.test(file)).length} compiled files; assets: ${files.filter(file => file.endsWith("theme.css")).join(", ")}`)
+  check(files.includes("dist/skills/morpheus-design/SKILL.md"), "the installed package lacks dist/skills/morpheus-design/SKILL.md")
+  check(files.includes("dist/tailwind/theme.css"), "the installed package lacks dist/tailwind/theme.css")
+  check(readFileSync(join(base.installed, "dist/skills/morpheus-design/SKILL.md"), "utf8") === run(remote, "git", ["show", `${tag}:src/mcp/skills/morpheus-design/SKILL.md`]), "the distributed SKILL.md differs from its source")
+  report.push(`installed ${pkg.name}@${pkg.version}: ${files.filter(file => file.startsWith("dist/") && /\.(js|d\.ts)$/.test(file)).length} compiled files; assets: ${files.filter(file => file.endsWith("theme.css") || file.endsWith("SKILL.md")).join(", ")}`)
   checkInstalledImports(base.installed)
   const budget = await measurePackage(base.installed)
   assertBundleBudget(budget)
@@ -178,6 +389,24 @@ try {
   report.push(`installed production dependencies: ${Object.keys(manifest.dependencies).join(", ")} directly, ${names.size} packages in total`)
   const counted = dependencyCountFailures(run(remote, "git", ["show", `${tag}:docs/core.md`]), names.size)
   check(counted.length === 0, counted.join("; "))
+
+  // 0.8.0 MCP and skill consumers: exact SDK 2.6.0 and 2.5.0 with ./mcp, designSkill and SkillsExtension.
+  const sdkConsumers: { readonly dir: string; readonly installed: string; readonly version: string }[] = []
+  for (const sdk of SDK_VERSIONS) {
+    const dir = prepare(`consumer-sdk-${sdk.replaceAll(".", "-")}`)
+    writeSdkCheck(dir)
+    addDev(dir, ["typescript", "@types/node"])
+    run(dir, "pnpm", ["add", store, "--save-dev", `@modelcontextprotocol/server@${sdk}`, `@modelcontextprotocol/client@${sdk}`])
+    run(dir, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
+    const installed = join(dir, "node_modules", pkg.name)
+    const installedSdk = JSON.parse(readFileSync(join(dir, "node_modules/@modelcontextprotocol/server/package.json"), "utf8")) as { version: string }
+    check(installedSdk.version === sdk, `consumer SDK expected ${sdk}, installed ${installedSdk.version}`)
+    check(JSON.parse(readFileSync(join(installed, "package.json"), "utf8")).version === pkg.version, `installed version for SDK ${sdk}`)
+    run(dir, "pnpm", ["exec", "tsc", "-p", "."])
+    execFileSync(process.execPath, ["mcp-sdk-check.ts"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "true" } })
+    sdkConsumers.push({ dir, installed, version: sdk })
+    report.push(`0.8.0 consumer with SDK ${sdk}: types checked, ./mcp, designSkill, SkillsExtension/SkillCatalog.reload and tool parity passed`)
+  }
 
   // React 18 and 19 consumers: ./react is installed with the host's react and type-checked.
   const reactConsumers: Consumer[] = []
@@ -205,6 +434,13 @@ export function check(resolution: DesignResolution) {
     rmSync(join(consumer.dir, "node_modules"), { recursive: true, force: true })
     run(consumer.dir, "pnpm", ["install", store, "--frozen-lockfile"])
     verifyConsumer(consumer, `frozen lockfile reinstall ${label}`, true)
+  }
+  for (const consumer of sdkConsumers) {
+    rmSync(join(consumer.dir, "node_modules"), { recursive: true, force: true })
+    run(consumer.dir, "pnpm", ["install", store, "--frozen-lockfile"])
+    run(consumer.dir, "pnpm", ["exec", "tsc", "-p", "."])
+    execFileSync(process.execPath, ["mcp-sdk-check.ts"], { cwd: consumer.dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "true" } })
+    report.push(`frozen lockfile reinstall SDK ${consumer.version}: types and MCP/skill checks passed`)
   }
   console.log(report.map(line => `- ${line}`).join("\n"))
 } catch (error) {

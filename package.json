@@ -1,7 +1,7 @@
 {
   "name": "@alfredo-petri/morpheus",
-  "version": "0.7.0",
-  "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter and read-only MCP documentation server",
+  "version": "0.8.0",
+  "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter, headless editor, design MCP tools and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -43,13 +43,21 @@
     "./astro": {
       "types": "./dist/astro/index.d.ts",
       "default": "./dist/astro/index.js"
+    },
+    "./editor": {
+      "types": "./dist/editor/index.d.ts",
+      "default": "./dist/editor/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/index.d.ts",
+      "default": "./dist/mcp/index.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node tools/build/copy-assets.ts",
+    "build": "node tools/build/generate-skill.ts && tsc -p tsconfig.build.json && node tools/build/copy-assets.ts",
     "changeset": "changeset",
     "docs:mcp": "node tools/docs-mcp/server.ts",
     "release:check": "node tools/release/check.ts",

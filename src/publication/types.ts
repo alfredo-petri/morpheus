@@ -186,6 +186,12 @@ export interface DesignPublication {
     readonly preset: PresetInput["preset"]
     readonly mode: PresetInput["mode"]
     readonly expectedDraftVersion: number | null
+    /**
+     * What the caller expects the preset to produce, for example what the actor confirmed. It is only
+     * compared with the result computed here and never written: a different one is `draft.conflict`
+     * with `reason.issue: "unexpected-result"`, and nothing is stored.
+     */
+    readonly expected?: DesignConfig
   }): Promise<PublicationResult<DesignDraft>>
   publish(request: SessionRequest & {
     readonly capabilities: HostCapabilities

@@ -48,8 +48,8 @@ export function createDesignPublication(ports) {
             throw error;
         }
     }
-    async function draftConflict(context, actor, conflict, proposed) {
-        const reason = { draftVersion: conflict.draftVersion };
+    async function draftConflict(context, actor, conflict, proposed, detail = {}) {
+        const reason = { draftVersion: conflict.draftVersion, ...detail };
         if (proposed && await can("draft.read", context, actor)) {
             const current = owned(context, await repository.draft(context));
             const changes = current && diffDesign(current.config, proposed);
@@ -172,6 +172,9 @@ export function createDesignPublication(ports) {
                 return versionFailure(versions);
             if (!applied.ok)
                 return fail("publication.invalid", {}, applied.errors);
+            if (request.expected !== undefined && !sameData(applied.value.config, request.expected)) {
+                return draftConflict(context, request.actor, { head: null, draftVersion: current }, applied.value.config, { issue: "unexpected-result" });
+            }
             const written = await repository.saveDraft(context, {
                 config: applied.value.config,
                 base: open ? draft.base : (head?.number ?? null),

@@ -23,6 +23,8 @@ it("runs the database tests in CI on the same pinned PostgreSQL image as the loc
   expect(images).toEqual([POSTGRES_IMAGE])
   expect(workflow).toMatch(/^\s*-?\s*run: pnpm test:postgres\s*$/m)
   expect(workflow).toMatch(/MORPHEUS_TEST_DATABASE_URL:/)
+  expect(workflow).toContain('MORPHEUS_REHEARSAL_SDK_VERSIONS: "2.6.0,2.5.0"')
+  expect(workflow).toMatch(/release:rehearse/)
 })
 
 it("fails the database tests without a database instead of skipping them (C16)", () => {

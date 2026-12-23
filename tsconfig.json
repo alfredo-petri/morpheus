@@ -34,6 +34,12 @@
       ],
       "@alfredo-petri/morpheus/astro": [
         "./src/astro/index.ts"
+      ],
+      "@alfredo-petri/morpheus/editor": [
+        "./src/editor/index.ts"
+      ],
+      "@alfredo-petri/morpheus/mcp": [
+        "./src/mcp/index.ts"
       ]
     }
   },

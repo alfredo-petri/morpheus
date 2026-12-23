@@ -67,8 +67,8 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
     }
   }
 
-  async function draftConflict(context: DesignContext, actor: string, conflict: WriteConflict, proposed: DesignConfig | null): Promise<Failure> {
-    const reason: Record<string, unknown> = { draftVersion: conflict.draftVersion }
+  async function draftConflict(context: DesignContext, actor: string, conflict: WriteConflict, proposed: DesignConfig | null, detail: Record<string, unknown> = {}): Promise<Failure> {
+    const reason: Record<string, unknown> = { draftVersion: conflict.draftVersion, ...detail }
     if (proposed && await can("draft.read", context, actor)) {
       const current = owned(context, await repository.draft(context))
       const changes = current && diffDesign(current.config, proposed)
@@ -181,6 +181,9 @@ export function createDesignPublication(ports: PublicationPorts): DesignPublicat
       if (!start) return fail("draft.not-found")
       if (versions.length > 0 || !applied) return versionFailure(versions)
       if (!applied.ok) return fail("publication.invalid", {}, applied.errors)
+      if (request.expected !== undefined && !sameData(applied.value.config, request.expected)) {
+        return draftConflict(context, request.actor, { head: null, draftVersion: current }, applied.value.config, { issue: "unexpected-result" })
+      }
       const written = await repository.saveDraft(context, {
         config: applied.value.config,
         base: open ? draft.base : (head?.number ?? null),
