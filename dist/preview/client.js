@@ -383,10 +383,19 @@ export function connectPreview(options) {
         latest = deepFreeze(update);
         applyLatest();
     }
+    /** The page speaks once when it connects and again when the browser restores it from its cache. */
+    function announce() {
+        send(error ? { type: "morpheus:error", ...common, code: error } : { type: "morpheus:ready", ...common });
+    }
+    function onShow(event) {
+        if (event.persisted && !disposed)
+            announce();
+    }
     window.addEventListener("message", onMessage);
+    window.addEventListener("pageshow", onShow);
     media?.dark.addEventListener("change", applyLatest);
     media?.reduced.addEventListener("change", applyLatest);
-    send(error ? { type: "morpheus:error", ...common, code: error } : { type: "morpheus:ready", ...common });
+    announce();
     return Object.freeze({
         reportError(reported) {
             const parsed = pageMessageSchema.safeParse({ type: "morpheus:error", ...common, ...reported });
@@ -402,6 +411,7 @@ export function connectPreview(options) {
         dispose() {
             disposed = true;
             window.removeEventListener("message", onMessage);
+            window.removeEventListener("pageshow", onShow);
             media?.dark.removeEventListener("change", applyLatest);
             media?.reduced.removeEventListener("change", applyLatest);
         },

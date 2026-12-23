@@ -29,6 +29,7 @@ function bootstrap(status: Parameters<typeof renderPreviewBootstrap>[0]["status"
 let media: Record<string, { matches: boolean; listeners: Set<() => void> }>
 let sent: { message: unknown; origin: string }[]
 let parent: Window
+const connections: { dispose(): void }[] = []
 beforeEach(() => {
   media = { [DARK]: { matches: false, listeners: new Set() }, [REDUCED]: { matches: false, listeners: new Set() } }
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -41,6 +42,7 @@ beforeEach(() => {
   vi.stubGlobal("parent", parent)
 })
 afterEach(() => {
+  for (const connection of connections.splice(0)) connection.dispose()
   delete slots[SLOT]
   vi.unstubAllGlobals()
 })
@@ -53,6 +55,7 @@ const change = (query: string, matches: boolean) => {
 function connect() {
   const applied: ResolvedPreviewUpdate[] = []
   const connection = connectPreview({ editorOrigin: EDITOR, allowedVariables, allowedRangeControls, apply: value => { applied.push(value) } })
+  connections.push(connection)
   const deliver = (value: unknown, from: { origin?: string; source?: unknown } = {}) => window.dispatchEvent(new MessageEvent("message", {
     data: { type: "morpheus:update", protocol: 1, update: value }, origin: from.origin ?? EDITOR, source: (from.source ?? parent) as Window,
   }))
@@ -123,6 +126,22 @@ describe("connectPreview handshake (C15)", () => {
       expect(() => connectPreview({ editorOrigin: EDITOR, allowedVariables, allowedRangeControls, apply: () => {}, ...overrides } as never)).toThrow(TypeError)
     }
     expect(sent).toEqual([])
+  })
+
+  it("sends ready again only when the browser restores the page from its cache", () => {
+    bootstrap()
+    const { connection } = connect()
+    window.dispatchEvent(new Event("pageshow"))
+    const restored = new Event("pageshow")
+    Object.defineProperty(restored, "persisted", { value: true })
+    window.dispatchEvent(restored)
+    expect(sent.map(item => item.message)).toEqual([
+      { type: "morpheus:ready", protocol: 1, nonce: LOAD },
+      { type: "morpheus:ready", protocol: 1, nonce: LOAD },
+    ])
+    connection.dispose()
+    window.dispatchEvent(restored)
+    expect(sent).toHaveLength(2)
   })
 
   it("reports errors and focus only when the page asks, and nothing after dispose", () => {
