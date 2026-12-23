@@ -60,7 +60,9 @@ it("gives every documented example its own marker and checks every exported entr
     expect(marker.length, file).toBeGreaterThan(0)
     expect(Object.entries(EXAMPLES).filter(([, other]) => other === marker), file).toHaveLength(1)
   }
-  const pkg: { exports: Record<string, { types?: string; default?: string }> } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-  const declared = Object.values(pkg.exports).flatMap(target => [target.default, target.types]).filter((file): file is string => !!file?.startsWith("./dist/"))
+  const pkg: { exports: Record<string, string | { types?: string; default?: string }> } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+  const declared = Object.values(pkg.exports).flatMap(target =>
+    typeof target === "string" ? [target] : [target.default, target.types])
+    .filter((file): file is string => !!file?.startsWith("./dist/"))
   expect([...ENTRY_POINTS].sort()).toEqual(declared.map(file => file.slice(2)).sort())
 })

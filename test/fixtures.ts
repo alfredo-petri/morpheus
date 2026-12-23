@@ -1,5 +1,5 @@
-import type { DesignConfig, DesignContext, DesignInput, HostCapabilities, Identity } from "../src/core/index.ts"
-import { referenceManifest } from "../src/core/index.ts"
+import type { DesignConfig, DesignContext, DesignInput, HostCapabilities, Identity } from "@alfredo-petri/morpheus/core"
+import { referenceManifest } from "@alfredo-petri/morpheus/core"
 
 export function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object") {

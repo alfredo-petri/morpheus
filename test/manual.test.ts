@@ -91,3 +91,22 @@ it("documents the PostgreSQL example verbatim; the database project runs it (C16
   expect(read("docs/INDEX.md")).toContain("(postgres.md)")
   expect(read("test/postgres/example.test.ts")).toContain("examples/postgres.ts")
 })
+
+it("documents the rendering example verbatim and runs it; lists the rendering guide in the index", async () => {
+  const code = section("docs/rendering.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/rendering.ts"))
+  await expect(import("../examples/rendering.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(rendering.md)")
+  expect(read("docs/core.md")).toContain("fromSrgbHex")
+})
+
+it("documents empty-schema recovery including triggers, constraints, types and the identity sequence", () => {
+  const releases = readFileSync("docs/releases.md", "utf8")
+  const guide = releases.slice(releases.indexOf("## 0.6.0\n"), releases.indexOf("\n## 0.5.0"))
+  expect(guide).toContain("pg_trigger")
+  expect(guide).toContain("pg_constraint")
+  expect(guide).toContain("pg_type")
+  expect(guide).toContain("design_outbox_sequence_seq")
+  expect(guide).not.toContain("DROP SCHEMA morpheus CASCADE")
+})

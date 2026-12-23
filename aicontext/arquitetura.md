@@ -1,5 +1,7 @@
 # Arquitetura e decisões
 
+**Implementado na 0.7.0 (M3a da spec 005):** `fromSrgbHex` em `src/core` (inversa das matrizes de `toSrgbHex`, níveis de precisão fixos, sem código de erro novo); `toCssText` e `surfaceAttributes` em `src/css` com validador comum sem Zod em `src/internal/css-values.ts` e gramática restrita de seletores em `src/css/selector.ts`; `src/tailwind` (`defineVariantClasses`/`variantClass`) e o asset `src/tailwind/theme.css` copiado no build; runtime `src/react` sem Zod consumindo os módulos internos de variáveis/atributos; helpers de frontmatter `src/astro`; cobertura exaustiva `tools/colors` (`pnpm test:colors`, 32 shards) e orçamento `tools/bundle` (esbuild ESM min+gzip -9, Zod externo); fixture independente em `fixtures/rendering` (Astro + React + Tailwind v4 + shadcn, Chromium por PR). Guia público: [rendering](../docs/rendering.md).
+
 **Implementado na 0.4.0:** adapter PostgreSQL de referência em `src/postgres` (`./postgres`), sobre um `SqlClient` do host, sem dependência de produção; DDL idempotente com revisões imutáveis por gatilho, rascunho como trava por contexto e outbox na mesma transação. Guia: [postgres](../docs/postgres.md).
 
 **Implementado na 0.3.0:** `diffDesign`, `applyPreset`, `planMigration` e `applyMigration` em `src/core`; portas, serviço, adapter em memória e suíte de conformidade em `src/publication`, exportados como `./publication` e `./publication/conformance`. O [guia de publicação](../docs/publication.md) é o contrato público.

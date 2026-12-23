@@ -1,6 +1,17 @@
 import { z } from "zod";
 import { controlProperty, isMorpheusProperty } from "../core/own.js";
 import { checkContrast } from "../core/tokens.js";
+import { applyCssVariables as applyVariables, buildCssVariables } from "../internal/css-variables.js";
+/** Replace the variables of one surface after validating that every name is `--morpheus-*`. */
+export function applyCssVariables(target, next, previous = {}) {
+    for (const name of Object.keys(next)) {
+        if (!isMorpheusProperty(name))
+            throw new TypeError("Only --morpheus- custom properties can be applied");
+    }
+    applyVariables(target, next, previous);
+}
+export { surfaceAttributes } from "../internal/css-attributes.js";
+export { toCssText } from "./text.js";
 const finite = z.number().finite().nonnegative();
 const color = z.object({ $value: z.object({ hex: z.string().regex(/^#[0-9a-f]{6}$/) }) });
 const palette = z.object({ background: color, text: color, brand: color, onBrand: color, focus: color });
@@ -19,11 +30,6 @@ const resolutionSchema = z.object({
         z.object({ kind: z.literal("range"), value: z.number().finite(), unit: z.enum(["ch", "px"]) }),
     ])),
 });
-const GENERIC = new Set([
-    "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math", "emoji", "fangsong",
-    "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded",
-]);
-const fontList = (families) => families.map(name => (GENERIC.has(name) ? name : `"${name}"`)).join(", ");
 /**
  * Variable maps for each theme and motion preference (D05). The host applies one map to the
  * container of a surface and removes the previous one; nothing global is emitted.
@@ -32,50 +38,16 @@ export function toCssVariables(resolution) {
     const parsed = resolutionSchema.safeParse(resolution);
     if (!parsed.success)
         throw new TypeError("toCssVariables accepts only a successful resolveDesign value");
-    const { tokens } = resolution;
-    const { failures } = checkContrast(tokens);
-    if (failures.length > 0)
+    if (checkContrast(resolution.tokens).failures.length > 0)
         throw new TypeError("toCssVariables refused a resolution that fails the contrast checks");
-    const shared = {
-        "--morpheus-font-heading": fontList(tokens.font.heading.$value),
-        "--morpheus-font-body": fontList(tokens.font.body.$value),
-        "--morpheus-radius": `${tokens.radius.$value.value}px`,
-    };
-    for (const [step, token] of Object.entries(tokens.space))
-        shared[`--morpheus-space-${step}`] = `${token.$value.value}px`;
+    const names = new Set();
     for (const [id, control] of Object.entries(resolution.controls)) {
         if (control.kind !== "range")
             continue;
         const name = controlProperty(id);
-        if (!name || Object.hasOwn(shared, name))
+        if (!name || names.has(name))
             throw new TypeError("Control IDs must map to distinct CSS names");
-        shared[name] = `${control.value}${control.unit}`;
+        names.add(name);
     }
-    const theme = (name) => {
-        const colors = tokens.color[name];
-        const base = {
-            "--morpheus-color-background": colors.background.$value.hex,
-            "--morpheus-color-text": colors.text.$value.hex,
-            "--morpheus-color-brand": colors.brand.$value.hex,
-            "--morpheus-color-on-brand": colors.onBrand.$value.hex,
-            "--morpheus-color-focus": colors.focus.$value.hex,
-            ...shared,
-        };
-        return {
-            full: Object.freeze({ ...base, "--morpheus-duration": `${tokens.duration.$value.value}ms` }),
-            reduced: Object.freeze({ ...base, "--morpheus-duration": "0ms" }),
-        };
-    };
-    return Object.freeze({ light: Object.freeze(theme("light")), dark: Object.freeze(theme("dark")) });
-}
-/** Replace the variables of one surface: set `next` and remove names only `previous` had. */
-export function applyCssVariables(target, next, previous = {}) {
-    for (const name of Object.keys(previous))
-        if (!Object.hasOwn(next, name))
-            target.removeProperty(name);
-    for (const [name, value] of Object.entries(next)) {
-        if (!isMorpheusProperty(name))
-            throw new TypeError("Only --morpheus- custom properties can be applied");
-        target.setProperty(name, value);
-    }
+    return buildCssVariables(resolution);
 }

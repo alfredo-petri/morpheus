@@ -20,6 +20,7 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
   "examples/reversible.ts": "--morpheus-duration",
   "examples/publication.ts": "DesignRevisionPublished example-org/public #3",
   "examples/postgres.ts": "published revision 1 on PostgreSQL; 1 event delivered",
+  "examples/rendering.ts": "rendering example: #0001ff -> #0001ff",
 }
 
 /** Compiled files behind every `exports` entry; they must be in the tagged tree and the installation. */
@@ -34,6 +35,13 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/publication/conformance.d.ts",
   "dist/postgres/index.js",
   "dist/postgres/index.d.ts",
+  "dist/tailwind/index.js",
+  "dist/tailwind/index.d.ts",
+  "dist/tailwind/theme.css",
+  "dist/react/index.js",
+  "dist/react/index.d.ts",
+  "dist/astro/index.js",
+  "dist/astro/index.d.ts",
 ]
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */

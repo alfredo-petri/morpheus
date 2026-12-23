@@ -1,0 +1,15 @@
+@theme inline {
+  --color-morpheus-background: var(--morpheus-color-background);
+  --color-morpheus-text: var(--morpheus-color-text);
+  --color-morpheus-brand: var(--morpheus-color-brand);
+  --color-morpheus-on-brand: var(--morpheus-color-on-brand);
+  --color-morpheus-focus: var(--morpheus-color-focus);
+  --font-morpheus-heading: var(--morpheus-font-heading);
+  --font-morpheus-body: var(--morpheus-font-body);
+  --radius-morpheus: var(--morpheus-radius);
+  --spacing-morpheus-xs: var(--morpheus-space-xs);
+  --spacing-morpheus-s: var(--morpheus-space-s);
+  --spacing-morpheus-m: var(--morpheus-space-m);
+  --spacing-morpheus-l: var(--morpheus-space-l);
+  --spacing-morpheus-xl: var(--morpheus-space-xl);
+}

@@ -1,5 +1,11 @@
 # Versions and migration
 
+## 0.7.0
+
+Adds the rendering adapters: `fromSrgbHex` in `./core`, `toCssText` and `surfaceAttributes` in `./css`, `./tailwind` with the `./tailwind/theme.css` asset, `./react` (`MorpheusSurface`, `useMorpheus`, `useSectionVariant`) and `./astro` (`surfaceProps`, `surfaceStyleSheet`). `react` and `react-dom` are optional peers (`^18.2.0 || ^19.0.0`); a host using `./react` installs `react` (and `@types/react`/`@types/react-dom` for TypeScript). Existing `./core`, `./css`, `./publication` and `./postgres` behavior is preserved, `ERROR_CODES` and existing unions are unchanged, and no new production dependency is added. The public browser budget is enforceably measured with esbuild ESM minified + gzip -9 (zod external): `./css` ≤ 4 kB, `./tailwind` ≤ 0.5 kB, `./react` ≤ 1.5 kB and public total ≤ 6 kB; server/admin entries are reported separately. `pnpm test:colors` sweeps all 16,777,216 colors in 32 deterministic shards with artifacts, and the Chromium fixture runs in CI from this release. See the [rendering guide](rendering.md), the [core guide](core.md#hex-color-entry) and the 0.6.0 section below for the PostgreSQL schema notification.
+
+Install with `pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.7.0'`.
+
 ## 0.6.0
 
 **Breaking:** the library is now Morpheus. The package, repository, CSS and attribute prefixes, identifiers, test and CI variables, documentation skill and MCP contract changed together, with no aliases and no coexistence period. Update every consumer in one step.
@@ -48,7 +54,7 @@ const repository = createPostgresDesignRepository(client, { schema: "morphic" })
 
 Reapplying `postgresSchemaSql("morphic")` is idempotent and leaves the `morpheus` schema uncreated. Every other DDL step, script or repository instance must use the same explicit name. Do not combine Route B with Route A's rename.
 
-**If the default DDL already created the new schema first.** `CREATE SCHEMA IF NOT EXISTS "morpheus"` succeeds without touching the old schema, so the default repository reads empty data and a later rename fails because the destination exists. Inspect both schemas before removing anything:
+**If the default DDL already created the new schema first.** `CREATE SCHEMA IF NOT EXISTS "morpheus"` succeeds without touching the old schema, so the default repository reads empty data and a later rename fails because the destination exists. First **stop every writer** (application instances, workers, migration jobs), then inspect both schemas before removing anything. Count the rows and list every other object in the new schema, not only its three tables:
 
 ```sql
 SELECT
@@ -58,16 +64,52 @@ SELECT
   (SELECT count(*) FROM morphic.design_revision) AS old_revisions,
   (SELECT count(*) FROM morphic.design_draft) AS old_drafts,
   (SELECT count(*) FROM morphic.design_outbox) AS old_outbox;
+
+SELECT c.relkind, c.relname
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'morpheus'
+ORDER BY c.relkind, c.relname;
+
+SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS arguments
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'morpheus'
+ORDER BY p.proname;
+
+SELECT t.tgname AS trigger_name, c.relname AS table_name
+FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'morpheus' AND NOT t.tgisinternal
+ORDER BY t.tgname;
+
+SELECT con.conname AS constraint_name, c.relname AS table_name, con.contype
+FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'morpheus'
+ORDER BY con.conname;
+
+SELECT t.typname AS type_name, t.typtype
+FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+WHERE n.nspname = 'morpheus' AND (t.typrelid <> 0 OR t.typtype NOT IN ('b'))
+ORDER BY t.typname;
 ```
 
-Never drop a schema that has rows. If all three `morpheus` counts are zero and the old schema holds the data, stop writers, remove the verified-empty new schema, rename the old schema to `morpheus`, reapply the default DDL and start 0.6.0:
+Never drop a schema that has rows. The empty schema created by the default DDL still contains the three tables, the `design_revision_immutable` function, the `design_revision_immutable` and `design_revision_no_truncate` triggers, the `design_outbox_pending` index, the identity sequence `design_outbox_sequence_seq`, the primary/unique/foreign-key/check/NOT NULL constraints of the DDL and the implicit row types of the three tables. Expect exactly that object inventory (including triggers, constraints, types and the sequence `design_outbox_sequence_seq`) and no other relation, routine, trigger, constraint or type; if anything unexpected appears, stop and reconcile it explicitly before any `DROP`. The PostgreSQL tests cover an extra trigger or constraint being detected before any drop. If all three `morpheus` counts are zero, the old schema holds the data and no unexpected objects exist, stop any remaining writer, **recount immediately before removing** to catch a concurrent write, and remove the known empty objects explicitly. Removing them one by one avoids a blind `DROP SCHEMA ... CASCADE`; the final `DROP SCHEMA` without `CASCADE` fails if anything unexpected remains. Then rename the old schema, reapply the default DDL and start 0.6.0:
 
 ```sql
-DROP SCHEMA morpheus CASCADE;
+SELECT
+  (SELECT count(*) FROM morpheus.design_revision) AS new_revisions,
+  (SELECT count(*) FROM morpheus.design_draft) AS new_drafts,
+  (SELECT count(*) FROM morpheus.design_outbox) AS new_outbox;
+
+DROP TABLE morpheus.design_outbox;
+DROP TABLE morpheus.design_draft;
+DROP TABLE morpheus.design_revision;
+DROP FUNCTION morpheus.design_revision_immutable();
+DROP SCHEMA morpheus;
 ALTER SCHEMA morphic RENAME TO morpheus;
 ```
 
-If both schemas have data, stop and reconcile them explicitly before continuing; do not remove either schema. If only the new schema has data, keep it and verify the old one is empty before dropping anything.
+If both schemas have data, stop and reconcile them explicitly before continuing; do not remove either schema. If only the new schema has data, keep it and verify the old one is empty before dropping anything. The PostgreSQL recovery tests in `test/postgres/schema-rename.test.ts` verify the empty-schema counts, the failed rename after the default DDL, the explicit recovery path above and the rollback grant behavior.
 
 **Rollback to 0.5.0.** Stop every writer. Execute only one of these two mutually exclusive options; do not mix them.
 

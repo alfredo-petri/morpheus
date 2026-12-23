@@ -14,6 +14,10 @@ export interface OklchColor {
   readonly h: number
 }
 
+export type FromSrgbHexResult =
+  | { readonly ok: true; readonly value: OklchColor }
+  | { readonly ok: false; readonly errors: readonly DesignError[] }
+
 export interface Identity {
   readonly brand: OklchColor
   readonly contrast: "standard" | "high"

@@ -3,5 +3,6 @@ dist/
 # Compiled entry points are versioned so Git tags are installable (D06).
 !/dist/
 coverage/
+colors-report-*.json
 .env*
 !.env.example

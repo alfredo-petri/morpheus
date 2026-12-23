@@ -1,0 +1,339 @@
+// @vitest-environment happy-dom
+import { StrictMode, createElement } from "react"
+import type { ReactNode } from "react"
+import { act, cleanup, render } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { DesignResolution, DesignResult } from "@alfredo-petri/morpheus/core"
+import { resolveDesign } from "@alfredo-petri/morpheus/core"
+import { MorpheusSurface, useMorpheus, useSectionVariant } from "@alfredo-petri/morpheus/react"
+import { input, profiles, withActive } from "./fixtures.ts"
+
+function ok(result: DesignResult): DesignResolution {
+  if (!result.ok) throw new Error(JSON.stringify(result.errors))
+  return result.value
+}
+
+const editorial = ok(resolveDesign(input(profiles)))
+const product = ok(resolveDesign(input(withActive(profiles, "product"))))
+const DARK = "(prefers-color-scheme: dark)"
+const REDUCED = "(prefers-reduced-motion: reduce)"
+
+interface MediaState {
+  matches: boolean
+  listeners: Set<() => void>
+}
+
+function installMatchMedia(initial: Record<string, boolean> = {}, flipAfterFirstRead: Record<string, boolean> = {}) {
+  const states = new Map<string, MediaState>()
+  const flipped = new Set<string>()
+  const stateFor = (query: string): MediaState => {
+    let state = states.get(query)
+    if (!state) {
+      state = { matches: initial[query] ?? false, listeners: new Set() }
+      states.set(query, state)
+    }
+    return state
+  }
+  const stub = (query: string): MediaQueryList => {
+    const state = stateFor(query)
+    return {
+      get matches() {
+        const value = state.matches
+        if (query in flipAfterFirstRead && !flipped.has(query)) {
+          flipped.add(query)
+          state.matches = flipAfterFirstRead[query]!
+        }
+        return value
+      },
+      get media() { return query },
+      onchange: null,
+      addEventListener: (event: string, listener: () => void) => {
+        if (event === "change") state.listeners.add(listener)
+      },
+      removeEventListener: (event: string, listener: () => void) => {
+        if (event === "change") state.listeners.delete(listener)
+      },
+      addListener: (listener: () => void) => { state.listeners.add(listener) },
+      removeListener: (listener: () => void) => { state.listeners.delete(listener) },
+      dispatchEvent: () => true,
+    } as unknown as MediaQueryList
+  }
+  const globalRecord = globalThis as unknown as { matchMedia?: typeof window.matchMedia }
+  const originalGlobal = globalRecord.matchMedia
+  const hadGlobal = Object.hasOwn(globalRecord, "matchMedia")
+  const originalWindow = typeof window === "undefined" ? undefined : window.matchMedia
+  globalRecord.matchMedia = stub as typeof window.matchMedia
+  if (typeof window !== "undefined") window.matchMedia = stub as typeof window.matchMedia
+  return {
+    set(query: string, matches: boolean) {
+      const state = stateFor(query)
+      state.matches = matches
+      for (const listener of [...state.listeners]) listener()
+    },
+    listenerCount(query: string) {
+      return states.get(query)?.listeners.size ?? 0
+    },
+    restore() {
+      if (hadGlobal) globalRecord.matchMedia = originalGlobal
+      else delete globalRecord.matchMedia
+      if (typeof window !== "undefined") window.matchMedia = originalWindow as typeof window.matchMedia
+    },
+  }
+}
+
+let restoreMedia: (() => void) | undefined
+afterEach(() => {
+  cleanup()
+  restoreMedia?.()
+  restoreMedia = undefined
+  vi.restoreAllMocks()
+})
+
+function installMedia(initial?: Record<string, boolean>, flipAfterFirstRead?: Record<string, boolean>) {
+  const media = installMatchMedia(initial, flipAfterFirstRead)
+  restoreMedia = media.restore
+  return media
+}
+
+function surfaceOf(container: HTMLElement): HTMLElement {
+  const element = container.firstElementChild
+  if (!(element instanceof HTMLElement)) throw new Error("surface missing")
+  return element
+}
+
+describe("MorpheusSurface", () => {
+  it("applies variables and surface attributes, swaps without stale names and cleans up on unmount", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const view = render(createElement(MorpheusSurface, {
+      resolution: editorial,
+      theme: "light",
+      motion: "full",
+    }, createElement("button", { "data-testid": "action" }, "Run")))
+
+    const surface = surfaceOf(view.container)
+    expect(surface.tagName).toBe("DIV")
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(surface.style.getPropertyValue("--morpheus-control-reading-width")).toBe("72ch")
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("200ms")
+    expect(surface.getAttribute("data-morpheus-pattern")).toBe("editorial")
+    expect(surface.getAttribute("data-morpheus-control-motion")).toBe("subtle")
+    expect(surface.hasAttribute("data-morpheus-control-density")).toBe(false)
+    expect([...surface.attributes].some(attribute => attribute.name.includes("org") || attribute.name.includes("surface"))).toBe(false)
+    const button = view.getByTestId("action")
+
+    view.rerender(createElement(MorpheusSurface, {
+      resolution: product,
+      theme: "dark",
+      motion: "reduced",
+    }, createElement("button", { "data-testid": "action" }, "Run")))
+    expect(view.getByTestId("action")).toBe(button)
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(product.tokens.color.dark.brand.$value.hex)
+    expect(surface.style.getPropertyValue("--morpheus-control-reading-width")).toBe("")
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+    expect(surface.getAttribute("data-morpheus-pattern")).toBe("product")
+    expect(surface.getAttribute("data-morpheus-control-density")).toBe("comfortable")
+    expect(surface.getAttribute("data-morpheus-control-preview-effects")).toBe("on")
+    expect(surface.hasAttribute("data-morpheus-control-motion")).toBe(false)
+
+    view.unmount()
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe("")
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("")
+    expect(surface.hasAttribute("data-morpheus-pattern")).toBe(false)
+    expect(surface.hasAttribute("data-morpheus-control-density")).toBe(false)
+    expect(surface.hasAttribute("data-morpheus-control-preview-effects")).toBe(false)
+  })
+
+  it("keeps two surfaces isolated and supports another element type", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const tree = (first: DesignResolution, firstTheme: "light" | "dark") => createElement("div", null,
+      createElement(MorpheusSurface, { key: "a", id: "one", resolution: first, theme: firstTheme, motion: "full" },
+        createElement("span", null, "one")),
+      createElement(MorpheusSurface, { key: "b", id: "two", resolution: editorial, theme: "light", motion: "full", as: "section" },
+        createElement("span", null, "two")))
+
+    const view = render(tree(editorial, "light"))
+    const one = view.container.querySelector<HTMLElement>("#one")!
+    const two = view.container.querySelector<HTMLElement>("#two")!
+    expect(two.tagName).toBe("SECTION")
+    const twoBefore = { style: two.getAttribute("style"), pattern: two.getAttribute("data-morpheus-pattern") }
+    view.rerender(tree(product, "dark"))
+    expect(one.getAttribute("data-morpheus-pattern")).toBe("product")
+    expect(two.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(two.getAttribute("style")).toBe(twoBefore.style)
+    expect(two.getAttribute("data-morpheus-pattern")).toBe(twoBefore.pattern)
+  })
+
+  it("resolves system theme from matchMedia, preserves the requested system theme and follows changes", () => {
+    const media = installMedia({ [DARK]: false, [REDUCED]: false })
+    function Probe() {
+      const value = useMorpheus()
+      return createElement("span", { "data-theme": value.theme, "data-motion": value.motion }, "probe")
+    }
+    const view = render(createElement(MorpheusSurface, {
+      resolution: editorial,
+      theme: "system",
+      motion: "system",
+    }, createElement(Probe)))
+    const surface = surfaceOf(view.container)
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(view.container.querySelector("[data-theme]")?.getAttribute("data-theme")).toBe("system")
+    expect(view.container.querySelector("[data-theme]")?.getAttribute("data-motion")).toBe("system")
+    expect(media.listenerCount(DARK)).toBe(1)
+
+    act(() => media.set(DARK, true))
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.dark.brand.$value.hex)
+    expect(view.container.querySelector("[data-theme]")?.getAttribute("data-theme")).toBe("system")
+
+    act(() => media.set(DARK, false))
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    view.unmount()
+    expect(media.listenerCount(DARK)).toBe(0)
+    expect(media.listenerCount(REDUCED)).toBe(0)
+  })
+
+  it("follows a dark ancestor class for theme inherit through MutationObserver without writing classes or storage", async () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const setItem = vi.spyOn(Storage.prototype, "setItem")
+    const view = render(createElement("div", { id: "outer" },
+      createElement(MorpheusSurface, { resolution: editorial, theme: "inherit", motion: "full" },
+        createElement("span", null, "content"))))
+    const outer = view.container.querySelector<HTMLElement>("#outer")!
+    const surface = outer.querySelector<HTMLElement>("[data-morpheus-pattern]")!
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+
+    await act(async () => {
+      outer.classList.add("dark")
+      await Promise.resolve()
+    })
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.dark.brand.$value.hex)
+
+    await act(async () => {
+      outer.classList.remove("dark")
+      await Promise.resolve()
+    })
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(surface.classList.contains("dark")).toBe(false)
+    expect(setItem).not.toHaveBeenCalled()
+  })
+
+  it("never writes a full duration inline when prefers-reduced-motion matches, even with motion full", () => {
+    const media = installMedia({ [REDUCED]: true, [DARK]: false })
+    const view = render(createElement(MorpheusSurface, {
+      resolution: editorial,
+      theme: "dark",
+      motion: "full",
+    }, createElement("span", null, "content")))
+    const surface = surfaceOf(view.container)
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+    expect(surface.getAttribute("style")).not.toContain("200ms")
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.dark.brand.$value.hex)
+    expect(getComputedStyle(surface).getPropertyValue("--morpheus-duration").trim()).toBe("0ms")
+
+    act(() => media.set(REDUCED, false))
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("200ms")
+
+    act(() => media.set(REDUCED, true))
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+    expect(surface.getAttribute("style")).not.toContain("200ms")
+    view.unmount()
+    expect(media.listenerCount(REDUCED)).toBe(0)
+    expect(media.listenerCount(DARK)).toBe(0)
+  })
+
+  it("reduces motion explicitly and resolves sections through hooks", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    function SectionProbe() {
+      const section = useSectionVariant("intro")
+      return createElement("span", { "data-variant": section.variant }, section.variant)
+    }
+    const view = render(createElement(MorpheusSurface, {
+      resolution: editorial,
+      theme: "light",
+      motion: "reduced",
+    }, createElement(SectionProbe)))
+    const surface = surfaceOf(view.container)
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+    expect(view.container.querySelector("[data-variant]")?.getAttribute("data-variant")).toBe("typographic")
+    view.rerender(createElement(MorpheusSurface, {
+      resolution: product,
+      theme: "light",
+      motion: "reduced",
+    }, createElement(SectionProbe)))
+    expect(view.container.querySelector("[data-variant]")?.getAttribute("data-variant")).toBe("showcase")
+  })
+  it("reapplies variables, duration and attributes when only the as prop changes", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+      createElement("span", null, "content")))
+    const first = surfaceOf(view.container)
+    view.rerender(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full", as: "section" },
+      createElement("span", null, "content")))
+    const second = surfaceOf(view.container)
+    expect(second).not.toBe(first)
+    expect(second.tagName).toBe("SECTION")
+    expect(second.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(second.style.getPropertyValue("--morpheus-duration")).toBe("200ms")
+    expect(second.getAttribute("data-morpheus-pattern")).toBe("editorial")
+    expect(second.getAttribute("data-morpheus-control-motion")).toBe("subtle")
+    expect(first.style.getPropertyValue("--morpheus-color-brand")).toBe("")
+    expect(first.hasAttribute("data-morpheus-pattern")).toBe(false)
+    view.unmount()
+    expect(second.style.getPropertyValue("--morpheus-color-brand")).toBe("")
+    expect(second.hasAttribute("data-morpheus-pattern")).toBe(false)
+  })
+
+  it("rereads media before paint when the preference changed between render and subscription", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false }, { [REDUCED]: true, [DARK]: true })
+    const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "system", motion: "full" },
+      createElement("span", null, "content")))
+    const surface = surfaceOf(view.container)
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.dark.brand.$value.hex)
+    view.unmount()
+  })
+
+  it("survives StrictMode double effects and cleans up on unmount", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const view = render(createElement(StrictMode, null,
+      createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+        createElement("span", null, "strict"))))
+    const surface = surfaceOf(view.container)
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+    expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("200ms")
+    expect(surface.getAttribute("data-morpheus-pattern")).toBe("editorial")
+    view.unmount()
+    expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe("")
+    expect(surface.hasAttribute("data-morpheus-pattern")).toBe(false)
+  })
+
+  it("does not write a full duration inline when matchMedia is unavailable", () => {
+    const globalRecord = globalThis as unknown as { matchMedia?: unknown }
+    const windowRecord = window as unknown as { matchMedia?: unknown }
+    const originalGlobal = globalRecord.matchMedia
+    const originalWindow = windowRecord.matchMedia
+    const hadGlobal = Object.hasOwn(globalRecord, "matchMedia")
+    const hadWindow = Object.hasOwn(windowRecord, "matchMedia")
+    delete globalRecord.matchMedia
+    delete windowRecord.matchMedia
+    try {
+      const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+        createElement("span", null, "no media")))
+      const surface = surfaceOf(view.container)
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("")
+      expect(surface.getAttribute("style") ?? "").not.toContain("ms")
+      expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+      view.rerender(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "reduced" },
+        createElement("span", null, "no media")))
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+      view.rerender(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+        createElement("span", null, "no media")))
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("")
+      view.unmount()
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("")
+    } finally {
+      if (hadGlobal) globalRecord.matchMedia = originalGlobal
+      if (hadWindow) windowRecord.matchMedia = originalWindow
+    }
+  })
+
+})
