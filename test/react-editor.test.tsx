@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { StrictMode, createElement } from "react"
+import { StrictMode, Suspense, createElement, startTransition } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DesignConfig } from "@alfredo-petri/morpheus/core"
@@ -96,6 +96,7 @@ interface SessionOptions {
   readonly repository?: DesignRepository
   readonly migrations?: EditorSessionPorts["migrations"]
   readonly policy?: PublicationPolicy
+  readonly sessionId?: string
 }
 
 async function makeSession(options: SessionOptions = {}) {
@@ -120,7 +121,7 @@ async function makeSession(options: SessionOptions = {}) {
     }
   }
   const session = await createEditorSession({
-    publication, policy, clock, context, actor: "ana", sessionId: "tab-1", capabilities, manifest: referenceManifest,
+    publication, policy, clock, context, actor: "ana", sessionId: options.sessionId ?? "tab-1", capabilities, manifest: referenceManifest,
     ...(options.savedDraft || options.published ? {} : options.config === undefined ? {} : { initialConfig: options.config }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     ...(options.labels === undefined ? {} : { labels: options.labels }),
@@ -154,6 +155,69 @@ function button(container: HTMLElement, label: string): HTMLButtonElement {
   const element = [...container.querySelectorAll("button")].find(candidate => candidate.textContent?.includes(label))
   if (!element) throw new Error(`button not found: ${label}`)
   return element
+}
+
+function installIframeWindows(): { readonly restore: () => void } {
+  const windows = new WeakMap<HTMLIFrameElement, Window>()
+  const original = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow")
+  const fakeFor = (element: HTMLIFrameElement): Window => {
+    let found = windows.get(element)
+    if (!found) {
+      found = {
+        postMessage: () => undefined,
+        closed: false,
+      } as unknown as Window
+      windows.set(element, found)
+    }
+    return found
+  }
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
+    configurable: true,
+    get(this: HTMLIFrameElement) { return fakeFor(this) },
+  })
+  return {
+    restore: () => {
+      if (original) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", original)
+      else delete (HTMLIFrameElement.prototype as unknown as { contentWindow?: unknown }).contentWindow
+    },
+  }
+}
+
+interface RecordedForm {
+  readonly fields: Readonly<Record<string, string>>
+  readonly action: string | null
+  readonly method: string | null
+  readonly target: string | null
+}
+
+function spyForms(): { readonly submissions: RecordedForm[]; readonly restore: () => void } {
+  const submissions: RecordedForm[] = []
+  const spy = vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(function (this: HTMLFormElement) {
+    const inputs = [...this.querySelectorAll("input")]
+    submissions.push({
+      fields: Object.fromEntries(inputs.map(input => [input.getAttribute("name") ?? "", input.getAttribute("value") ?? ""])),
+      action: this.getAttribute("action"),
+      method: this.getAttribute("method"),
+      target: this.getAttribute("target"),
+    })
+  })
+  return { submissions, restore: () => spy.mockRestore() }
+}
+
+function readyEvent(iframe: HTMLIFrameElement, nonce?: string): MessageEvent {
+  const correlation = nonce ?? new URL(iframe.getAttribute("src")!).searchParams.get("morpheus_load")!
+  return new MessageEvent("message", {
+    data: { type: "morpheus:ready", protocol: 1, nonce: correlation },
+    origin: PREVIEW,
+    source: iframe.contentWindow,
+  })
+}
+
+async function fireReady(iframe: HTMLIFrameElement, nonce?: string): Promise<void> {
+  await act(async () => {
+    window.dispatchEvent(readyEvent(iframe, nonce))
+    await Promise.resolve()
+  })
 }
 
 describe("DesignEditor controls and single owner state (C14, C17)", () => {
@@ -406,6 +470,173 @@ describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", 
   })
 })
 
+describe("refs update only on commit (round 1 item 7)", () => {
+  const never = new Promise<void>(() => {})
+  function Gate({ suspend, children }: { readonly suspend: boolean; readonly children?: unknown }) {
+    if (suspend) throw never
+    return children as never
+  }
+
+  it("discards ref writes of a suspended PreviewFrame render", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const onCommitted = vi.fn()
+    const onDiscarded = vi.fn()
+    const options = (callback: (width: number) => void) => ({
+      binding, title: "Preview", widths: [360, 1280] as const, initialWidth: 360, onWidthChange: callback,
+    })
+    const tree = (suspend: boolean, callback: (width: number) => void) => createElement(Suspense, { fallback: createElement("p", null, "loading") },
+      createElement(PreviewFrame, { key: "frame", options: options(callback) }),
+      createElement(Gate, { suspend }))
+    const view = render(tree(false, onCommitted))
+    onCommitted.mockClear()
+    await act(async () => {
+      startTransition(() => { view.rerender(tree(true, onDiscarded)) })
+      await Promise.resolve()
+    })
+    expect(view.queryByText("loading")).toBeNull()
+    fireEvent.click(view.getByText("1280 px"))
+    expect(onCommitted).toHaveBeenCalledTimes(1)
+    expect(onDiscarded).not.toHaveBeenCalled()
+  })
+
+  it("discards ref writes of a suspended DesignEditor render", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const { session: committed } = await makeSession({ config: profiles })
+    const { session: discarded } = await makeSession({ config: profiles, sessionId: "tab-2" })
+    const a = vi.spyOn(committed, "execute")
+    const b = vi.spyOn(discarded, "execute")
+    const tree = (suspend: boolean, session: EditorSession) => createElement(Suspense, { fallback: createElement("p", null, "loading") },
+      createElement(DesignEditor, { key: "editor", session, preview: binding }),
+      createElement(Gate, { suspend }))
+    const view = render(tree(false, committed))
+    await waitFor(() => expect(view.container.textContent).not.toContain("Loading options"))
+    a.mockClear()
+    b.mockClear()
+    await act(async () => {
+      startTransition(() => { view.rerender(tree(true, discarded)) })
+      await Promise.resolve()
+    })
+    expect(view.queryByText("loading")).toBeNull()
+    fireEvent.click(view.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(a.mock.calls.some(call => call[0] === "design.save")).toBe(true))
+    expect(b.mock.calls.some(call => call[0] === "design.save")).toBe(false)
+  })
+})
+
+describe("Preview host lifetime and structural submissions (round 1 items 1 and 11)", () => {
+  it("keeps the PreviewFrame host and load correlation for equal binding content and recreates on real changes", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const hosts: unknown[] = []
+    const options = (current: EditorPreviewBinding) => ({
+      binding: current, title: "Preview", widths: [360, 1280] as const, initialWidth: 360,
+    })
+    const view = render(createElement(PreviewFrame, {
+      options: options(binding),
+      onHost: host => hosts.push(host),
+    }))
+    await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+    const iframe = view.container.querySelector("iframe")!
+    const firstSource = iframe.getAttribute("src")!
+    expect(firstSource).toContain("morpheus_load=")
+    expect(hosts).toHaveLength(1)
+    const equal = {
+      ...binding,
+      previewPaths: [...binding.previewPaths],
+      routeTargets: Object.fromEntries(Object.entries(binding.routeTargets).map(([key, value]) => [key, { ...value }])),
+      csrf: { ...binding.csrf },
+      initial: { ...binding.initial, target: { ...binding.initial.target } },
+    }
+    view.rerender(createElement(PreviewFrame, { options: options(equal), onHost: host => hosts.push(host) }))
+    expect(iframe.getAttribute("src")).toBe(firstSource)
+    expect(hosts).toHaveLength(1)
+    const changed: EditorPreviewBinding = { ...binding, csrf: { field: "csrf", token: "u".repeat(32) } }
+    view.rerender(createElement(PreviewFrame, { options: options(changed), onHost: host => hosts.push(host) }))
+    await waitFor(() => expect(iframe.getAttribute("src")).not.toBe(firstSource))
+    expect(hosts).toContain(null)
+    expect(hosts.at(-1)).not.toBe(hosts[0])
+  })
+
+  it("resets the first load for equal bindings without reload and resubmits dirty work after a binding change or StrictMode", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const { session } = await makeSession({ config: profiles })
+      const view = render(createElement(DesignEditor, { session, preview: { ...binding } }))
+      await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+      const iframe = view.container.querySelector("iframe")!
+      await fireReady(iframe)
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      await fireReady(iframe, forms.submissions[0]!.fields.nonce)
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      forms.submissions.length = 0
+      const settledSource = iframe.getAttribute("src")!
+      view.rerender(createElement(DesignEditor, { session, preview: { ...binding } }))
+      expect(iframe.getAttribute("src")).toBe(settledSource)
+      expect(forms.submissions).toEqual([])
+      const changed: EditorPreviewBinding = { ...binding, csrf: { field: "csrf_token", token: binding.csrf.token } }
+      view.rerender(createElement(DesignEditor, { session, preview: changed }))
+      await waitFor(() => expect(iframe.getAttribute("src")).not.toBe(settledSource))
+      await fireReady(iframe)
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(forms.submissions[0]!.fields).toHaveProperty("csrf_token", binding.csrf.token)
+      cleanup()
+      forms.submissions.length = 0
+      const strict = render(createElement(StrictMode, null, createElement(DesignEditor, { session, preview: { ...binding } })))
+      await waitFor(() => expect(strict.container.querySelector("iframe")).toBeTruthy())
+      const strictFrame = strict.container.querySelector("iframe")!
+      // StrictMode recreates the host before any message; the final load correlation is the one accepted.
+      await fireReady(strictFrame)
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
+  it("never posts structurally to a published target and restores current working state when returning to working", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const published: EditorPreviewBinding = {
+        ...binding,
+        previewPaths: ["/preview", "/published"],
+        routeTargets: {
+          "GET /preview": { kind: "draft" }, "POST /preview": { kind: "draft" },
+          "GET /published": { kind: "published" }, "POST /published": { kind: "published" },
+        },
+        initial: { path: "/published", target: { kind: "published" } },
+      }
+      const { session } = await makeSession({ config: profiles, savedDraft: true, published: true })
+      const view = render(createElement(DesignEditor, { session, preview: published }))
+      await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+      const iframe = view.container.querySelector("iframe")!
+      await fireReady(iframe)
+      await waitFor(() => expect(forms.submissions).toHaveLength(0))
+      // Change a choice that would be structural on a draft target while the rendered target is published.
+      const motion = screen.getByRole("group", { name: "Motion" })
+      fireEvent.click(within(motion).getByLabelText("None"))
+      await waitFor(() => expect(session.state().dirty).toBe(true))
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(0)
+      // Back to working: navigate sends the current working configuration by POST.
+      fireEvent.click(screen.getByRole("radio", { name: "Working" }))
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(forms.submissions[0]!.action).toBe(`${PREVIEW}/preview`)
+      expect(forms.submissions[0]!.fields.config).toContain('"motion":"none"')
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+})
+
 describe("DesignEditor preview integration and theme signals (C14, C17)", () => {
   it("reaches the PreviewHost through PreviewFrame with working getters and sends preview updates", async () => {
     const media = mediaStub({ [REDUCED]: false, [DARK]: false })
@@ -551,9 +782,30 @@ describe("preview target path rule (round 19 item 4)", () => {
       },
       initial: { path: "/a", target: { kind: "draft" } },
     }
-    expect(choosePreviewTarget(many, "working", "/a")).toEqual({ path: "/a", target: { kind: "draft" } })
-    expect(choosePreviewTarget(many, "published", "/a")).toEqual({ path: "/b", target: { kind: "published" } })
+    expect(choosePreviewTarget(many, "working", "/a")).toEqual({ path: "/b", target: { kind: "draft" } })
+    expect(choosePreviewTarget(many, "published", "/a")).toEqual({ path: "/c", target: { kind: "published" } })
     expect(choosePreviewTarget(many, "working", "/b")).toEqual({ path: "/b", target: { kind: "draft" } })
+    const getOnly: EditorPreviewBinding = {
+      ...binding,
+      previewPaths: ["/a"],
+      routeTargets: { "GET /a": { kind: "draft" } },
+      initial: { path: "/a", target: { kind: "draft" } },
+    }
+    expect(choosePreviewTarget(getOnly, "working", "/a")).toBeNull()
+    expect(choosePreviewTarget(getOnly, "published", "/a")).toBeNull()
+    const split: EditorPreviewBinding = {
+      ...binding,
+      previewPaths: ["/a", "/b"],
+      routeTargets: {
+        "GET /a": { kind: "draft" }, "POST /a": { kind: "published" },
+        "GET /b": { kind: "published" }, "POST /b": { kind: "draft" },
+      },
+      initial: { path: "/a", target: { kind: "draft" } },
+    }
+    // Navigate always POSTs, so only the POST target can announce the rendered document.
+    expect(choosePreviewTarget(split, "working", "/a")).toEqual({ path: "/b", target: { kind: "draft" } })
+    expect(choosePreviewTarget(split, "published", "/b")).toEqual({ path: "/a", target: { kind: "published" } })
+    expect(choosePreviewTarget(split, "published", "/a")).toEqual({ path: "/a", target: { kind: "published" } })
     const publishedOnly: EditorPreviewBinding = {
       ...binding,
       previewPaths: ["/live"],

@@ -7,10 +7,11 @@ export interface PreviewPathChoice {
     readonly target: PreviewTarget;
 }
 /**
- * Deterministic path rule for switching between working and published:
- * 1. stay on the current path when its GET (preferred) or POST target matches;
- * 2. otherwise the first path of `previewPaths`, in order, with a GET of that target;
- * 3. then the first path of `previewPaths`, in order, with a POST of that target;
- * 4. otherwise null: no matching target, so the editor reports a typed error and submits nothing.
+ * Deterministic path rule for switching between working and published. Navigation always POSTs,
+ * so the rendered document is always `routeTargets["POST " + path]`:
+ * 1. stay on the current path when its POST target matches the desired target;
+ * 2. otherwise the first path of `previewPaths`, in order, with a matching POST target;
+ * 3. otherwise null: no POST route for the target, so the editor reports a typed error and does
+ *    not change the announced mode or submit anything.
  */
 export declare function choosePreviewTarget(binding: EditorPreviewBinding, desired: PreviewMode, currentPath?: string): PreviewPathChoice | null;

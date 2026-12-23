@@ -34,6 +34,7 @@ import {
   EditorButton, EditorDialog, EditorRadioGroup, EditorSelect, nativeEditorComponents,
 } from "./slots.tsx"
 import { editorCss, editorScopeFor } from "./styles.ts"
+import { stableSerialize } from "./stable.ts"
 import {
   controlLabel, enumLabel, errorMessage, labeledError, messageFor, patternLabel, policyReason,
   sectionLabel, variantLabel,
@@ -164,7 +165,8 @@ function publishErrorText(messages: EditorMessages, locale: string, errors: read
 
 export function DesignEditor(props: DesignEditorProps): ReactElement {
   const { session, preview, onWidthChange, chrome, components } = props
-  const validation = useMemo(() => validateEditorPreviewBinding(preview), [preview])
+  const previewKey = stableSerialize(preview)
+  const validation = useMemo(() => validateEditorPreviewBinding(preview), [previewKey])
   const binding = validation.ok ? validation.value : null
   const [snapshot, setSnapshot] = useState<Snapshot>(() => ({ state: session.state(), preferences: session.preferences() }))
   const state = snapshot.state
@@ -182,12 +184,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const dialogStateRef = useRef<DialogState | null>(null)
   const leaveResolverRef = useRef<((result: LeaveResult) => void) | null>(null)
   const stateRef = useRef(state)
-  stateRef.current = state
   const preferencesRef = useRef(preferences)
-  preferencesRef.current = preferences
   const sessionRef = useRef(session)
-  sessionRef.current = session
   const hostRef = useRef<PreviewHost | null>(null)
+  const [hostGeneration, setHostGeneration] = useState(0)
 
   const [dialog, setDialogState] = useState<DialogState | null>(null)
   const setDialog = (next: DialogState | null) => {
@@ -212,20 +212,36 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const [hexError, setHexError] = useState<string | null>(null)
   const [previewMode, setPreviewMode] = useState<PreviewMode>(() => (binding ? modeForTarget(binding.initial.target) : "working"))
   const currentPathRef = useRef(binding?.initial.path ?? "/")
+  const currentTargetRef = useRef<"draft" | "published">(binding?.initial.target.kind ?? "draft")
   const firstReadyRef = useRef(false)
   const autoModeDoneRef = useRef(false)
   const previewedStructureRef = useRef<string | null>(null)
-  const previewUpdateRef = useRef<ReturnType<typeof previewUpdateFor>>(null)
   const scopeClass = editorScopeFor(state.published?.resolution ?? null)
 
   const [mediaReduced, setMediaReduced] = useState(false)
   const mediaReducedRef = useRef(mediaReduced)
-  mediaReducedRef.current = mediaReduced
 
   const effectiveTheme = preferences.effective.theme
   const effectiveMotion = mediaReduced ? "reduced" : preferences.effective.motion
   const effectivePreviewTheme = preferences.effective.previewTheme
   const effectivePreviewMotion = mediaReduced || preferences.effective.previewMotion === "reduced" ? "reduced" : "full"
+  const previewUpdate = previewUpdateFor(state.resolution, effectivePreviewTheme, effectivePreviewMotion)
+  const previewUpdateRef = useRef<ReturnType<typeof previewUpdateFor>>(previewUpdate)
+  const workingRef = useRef<PreviewWorkingGetters>({
+    getWorkingConfig: () => sessionRef.current.state().config,
+    getWorkingLocale: () => sessionRef.current.preferences().locale,
+    getWorkingTheme: () => sessionRef.current.preferences().effective.previewTheme,
+    getWorkingMotion: () => mediaReducedRef.current ? "reduced" : sessionRef.current.preferences().effective.previewMotion,
+  })
+
+  // Refs are updated only when the render commits, never during a render that may be discarded.
+  useBrowserLayoutEffect(() => {
+    stateRef.current = state
+    preferencesRef.current = preferences
+    sessionRef.current = session
+    mediaReducedRef.current = mediaReduced
+    previewUpdateRef.current = previewUpdate
+  })
 
   // Subscribe to the single owner of state; listener snapshots are frozen and stable.
   useBrowserLayoutEffect(() => {
@@ -289,33 +305,27 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     setHexError(null)
   }, [state.config])
 
-  // Working getters read the single preference/state source at the moment of every operation.
-  const workingRef = useRef<PreviewWorkingGetters>({
-    getWorkingConfig: () => session.state().config,
-    getWorkingLocale: () => session.preferences().locale,
-    getWorkingTheme: () => session.preferences().effective.previewTheme,
-    getWorkingMotion: () => mediaReducedRef.current ? "reduced" : session.preferences().effective.previewMotion,
-  })
-  workingRef.current = {
-    getWorkingConfig: () => sessionRef.current.state().config,
-    getWorkingLocale: () => sessionRef.current.preferences().locale,
-    getWorkingTheme: () => sessionRef.current.preferences().effective.previewTheme,
-    getWorkingMotion: () => mediaReducedRef.current ? "reduced" : sessionRef.current.preferences().effective.previewMotion,
-  }
-
   // Latest visual update of the preview (variables, range controls, preview theme/motion).
-  const previewUpdate = previewUpdateFor(state.resolution, effectivePreviewTheme, effectivePreviewMotion)
-  previewUpdateRef.current = previewUpdate
   useEffect(() => {
     const host = hostRef.current
     if (host && previewUpdateRef.current) host.update(previewUpdateRef.current)
-  }, [state.resolution, effectivePreviewTheme, effectivePreviewMotion])
+  }, [hostGeneration, state.resolution, effectivePreviewTheme, effectivePreviewMotion])
 
   const structural = structuralSignature(state.config)
-  const handleHost = useCallback((host: PreviewHost | null) => {
+  function handleHost(host: PreviewHost | null): void {
     hostRef.current = host
-    if (host && previewUpdateRef.current) host.update(previewUpdateRef.current)
-  }, [])
+    if (!host) return
+    firstReadyRef.current = false
+    autoModeDoneRef.current = false
+    previewedStructureRef.current = null
+    if (binding) {
+      currentPathRef.current = binding.initial.path
+      currentTargetRef.current = binding.initial.target.kind
+      setPreviewMode(modeForTarget(binding.initial.target))
+    }
+    setPreviewError(null)
+    setHostGeneration(generation => generation + 1)
+  }
 
   const handlePreviewReady = useCallback(async () => {
     setPreviewError(null)
@@ -334,6 +344,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 if (result.ok) {
                   setPreviewMode("published")
                   currentPathRef.current = choice.path
+                  currentTargetRef.current = choice.target.kind
                 } else if (!result.ok) setPreviewError(result.error)
               } catch {
                 setPreviewError({ code: "preview.timeout", reason: { phase: "initial" } })
@@ -343,9 +354,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         }
       }
       const current = stateRef.current
+      const currentPath = currentPathRef.current
       const shouldAutoSubmit = currentBinding !== null
-        && currentBinding.initial.target.kind === "draft"
-        && currentBinding.routeTargets[`POST ${currentBinding.initial.path}`]?.kind === "draft"
+        && currentTargetRef.current === "draft"
+        && currentBinding.routeTargets[`POST ${currentPath}`]?.kind === "draft"
         && (current.dirty || (current.origin === "empty" && current.config !== null))
       previewedStructureRef.current = structuralSignature(current.config)
       if (shouldAutoSubmit) {
@@ -368,6 +380,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   // Structural changes (pattern, variants, choice controls) go by server-validated POST, never postMessage.
   useEffect(() => {
     if (!firstReadyRef.current) return
+    if (currentTargetRef.current !== "draft") return
     if (structural === previewedStructureRef.current) return
     const host = hostRef.current
     if (!host) return
@@ -621,6 +634,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       const result = await host.navigate({ path: choice.path })
       if (result.ok) {
         currentPathRef.current = choice.path
+        currentTargetRef.current = choice.target.kind
+        previewedStructureRef.current = structuralSignature(stateRef.current.config)
         setPreviewMode(mode)
         setPreviewError(null)
       } else {

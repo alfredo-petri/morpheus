@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { validateEditorPreviewBinding } from "../../internal/preview-binding.ts"
 import { createPreviewHost, type PreviewHost } from "../../preview/client.ts"
 import type { PreviewFrameProps } from "./types.ts"
+import { stableSerialize } from "./stable.ts"
 
 const DEFAULT_WIDTHS = [360, 768, 1280] as const
 const MIN_WIDTH = 280
@@ -57,13 +58,15 @@ export function PreviewFrame({ options, working, onHost }: PreviewFrameProps) {
   const name = `morpheus-preview-${reactId.replace(/[^A-Za-z0-9_-]/g, "")}`
 
   const optionsRef = useRef(options)
-  optionsRef.current = options
   const workingRef = useRef(working)
-  workingRef.current = working
   const onHostRef = useRef(onHost)
-  onHostRef.current = onHost
-
-  const validation = useMemo(() => validateEditorPreviewBinding(options.binding), [options.binding])
+  useBrowserLayoutEffect(() => {
+    optionsRef.current = options
+    workingRef.current = working
+    onHostRef.current = onHost
+  })
+  const bindingKey = stableSerialize(options.binding)
+  const validation = useMemo(() => validateEditorPreviewBinding(options.binding), [bindingKey])
   const widths = useMemo(() => {
     const raw = options.widths ?? DEFAULT_WIDTHS
     if (!Array.isArray(raw) || raw.length === 0 || !raw.every(value => validWidth(value))) return null
@@ -130,7 +133,7 @@ export function PreviewFrame({ options, working, onHost }: PreviewFrameProps) {
       iframe.removeAttribute("src")
       onHostRef.current?.(null)
     }
-  }, [valid, validation, name])
+  }, [valid, bindingKey, name])
 
   function pickWidth(next: number, notify: boolean): void {
     if (!validWidth(next)) return

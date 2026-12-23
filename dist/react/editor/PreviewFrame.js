@@ -2,6 +2,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { validateEditorPreviewBinding } from "../../internal/preview-binding.js";
 import { createPreviewHost } from "../../preview/client.js";
+import { stableSerialize } from "./stable.js";
 const DEFAULT_WIDTHS = [360, 768, 1280];
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 2560;
@@ -54,12 +55,15 @@ export function PreviewFrame({ options, working, onHost }) {
     const reactId = useId();
     const name = `morpheus-preview-${reactId.replace(/[^A-Za-z0-9_-]/g, "")}`;
     const optionsRef = useRef(options);
-    optionsRef.current = options;
     const workingRef = useRef(working);
-    workingRef.current = working;
     const onHostRef = useRef(onHost);
-    onHostRef.current = onHost;
-    const validation = useMemo(() => validateEditorPreviewBinding(options.binding), [options.binding]);
+    useBrowserLayoutEffect(() => {
+        optionsRef.current = options;
+        workingRef.current = working;
+        onHostRef.current = onHost;
+    });
+    const bindingKey = stableSerialize(options.binding);
+    const validation = useMemo(() => validateEditorPreviewBinding(options.binding), [bindingKey]);
     const widths = useMemo(() => {
         const raw = options.widths ?? DEFAULT_WIDTHS;
         if (!Array.isArray(raw) || raw.length === 0 || !raw.every(value => validWidth(value)))
@@ -130,7 +134,7 @@ export function PreviewFrame({ options, working, onHost }) {
             iframe.removeAttribute("src");
             onHostRef.current?.(null);
         };
-    }, [valid, validation, name]);
+    }, [valid, bindingKey, name]);
     function pickWidth(next, notify) {
         if (!validWidth(next))
             return;

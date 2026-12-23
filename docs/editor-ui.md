@@ -26,12 +26,11 @@ Hosts may replace primitives through typed `DesignEditorComponents` slots (`butt
 
 ### Comparison path rule
 
-Switching between Working and Published resolves a route path deterministically from `binding.previewPaths` and `routeTargets`:
+Switching between Working and Published resolves a route path deterministically from `binding.previewPaths` and `routeTargets`. Navigation always POSTs, so the rendered document is always `routeTargets["POST " + path]` and never a GET-only target:
 
-1. keep the current path when its GET target matches the desired target, or its POST target does if no GET matches;
-2. otherwise choose the first path in `previewPaths` order with a GET of that target;
-3. then the first path in `previewPaths` order with a POST of that target;
-4. if no path has that target (for example Working on a published-only host), report `preview.config-invalid` with `reason: "missing-target"` and submit nothing.
+1. keep the current path when its POST target matches the desired target;
+2. otherwise choose the first path in `previewPaths` order with a POST target matching the desired target;
+3. if no path has that POST target (a GET-only route, a path whose GET and POST targets differ, or Working on a published-only host), report `preview.config-invalid` with a typed error and keep the announced mode unchanged without submitting anything.
 
 The comparison panel displays `design.compare` returned by the service without recomputing `effective`, and lists unsaved work changes separately.
 

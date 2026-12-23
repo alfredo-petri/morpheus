@@ -233,6 +233,30 @@ test("preview targets working and published, structural POST, widths and system 
   })
 })
 
+test("a published initial target receives no structural POST and returning to working shows the current state (round 1 item 11)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light&target=published")
+    const frame = frameOf(page)
+    await expect(frame.locator('[data-section="work"]')).toHaveAttribute("data-variant", "list")
+    expect(host.previewRequests().map(request => `${request.method} ${request.url}`)).toEqual([
+      expect.stringMatching(/^GET \/published\?morpheus_load=/),
+    ])
+    // Draft state change while the published target is rendered must not submit structurally.
+    await page.locator('select').filter({ hasText: "Technical Editorial" }).selectOption("product")
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("product")
+    await page.getByRole("group", { name: "work" }).getByLabel("Grid").click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
+    await page.waitForTimeout(200)
+    expect(host.previewRequests().map(request => request.method)).toEqual(["GET"])
+    // Returning to working POSTs the current working configuration and shows it.
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
+    await expect.poll(() => host.previewRequests().at(-1)?.method).toBe("POST")
+    expect(host.previewRequests().at(-1)?.url).toMatch(/^\/preview$/)
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant")).toBe("grid")
+  })
+})
+
 test("confirmations, dirty publish guidance, discard flows and focus return (C14, C17)", async ({ browser }) => {
   await withHost(browser, {}, async ({ host, page, signIn }) => {
     await signIn()
