@@ -28,13 +28,13 @@ const DARK = "(prefers-color-scheme: dark)"
 const REDUCED = "(prefers-reduced-motion: reduce)"
 const useLayout = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect
 
-function matchMedia(query: string): MediaQueryList | null {
-  return (globalThis.matchMedia?.(query) ?? globalThis.window?.matchMedia?.(query)) ?? null
+function matchMedia(query: string): MediaQueryList | null | undefined {
+  return globalThis.matchMedia?.(query) ?? globalThis.window?.matchMedia?.(query)
 }
 
 /** Browsers get media values synchronously; SSR and the first markup write no full duration. */
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = React.useState(() => !!matchMedia(query)?.matches)
+function useMedia(query: string): boolean | undefined {
+  const [matches, setMatches] = React.useState(() => matchMedia(query)?.matches)
   useLayout(() => {
     const media = matchMedia(query)
     if (!media) return
@@ -75,7 +75,9 @@ export function MorpheusSurface({
   }, [theme, as])
   const dark = theme === "dark" || (theme === "system" ? systemDark : theme === "inherit" && inherited)
   const effectiveTheme: "light" | "dark" = dark ? "dark" : "light"
-  const effectiveMotion: "full" | "reduced" = motion === "reduced" || reduced ? "reduced" : "full"
+  const effectiveMotion: "full" | "reduced" | null = motion === "reduced" || reduced
+    ? "reduced"
+    : reduced === false ? "full" : null
   const applied = React.useRef<{ v: CssVariables; a: Readonly<Record<string, string>> }>({ v: {}, a: {} })
 
   useLayout(() => {
@@ -103,7 +105,7 @@ export function MorpheusSurface({
 /** Resolution and requested theme/motion of the enclosing surface. */
 export function useMorpheus(): MorpheusContextValue {
   const value = React.useContext(Context)
-  if (!value) throw Error("outside")
+  if (!value) throw Error()
   return value
 }
 
@@ -111,6 +113,6 @@ export function useMorpheus(): MorpheusContextValue {
 export function useSectionVariant(sectionId: string): ResolvedSection {
   const { resolution } = useMorpheus()
   const section = resolution.sections.find(candidate => candidate.id === sectionId)
-  if (!section) throw Error("section")
+  if (!section) throw Error()
   return section
 }

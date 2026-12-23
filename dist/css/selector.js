@@ -85,7 +85,7 @@ function parseWith(selector, simple, ampersands) {
         parseComplex();
         for (;;) {
             skipSpace();
-            if (current() !== ",")
+            if (simple || current() !== ",")
                 break;
             position++;
             skipSpace();

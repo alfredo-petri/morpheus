@@ -16,7 +16,7 @@ export interface StyleTarget {
     removeProperty(name: string): unknown;
 }
 /** Variables for one theme and motion preference (browser runtime, no Zod or contrast work). */
-export declare function cssVariablesFor(resolution: DesignResolution, theme: keyof DesignTokens["color"], motion: "full" | "reduced"): CssVariables;
+export declare function cssVariablesFor(resolution: DesignResolution, theme: keyof DesignTokens["color"], motion: "full" | "reduced" | null): CssVariables;
 /**
  * Build the four variable maps from an already validated resolution. Shared by `./css` (which
  * adds Zod and contrast validation) and the browser runtime (`./react`, no Zod).

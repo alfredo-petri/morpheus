@@ -17,7 +17,7 @@ export function cssVariablesFor(resolution, theme, motion) {
         "--morpheus-color-brand": colors.brand.$value.hex,
         "--morpheus-color-on-brand": colors.onBrand.$value.hex,
         "--morpheus-color-focus": colors.focus.$value.hex,
-        "--morpheus-duration": motion === "reduced" ? "0ms" : `${tokens.duration.$value.value}ms`,
+        ...(motion === null ? {} : { "--morpheus-duration": motion === "reduced" ? "0ms" : `${tokens.duration.$value.value}ms` }),
     };
     for (const [step, token] of Object.entries(tokens.space))
         variables[`--morpheus-space-${step}`] = `${token.$value.value}px`;
@@ -26,7 +26,7 @@ export function cssVariablesFor(resolution, theme, motion) {
             continue;
         const name = controlProperty(id);
         if (!name)
-            throw TypeError("control");
+            throw TypeError();
         variables[name] = `${control.value}${control.unit}`;
     }
     return variables;

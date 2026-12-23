@@ -77,7 +77,7 @@ function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1): stri
     parseComplex()
     for (;;) {
       skipSpace()
-      if (current() !== ",") break
+      if (simple || current() !== ",") break
       position++
       skipSpace()
       parseComplex()

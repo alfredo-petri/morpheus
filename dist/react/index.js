@@ -6,11 +6,11 @@ const DARK = "(prefers-color-scheme: dark)";
 const REDUCED = "(prefers-reduced-motion: reduce)";
 const useLayout = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
 function matchMedia(query) {
-    return (globalThis.matchMedia?.(query) ?? globalThis.window?.matchMedia?.(query)) ?? null;
+    return globalThis.matchMedia?.(query) ?? globalThis.window?.matchMedia?.(query);
 }
 /** Browsers get media values synchronously; SSR and the first markup write no full duration. */
 function useMedia(query) {
-    const [matches, setMatches] = React.useState(() => !!matchMedia(query)?.matches);
+    const [matches, setMatches] = React.useState(() => matchMedia(query)?.matches);
     useLayout(() => {
         const media = matchMedia(query);
         if (!media)
@@ -46,7 +46,9 @@ export function MorpheusSurface({ resolution, theme = "system", motion = "system
     }, [theme, as]);
     const dark = theme === "dark" || (theme === "system" ? systemDark : theme === "inherit" && inherited);
     const effectiveTheme = dark ? "dark" : "light";
-    const effectiveMotion = motion === "reduced" || reduced ? "reduced" : "full";
+    const effectiveMotion = motion === "reduced" || reduced
+        ? "reduced"
+        : reduced === false ? "full" : null;
     const applied = React.useRef({ v: {}, a: {} });
     useLayout(() => {
         const element = ref.current;
@@ -75,7 +77,7 @@ export function MorpheusSurface({ resolution, theme = "system", motion = "system
 export function useMorpheus() {
     const value = React.useContext(Context);
     if (!value)
-        throw Error("outside");
+        throw Error();
     return value;
 }
 /** Section entry of the enclosing resolution; fails loudly for an unknown section ID. */
@@ -83,6 +85,6 @@ export function useSectionVariant(sectionId) {
     const { resolution } = useMorpheus();
     const section = resolution.sections.find(candidate => candidate.id === sectionId);
     if (!section)
-        throw Error("section");
+        throw Error();
     return section;
 }
