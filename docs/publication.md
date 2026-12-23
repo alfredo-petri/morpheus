@@ -182,4 +182,4 @@ Infrastructure failures of your ports propagate as exceptions, with no partial r
 
 ## Limits
 
-The in-memory repository is atomic only within one process; for a durable store use the [PostgreSQL reference repository](postgres.md) or your own adapter checked with the conformance suite. The visual editor and design operations over MCP are planned.
+The in-memory repository is atomic only within one process; for a durable store use the [PostgreSQL reference repository](postgres.md) or your own adapter checked with the conformance suite. The headless editor session and design MCP tools shipped in v0.8.0 ([editor guide](editor.md), [design MCP](design-mcp.md)); the visual React editor and isolated preview are planned for v0.9.0.

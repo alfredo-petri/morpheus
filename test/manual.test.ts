@@ -209,3 +209,17 @@ it("states the exact SDK 2.5.0 rehearsal scope instead of claiming full catalogu
   const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
   expect(spec).toMatch(/2\.5\.0[^\n]*não a matriz completa|não a matriz completa[^\n]*2\.5\.0/i)
 })
+
+it("documents migrate disabled-variant ordering, confirmation reuse and approval, and ToolCatalog.has()", () => {
+  const publication = readFileSync("docs/publication.md", "utf8")
+  const limits = publication.slice(publication.indexOf("## Limits"))
+  expect(limits).not.toContain("design operations over MCP are planned")
+  expect(limits).toContain("v0.8.0")
+  const editor = readFileSync("docs/editor.md", "utf8")
+  const confirmation = editor.slice(editor.indexOf("## Confirmation and sensitive actions"), editor.indexOf("## Queue, dispose and leaving"))
+  expect(confirmation).toMatch(/design\.migrate[^\n]*withLosses[^\n]*reads[^\n]*without writing, issuing a token or effect/i)
+  expect(confirmation).toMatch(/show[^\n]*summary[^\n]*approval/i)
+  expect(editor).toMatch(/\| `editor\.confirmation-reused` \|[^\n]*request a new challenge/i)
+  const telemetry = editor.slice(editor.indexOf("## Telemetry and snapshots"))
+  expect(telemetry).toMatch(/has\(name\)|toolCatalog\(\)\.has/i)
+})
