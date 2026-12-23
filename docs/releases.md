@@ -101,14 +101,18 @@ WHERE n.nspname = 'morpheus' AND (t.typrelid <> 0 OR t.typtype NOT IN ('b'))
 ORDER BY t.typname;
 ```
 
-Never drop a schema that has rows. The empty schema created by the default DDL still contains the three tables, the `design_revision_immutable` function, the `design_revision_immutable` and `design_revision_no_truncate` triggers, the `design_outbox_pending` index, the identity sequence `design_outbox_sequence_seq`, the primary/unique/foreign-key/check/NOT NULL constraints of the DDL and the implicit row types of the three tables. Expect exactly that object inventory (including triggers, constraints, types and the sequence `design_outbox_sequence_seq`) and no other relation, routine, trigger, constraint or type; if anything unexpected appears, stop and reconcile it explicitly before any `DROP`. The PostgreSQL tests cover an extra trigger or constraint being detected before any drop. If all three `morpheus` counts are zero, the old schema holds the data and no unexpected objects exist, stop any remaining writer, **recount immediately before removing** to catch a concurrent write, and remove the known empty objects explicitly. Removing them one by one avoids a blind `DROP SCHEMA ... CASCADE`; the final `DROP SCHEMA` without `CASCADE` fails if anything unexpected remains. Then rename the old schema, reapply the default DDL and start 0.6.0:
+Never drop a schema that has rows. The empty schema created by the default DDL still contains the three tables, the `design_revision_immutable` function, the `design_revision_immutable` and `design_revision_no_truncate` triggers, the `design_outbox_pending` index, the identity sequence `design_outbox_sequence_seq`, the primary/unique/foreign-key/check/NOT NULL constraints of the DDL and the implicit row types of the three tables. Expect exactly that object inventory (including triggers, constraints, types and the sequence `design_outbox_sequence_seq`) and no other relation, routine, trigger, constraint or type; if anything unexpected appears, stop and reconcile it explicitly before any `DROP`. The PostgreSQL tests cover an extra trigger or constraint being detected before any drop. If all three `morpheus` counts are zero, the old schema holds the data and no unexpected objects exist, stop any remaining writer. First run the recount alone as its own separate step immediately before removing, to catch a concurrent write:
 
 ```sql
 SELECT
   (SELECT count(*) FROM morpheus.design_revision) AS new_revisions,
   (SELECT count(*) FROM morpheus.design_draft) AS new_drafts,
   (SELECT count(*) FROM morpheus.design_outbox) AS new_outbox;
+```
 
+Confirm that all three counts are zero and do not paste the removal statements into the same script: if any count is not zero, or anything unexpected appeared, stop and do not continue. Only after the zero recount, run the removal in a second separate step (removing the known empty objects one by one avoids a blind `DROP SCHEMA ... CASCADE`; the final `DROP SCHEMA` without `CASCADE` fails if anything unexpected remains):
+
+```sql
 DROP TABLE morpheus.design_outbox;
 DROP TABLE morpheus.design_draft;
 DROP TABLE morpheus.design_revision;
@@ -117,7 +121,7 @@ DROP SCHEMA morpheus;
 ALTER SCHEMA morphic RENAME TO morpheus;
 ```
 
-If both schemas have data, stop and reconcile them explicitly before continuing; do not remove either schema. If only the new schema has data, keep it and verify the old one is empty before dropping anything. The PostgreSQL recovery tests in `test/postgres/schema-rename.test.ts` verify the empty-schema counts, the failed rename after the default DDL, the explicit recovery path above and the rollback grant behavior.
+Then reapply the default DDL and start 0.6.0. If both schemas have data, stop and reconcile them explicitly before continuing; do not remove either schema. If only the new schema has data, keep it and verify the old one is empty before dropping anything. The PostgreSQL recovery tests in `test/postgres/schema-rename.test.ts` verify the empty-schema counts, the failed rename after the default DDL, the explicit recovery path above and the rollback grant behavior.
 
 **Rollback to 0.5.0.** Stop every writer. Execute only one of these two mutually exclusive options; do not mix them.
 

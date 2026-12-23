@@ -182,3 +182,17 @@ it("documents the remaining rendering manual details and the 0.7.0 migration and
   expect(v070).toMatch(/No stored configuration[^.]*migration/i)
   expect(v070).toMatch(/roll(?:ing)? back/i)
 })
+
+it("separates the empty-schema recount from the DROP statements", () => {
+  const releases = readFileSync("docs/releases.md", "utf8")
+  const guide = releases.slice(releases.indexOf("## 0.6.0\n"), releases.indexOf("\n## 0.5.0"))
+  const blocks = [...guide.matchAll(/```sql\n([\s\S]*?)```/g)].map(match => match[1]!)
+  const recount = blocks.find(block => block.includes("new_revisions") && block.includes("new_outbox"))
+  const drops = blocks.find(block => block.includes("DROP TABLE"))
+  expect(recount).toBeDefined()
+  expect(drops).toBeDefined()
+  expect(recount).not.toContain("DROP TABLE")
+  expect(recount).not.toContain("DROP FUNCTION")
+  expect(drops).not.toContain("SELECT")
+  expect(guide).toMatch(/separate (step|block|statement)/)
+})
