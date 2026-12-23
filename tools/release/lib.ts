@@ -23,6 +23,7 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
   "examples/rendering.ts": "rendering example: #0001ff -> #0001ff",
   "examples/editor.ts": "editor example: published revision 1 with confirmation",
   "examples/design-mcp.ts": "design-mcp example: 18 tools, skill morpheus-design",
+  "examples/preview.ts": "preview example: 200 draft, 200 es, 403 preview.session-invalid",
 }
 
 /** Documented examples that need React (and react-dom/server); they run only in React consumers. */
@@ -53,6 +54,12 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/editor/index.d.ts",
   "dist/mcp/index.js",
   "dist/mcp/index.d.ts",
+  "dist/preview/index.js",
+  "dist/preview/index.d.ts",
+  "dist/preview/server.js",
+  "dist/preview/server.d.ts",
+  "dist/preview/client.js",
+  "dist/preview/client.d.ts",
   "dist/skills/morpheus-design/SKILL.md",
 ]
 

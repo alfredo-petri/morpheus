@@ -113,6 +113,9 @@ export async function measurePackage(packageDir: string): Promise<BundleReport> 
     ["postgres", "postgres/index.js", ["zod"]],
     ["editor", "editor/index.js", ["zod"]],
     ["mcp", "mcp/index.js", ["zod"]],
+    ["preview", "preview/index.js", ["zod"]],
+    ["preview/server", "preview/server.js", ["zod"]],
+    ["preview/client", "preview/client.js", ["zod"]],
   ]
   const others: { name: string; rawBytes: number; gzipBytes: number }[] = []
   for (const [name, path, external] of otherSpecs) {

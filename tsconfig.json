@@ -40,6 +40,15 @@
       ],
       "@alfredo-petri/morpheus/mcp": [
         "./src/mcp/index.ts"
+      ],
+      "@alfredo-petri/morpheus/preview": [
+        "./src/preview/index.ts"
+      ],
+      "@alfredo-petri/morpheus/preview/server": [
+        "./src/preview/server.ts"
+      ],
+      "@alfredo-petri/morpheus/preview/client": [
+        "./src/preview/client.ts"
       ]
     }
   },

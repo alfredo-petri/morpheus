@@ -308,6 +308,7 @@ void mkdtempSync; void tmpdir; void join; void write
       astro: /^\.\.\/css\//,
       editor: /^(\.\.?\/|zod$)/,
       mcp: /^(\.\.?\/|zod$)/,
+      preview: /^(\.\.?\/|zod$)/,
     }
     for (const [entry, files] of filesByEntry) {
       const pattern = allowed[entry]
@@ -324,6 +325,9 @@ void mkdtempSync; void tmpdir; void join; void write
         for (const file of files) check(!file.specifiers.some(specifier => specifier === "zod"), `${file.path} imports zod`)
       }
     }
+    const client = filesByEntry.get("preview")?.find(file => file.path.endsWith("/client.js"))
+    check(client, "dist/preview/client.js was not installed")
+    check(!client.specifiers.some(specifier => /server|publication/.test(specifier)), "the preview client reaches server code")
     const reactFiles = filesByEntry.get("react") ?? []
     check(reactFiles.length > 0, "dist/react was not installed")
     check(!reactFiles.some(file => file.specifiers.some(specifier => specifier === "zod")), "dist/react reaches zod")
