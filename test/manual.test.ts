@@ -6,6 +6,7 @@ import { PUBLICATION_ACTIONS, PUBLICATION_ERROR_CODES } from "../src/publication
 import { DESIGN_COMMANDS, EDITOR_ERROR_CODES, type EditorPreferenceKey } from "../src/editor/index.ts"
 import { DESIGN_TOOL_NAMES } from "../src/mcp/index.ts"
 import { toCssVariables } from "../src/css/index.ts"
+import { PREVIEW_ACTIONS, PREVIEW_ERROR_CODES } from "../src/preview/index.ts"
 import { input, profiles } from "./fixtures.ts"
 
 const read = (path: string) => readFileSync(path, "utf8")
@@ -137,6 +138,39 @@ it("documents the design MCP guide, tool table, skill and example verbatim and r
   expect(firstColumn(section("docs/design-mcp.md", "Tool list")).sort()).toEqual([...DESIGN_TOOL_NAMES].sort())
   expect(read("docs/design-mcp.md")).toContain("dist/skills/morpheus-design/SKILL.md")
   expect(read("docs/design-mcp.md")).toContain("SkillCatalog.reload()")
+})
+
+it("documents the preview guide, tables and example verbatim and runs it (C20)", async () => {
+  const code = section("docs/preview.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/preview.ts"))
+  await expect(import("../examples/preview.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(preview.md)")
+  expect(firstColumn(section("docs/preview.md", "Error codes")).sort()).toEqual([...PREVIEW_ERROR_CODES].sort())
+  expect(firstColumn(section("docs/preview.md", "Policy actions")).sort()).toEqual([...PREVIEW_ACTIONS].sort())
+})
+
+it("documents the preview host obligations, the contract details and the 0.9.0 preview entries (C15, C20)", () => {
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/Administrative session ends|administrative session ends|when the administrative session ends/i)
+  expect(preview).toMatch(/validate `Origin` and CSRF on every administrative endpoint/)
+  expect(preview).toMatch(/HttpOnly/)
+  expect(preview).toMatch(/no cookie per tab|shared by all tabs/i)
+  expect(preview).toMatch(/strict-origin-when-cross-origin[^\n]*no-referrer/)
+  expect(preview).toMatch(/color-scheme: light dark/)
+  expect(preview).toMatch(/`preview\.bootstrap-invalid`[^\n]*client-only|client-only[^\n]*`preview\.bootstrap-invalid`/i)
+  expect(preview).toMatch(/30000 ms/)
+  expect(preview).toMatch(/draft\.not-found[^\n]*revision\.not-found|revision\.not-found[^\n]*draft\.not-found/)
+  expect(preview).toMatch(/example of the service|exception to service parity/i)
+  expect(preview).toMatch(/submit[^\n]*action[^\n]*method/)
+  expect(preview).toMatch(/history/)
+  expect(preview).toMatch(/size of the POST body|size limit/)
+  expect(preview).toMatch(/morpheus:ready/)
+  expect(preview).toMatch(/rangeControls/)
+  expect(preview).toMatch(/static|without any framework|no framework/i)
+  const pkg: { exports: Record<string, unknown> } = JSON.parse(read("package.json"))
+  for (const entry of ["./preview", "./preview/server", "./preview/client"]) expect(pkg.exports).toHaveProperty(entry)
+  expect(read("aicontext/arquitetura.md")).toContain("docs/preview.md")
 })
 
 it("documents the selector compound rules and why :where(.dark) & is recommended", () => {
