@@ -27,6 +27,12 @@ it("runs the database tests in CI on the same pinned PostgreSQL image as the loc
   expect(workflow).toMatch(/release:rehearse/)
 })
 
+it("type-checks the independent rendering fixture in every browser job", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/package.yml"), "utf8")
+  const steps = [...workflow.matchAll(/working-directory: fixtures\/rendering\n\s+run: pnpm exec tsc -p \./g)]
+  expect(steps).toHaveLength(2)
+})
+
 it("fails the database tests without a database instead of skipping them (C16)", () => {
   const env = { ...process.env }
   delete env.MORPHEUS_TEST_DATABASE_URL

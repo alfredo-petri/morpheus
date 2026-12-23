@@ -364,9 +364,21 @@ void mkdtempSync; void tmpdir; void join; void write
   const baseDir = prepare("consumer")
   writeExamples(baseDir, false)
   writeMcpCheck(baseDir)
+  writeFileSync(join(baseDir, "react-missing-check.ts"), `import assert from "node:assert/strict"
+let failure: unknown
+try {
+  await import("@alfredo-petri/morpheus/react")
+} catch (error) {
+  failure = error
+}
+assert.ok(failure instanceof Error)
+assert.match(failure.message, /react/i)
+assert.match(failure.message, /Cannot find package 'react'|Cannot find module 'react'/)
+console.log("react runtime without React: clear module failure")
+`)
   addDev(baseDir, ["typescript", "@types/node", "pg", "@types/pg"])
   run(baseDir, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
-  const base: Consumer = { dir: baseDir, installed: join(baseDir, "node_modules", pkg.name), react: null, checks: ["mcp-check.ts"] }
+  const base: Consumer = { dir: baseDir, installed: join(baseDir, "node_modules", pkg.name), react: null, checks: ["mcp-check.ts", "react-missing-check.ts"] }
   check(!existsSync(join(baseDir, "node_modules/react")), "the base consumer installed React")
   const files = readdirSync(base.installed, { recursive: true, encoding: "utf8" }).filter(file => !file.startsWith("node_modules"))
   check(!files.some(file => file.startsWith("src") || file.startsWith("test") || file.startsWith("tools")), "sources or tests were installed")
@@ -429,7 +441,14 @@ export function check(resolution: DesignResolution) {
   return { surface, useMorpheus, useSectionVariant }
 }
 `)
-    const consumer: Consumer = { dir, installed: join(dir, "node_modules", pkg.name), react: version }
+    writeFileSync(join(dir, "react-runtime-check.ts"), `import assert from "node:assert/strict"
+const runtime = await import("@alfredo-petri/morpheus/react")
+assert.equal(typeof runtime.MorpheusSurface, "function")
+assert.equal(typeof runtime.useMorpheus, "function")
+assert.equal(typeof runtime.useSectionVariant, "function")
+console.log("react runtime imported at run time")
+`)
+    const consumer: Consumer = { dir, installed: join(dir, "node_modules", pkg.name), react: version, checks: ["react-runtime-check.ts"] }
     reactConsumers.push(consumer)
     verifyConsumer(consumer, `React ${major}`, true)
   }

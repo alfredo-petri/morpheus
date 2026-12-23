@@ -59,6 +59,9 @@ jobs:
       - name: Install Chromium pinned by the fixture lockfile
         working-directory: fixtures/rendering
         run: pnpm exec playwright install --with-deps chromium
+      - name: Type-check the rendering fixture
+        working-directory: fixtures/rendering
+        run: pnpm exec tsc -p .
       - name: Rendering fixture in Chromium (Tailwind, Astro, React, axe WCAG 2.2)
         working-directory: fixtures/rendering
         run: pnpm test
@@ -81,6 +84,9 @@ jobs:
       - name: Install Chromium, Firefox and WebKit pinned by the fixture lockfile
         working-directory: fixtures/rendering
         run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Type-check the rendering fixture
+        working-directory: fixtures/rendering
+        run: pnpm exec tsc -p .
       - name: Rendering fixture in every supported browser
         working-directory: fixtures/rendering
         run: pnpm test:all-browsers
