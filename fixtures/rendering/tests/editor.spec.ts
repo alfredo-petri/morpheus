@@ -127,6 +127,7 @@ test("editor keyboard flow, blocked values with reasons, one command per gesture
     await page.keyboard.press("ArrowUp")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("editorial")
     // Ctrl+Z outside a text field undoes the change.
+    await page.getByRole("button", { name: "Save" }).focus()
     await page.keyboard.press("Control+z")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("product")
 
