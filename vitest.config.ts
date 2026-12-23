@@ -6,7 +6,11 @@ import { configDefaults, defineConfig } from "vitest/config"
 export const coverage = {
   provider: "v8" as const,
   include: ["src/**/*.ts", "tools/**/*.ts"],
-  exclude: ["dist/**", "**/*.test.ts", "test/**", "examples/**", "**/fixtures/**"],
+  exclude: [
+    "dist/**", "**/*.test.ts", "test/**", "examples/**", "**/fixtures/**",
+    // CLI and stdio entry scripts run in a child process or by command; V8 cannot observe them.
+    "tools/docs-mcp/server.ts", "tools/release/check.ts", "tools/release/rehearse.ts", "tools/postgres/run.ts",
+  ],
   reporter: ["text-summary", "json-summary", "html"],
   reportsDirectory: "coverage",
 }
