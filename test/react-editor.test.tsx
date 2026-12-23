@@ -228,6 +228,18 @@ async function fireReady(iframe: HTMLIFrameElement, nonce?: string): Promise<voi
   })
 }
 
+async function firePreviewError(iframe: HTMLIFrameElement, code: string, reason?: Readonly<Record<string, unknown>>, nonce?: string): Promise<void> {
+  const correlation = nonce ?? new URL(iframe.getAttribute("src")!).searchParams.get("morpheus_load")!
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", {
+      data: { type: "morpheus:error", protocol: 1, nonce: correlation, code, ...(reason ? { reason } : {}) },
+      origin: PREVIEW,
+      source: iframe.contentWindow,
+    }))
+    await Promise.resolve()
+  })
+}
+
 describe("DesignEditor controls and single owner state (C14, C17)", () => {
   it("renders controls by type, keeps session as owner and toggles pattern, variant, suspension and undo", async () => {
     const { session } = await makeSession({
@@ -245,7 +257,8 @@ describe("DesignEditor controls and single owner state (C14, C17)", () => {
     const patternSelect = selectWithOption(view.container, "Product Engineering")
     fireEvent.change(patternSelect, { target: { value: "product" } })
     await waitFor(() => expect(session.state().config?.activePattern).toBe("product"))
-    await waitFor(() => expect(screen.getByText("Density", { selector: "legend" }) ?? view.container.textContent).toBeTruthy())
+    await waitFor(() => expect(view.container.querySelector("legend")).toBeTruthy())
+    expect(screen.getByText("Density", { selector: "legend" })).toBeTruthy()
 
     // Constraint violations block the value with a structured reason, visibly and via aria-describedby.
     const effects = fieldsetByLegend("Preview effects")
@@ -268,7 +281,7 @@ describe("DesignEditor controls and single owner state (C14, C17)", () => {
     })
 
     // Section variant bento in Product, then back to Editorial: bento stays suspended and width returns.
-    const work = fieldsetByLegend("work")
+    const work = fieldsetByLegend("Projects")
     fireEvent.click(within(work).getByLabelText("Bento"))
     await waitFor(() => expect(session.state().config?.preferences.product?.sections?.work?.variant).toBe("bento"))
     fireEvent.change(selectWithOption(view.container, "Technical Editorial"), { target: { value: "editorial" } })
@@ -324,13 +337,15 @@ describe("DesignEditor controls and single owner state (C14, C17)", () => {
     await waitFor(() => expect(view.container.textContent).toContain("Reading width"))
     const before = session.state()
     allow = false
-    const range = view.container.querySelector<HTMLInputElement>("input[type=range]")!
+    const range = [...view.container.querySelectorAll<HTMLInputElement>("input[type=range]")].find(input => input.getAttribute("aria-valuetext")?.endsWith("ch"))!
     const execute = vi.spyOn(session, "execute")
     fireEvent.input(range, { target: { value: "70" } })
     fireEvent.change(range, { target: { value: "70" } })
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("not authorized"))
     expect(session.state()).toBe(before)
-    expect(execute.mock.calls.every(call => call[0] !== "design.options" || true)).toBe(true)
+    expect(execute.mock.calls.map(([command, input]) => [command, input])).toEqual([
+      ["design.setControl", { control: "readingWidth", value: 70 }],
+    ])
     expect(view.container.textContent).toContain("Reading width")
   })
 
@@ -428,7 +443,7 @@ describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", 
     expect(session.state().published?.revision).toBe(1)
     expect(seen.at(-1)).toBe(1)
     // Editing the draft does not change the published snapshot or chrome.
-    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    await waitFor(() => expect(screen.queryByText("Projects", { selector: "legend" })).toBeTruthy())
     fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
     await waitFor(() => expect(session.state().dirty).toBe(true))
     expect(session.state().published?.revision).toBe(1)
@@ -438,7 +453,7 @@ describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", 
   it("publishing a dirty session reports unsaved changes and guides to save, without a discard option", async () => {
     const { session } = await makeSession({ config: profiles, savedDraft: true, tools: { sensitive: { publish: true } } })
     const view = await renderEditor(session)
-    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    await waitFor(() => expect(screen.queryByText("Projects", { selector: "legend" })).toBeTruthy())
     fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
     await waitFor(() => expect(session.state().dirty).toBe(true))
     fireEvent.click(button(view.container, "Publish"))
@@ -450,7 +465,7 @@ describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", 
   it("asks for explicit discard for persistent commands and applies reload with discard", async () => {
     const { session } = await makeSession({ config: profiles, savedDraft: true })
     const view = await renderEditor(session)
-    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    await waitFor(() => expect(screen.queryByText("Projects", { selector: "legend" })).toBeTruthy())
     fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
     await waitFor(() => expect(session.state().dirty).toBe(true))
     fireEvent.click(button(view.container, "Reload"))
@@ -465,7 +480,7 @@ describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", 
   it("asks discard for migrate while dirty and preserves state on cancel", async () => {
     const { session } = await makeSession({ config: profiles, savedDraft: true, migrations: { patterns: [] } })
     const view = await renderEditor(session)
-    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    await waitFor(() => expect(screen.queryByText("Projects", { selector: "legend" })).toBeTruthy())
     fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
     await waitFor(() => expect(session.state().dirty).toBe(true))
     fireEvent.click(button(view.container, "Migrate"))
@@ -591,6 +606,66 @@ describe("derived control limits and value labels (round 1 items 5, 6 and 13)", 
     fireEvent.blur(input)
     await act(async () => { await Promise.resolve() })
     expect(input.value).toBe("1280")
+  })
+
+  it("keeps historyDepth as a local draft until blur or Enter and preserves five undo steps", async () => {
+    const { session } = await makeSession({ config: profiles })
+    await renderEditor(session)
+    for (let step = 1; step <= 5; step++) {
+      const result = await session.execute("design.setIdentity", { identity: { ...profiles.identity, brand: { ...profiles.identity.brand, l: 0.5 + step / 100 } } })
+      expect(result.ok).toBe(true)
+    }
+    const input = screen.getByLabelText("History depth") as HTMLInputElement
+    expect(input.value).toBe("50")
+    input.focus()
+    fireEvent.change(input, { target: { value: "2" } })
+    fireEvent.change(input, { target: { value: "25" } })
+    await act(async () => { await Promise.resolve() })
+    expect(input.value).toBe("25")
+    expect(session.preferences().values.historyDepth).toBe(50)
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(session.preferences().values.historyDepth).toBe(25))
+    for (let step = 0; step < 5; step++) {
+      const undo = await session.execute("design.undo", {})
+      expect(undo.ok).toBe(true)
+    }
+    expect(session.state().canUndo).toBe(false)
+    fireEvent.change(input, { target: { value: "999" } })
+    expect(input.getAttribute("aria-invalid")).toBe("true")
+    const described = input.getAttribute("aria-describedby")
+    expect(described).toBeTruthy()
+    expect(document.getElementById(described!)?.textContent).toContain("1 to 200")
+    fireEvent.blur(input)
+    await act(async () => { await Promise.resolve() })
+    expect(session.preferences().values.historyDepth).toBe(25)
+    fireEvent.change(input, { target: { value: "30" } })
+    fireEvent.blur(input)
+    await waitFor(() => expect(session.preferences().values.historyDepth).toBe(30))
+  })
+
+  it("keeps every other text and numeric query field local until its explicit action", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true })
+    const view = await renderEditor(session)
+    const stateBefore = session.state()
+    const execute = vi.spyOn(session, "execute")
+    const preferences = vi.spyOn(session, "updatePreferences")
+    for (const [label, value] of [
+      ["Preset ID", "preset-1"],
+      ["Preset version", "1.0.0"],
+      ["Revision number", "4"],
+      ["Revision limit", "25"],
+      ["Before revision", "3"],
+      ["Brand hex color", "#0f0f0f"],
+      ["Initial preview width", "1280"],
+      ["History depth", "25"],
+    ] as const) {
+      const input = screen.getByLabelText(label) as HTMLInputElement
+      fireEvent.change(input, { target: { value } })
+    }
+    await act(async () => { await Promise.resolve() })
+    expect(execute.mock.calls.filter(call => call[0] !== "design.options")).toEqual([])
+    expect(preferences).not.toHaveBeenCalled()
+    expect(session.state()).toBe(stateBefore)
   })
 })
 
@@ -773,6 +848,30 @@ describe("refs update only on commit (round 1 item 7)", () => {
   })
 })
 
+describe("section and variant labels by section type (round 2 item 6)", () => {
+  it("uses the section type for section names and variant labels instead of flattening list variants", async () => {
+    const { session } = await makeSession({
+      config: profiles,
+      labels: {
+        variants: {
+          articles: { list: { label: "Article List" } },
+          projects: { list: { label: "Project List" }, bento: { label: "Bento Work" } },
+        },
+      },
+    })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.querySelector("legend")).toBeTruthy())
+    const articles = screen.getByRole("group", { name: "Articles" })
+    const projects = screen.getByRole("group", { name: "Projects" })
+    expect(within(articles).getByLabelText("Article List")).toBeTruthy()
+    expect(within(projects).getByLabelText("Project List")).toBeTruthy()
+    expect(within(projects).queryByLabelText("Article List")).toBeNull()
+    // Suspended product preferences also use their section type: work is a projects section.
+    expect(view.container.textContent).toContain("Projects: Bento Work")
+    expect(fieldsetByLegend("Hero")).toBeTruthy()
+  })
+})
+
 describe("Preview host lifetime and structural submissions (round 1 items 1 and 11)", () => {
   it("keeps the PreviewFrame host and load correlation for equal binding content and recreates on real changes", async () => {
     const media = mediaStub({ [REDUCED]: false, [DARK]: false })
@@ -807,7 +906,7 @@ describe("Preview host lifetime and structural submissions (round 1 items 1 and 
     expect(hosts.at(-1)).not.toBe(hosts[0])
   })
 
-  it("resets the first load for equal bindings without reload and resubmits dirty work after a binding change or StrictMode", async () => {
+  it("auto-submits an empty session after the real initial draft-not-found error, then keeps equal bindings and binding changes stable", async () => {
     const media = mediaStub({ [REDUCED]: false, [DARK]: false })
     restoreMedia = media.restore
     const frames = installIframeWindows()
@@ -817,10 +916,13 @@ describe("Preview host lifetime and structural submissions (round 1 items 1 and 
       const view = render(createElement(DesignEditor, { session, preview: { ...binding } }))
       await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
       const iframe = view.container.querySelector("iframe")!
-      await fireReady(iframe)
+      // A real host with no saved draft answers the GET with an error page, not ready.
+      await firePreviewError(iframe, "preview.draft-not-found")
       await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(screen.queryByRole("alert")).toBeNull()
       await fireReady(iframe, forms.submissions[0]!.fields.nonce)
       await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(session.state().draft).toBeNull()
       forms.submissions.length = 0
       const settledSource = iframe.getAttribute("src")!
       view.rerender(createElement(DesignEditor, { session, preview: { ...binding } }))
@@ -829,16 +931,21 @@ describe("Preview host lifetime and structural submissions (round 1 items 1 and 
       const changed: EditorPreviewBinding = { ...binding, csrf: { field: "csrf_token", token: binding.csrf.token } }
       view.rerender(createElement(DesignEditor, { session, preview: changed }))
       await waitFor(() => expect(iframe.getAttribute("src")).not.toBe(settledSource))
-      await fireReady(iframe)
+      // The new host waits for its own GET error before the automatic structural POST.
+      expect(forms.submissions).toEqual([])
+      await firePreviewError(iframe, "preview.draft-not-found")
       await waitFor(() => expect(forms.submissions).toHaveLength(1))
       expect(forms.submissions[0]!.fields).toHaveProperty("csrf_token", binding.csrf.token)
+      await fireReady(iframe, forms.submissions[0]!.fields.nonce)
       cleanup()
       forms.submissions.length = 0
       const strict = render(createElement(StrictMode, null, createElement(DesignEditor, { session, preview: { ...binding } })))
       await waitFor(() => expect(strict.container.querySelector("iframe")).toBeTruthy())
+      expect(forms.submissions).toEqual([])
       const strictFrame = strict.container.querySelector("iframe")!
-      // StrictMode recreates the host before any message; the final load correlation is the one accepted.
-      await fireReady(strictFrame)
+      await firePreviewError(strictFrame, "preview.draft-not-found")
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      await fireReady(strictFrame, forms.submissions[0]!.fields.nonce)
       await waitFor(() => expect(forms.submissions).toHaveLength(1))
     } finally {
       forms.restore()
@@ -915,6 +1022,180 @@ describe("DesignEditor preview integration and theme signals (C14, C17)", () => 
       await fireReady(strict.container.querySelector("iframe")!)
       await waitFor(() => expect(forms.submissions).toHaveLength(1))
       expect(forms.submissions[0]!.fields.config).toContain('"motion":"none"')
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
+  it("resynchronises after browser history superseded and applies the next structural edit without looping", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const { session } = await makeSession({ config: profiles, savedDraft: true })
+      const view = await renderEditor(session)
+      await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+      const iframe = view.container.querySelector("iframe")!
+      const initialNonce = new URL(iframe.getAttribute("src")!).searchParams.get("morpheus_load")!
+      await fireReady(iframe)
+      expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true)
+      expect(forms.submissions).toHaveLength(0)
+      fireEvent.click(within(screen.getByRole("group", { name: "Motion" })).getByLabelText("None"))
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      await fireReady(iframe, forms.submissions[0]!.fields.nonce)
+      // Browser Back brings the old GET document back with its old correlation.
+      await fireReady(iframe, initialNonce)
+      await waitFor(() => expect(forms.submissions).toHaveLength(2))
+      expect(forms.submissions[1]!.action).toBe(`${PREVIEW}/preview`)
+      expect(forms.submissions[1]!.fields.config).toContain('"motion":"none"')
+      await fireReady(iframe, forms.submissions[1]!.fields.nonce)
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(2)
+      expect(screen.queryByRole("alert")).toBeNull()
+      // The next edit is sent and applied after the resync, with no automatic loop.
+      fireEvent.click(within(screen.getByRole("group", { name: "Motion" })).getByLabelText("Subtle"))
+      await waitFor(() => expect(forms.submissions).toHaveLength(3))
+      await fireReady(iframe, forms.submissions[2]!.fields.nonce)
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(3)
+      expect(session.state().config?.preferences.editorial?.controls?.motion).toBe("subtle")
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
+  it("serialises target navigation with structural edits and restores working state when returning", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const { session } = await makeSession({ config: profiles, savedDraft: true })
+      const view = await renderEditor(session)
+      await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+      const iframe = view.container.querySelector("iframe")!
+      await fireReady(iframe)
+      fireEvent.click(screen.getByRole("radio", { name: "Published" }))
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(forms.submissions[0]!.action).toBe(`${PREVIEW}/published`)
+      // Structural edit while the navigation POST is pending must wait, never submit concurrently.
+      fireEvent.click(within(screen.getByRole("group", { name: "Motion" })).getByLabelText("None"))
+      await waitFor(() => expect(session.state().dirty).toBe(true))
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(1)
+      await fireReady(iframe, forms.submissions[0]!.fields.nonce)
+      await waitFor(() => expect((screen.getByRole("radio", { name: "Published" }) as HTMLInputElement).checked).toBe(true))
+      expect(forms.submissions).toHaveLength(1)
+      expect(screen.queryByRole("alert")).toBeNull()
+      // Returning to Working navigates with the edited draft and settles aligned.
+      fireEvent.click(screen.getByRole("radio", { name: "Working" }))
+      await waitFor(() => expect(forms.submissions).toHaveLength(2))
+      expect(forms.submissions[1]!.action).toBe(`${PREVIEW}/preview`)
+      expect(forms.submissions[1]!.fields.config).toContain('"motion":"none"')
+      await fireReady(iframe, forms.submissions[1]!.fields.nonce)
+      await waitFor(() => expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true))
+      expect(forms.submissions).toHaveLength(2)
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
+  it("discards old-host responses and never posts before the new host is ready after a binding change during a pending operation", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const { session } = await makeSession({ config: profiles, savedDraft: true })
+      const view = await renderEditor(session)
+      await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+      const iframe = view.container.querySelector("iframe")!
+      await fireReady(iframe)
+      const sourceBefore = iframe.getAttribute("src")!
+      fireEvent.click(screen.getByRole("radio", { name: "Published" }))
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      const changed: EditorPreviewBinding = { ...binding, csrf: { field: "csrf_token", token: binding.csrf.token } }
+      view.rerender(createElement(DesignEditor, { session, preview: changed }))
+      await waitFor(() => expect(iframe.getAttribute("src")).not.toBe(sourceBefore))
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(1)
+      expect(screen.queryByRole("alert")).toBeNull()
+      await fireReady(iframe)
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(1)
+      expect(screen.queryByRole("alert")).toBeNull()
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
+  it("reads the latest working getters after PreviewFrame rerenders with an equal binding", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      let host: Parameters<NonNullable<PreviewFrameProps["onHost"]>>[0] = null
+      const options = { binding, title: "Preview", widths: [360, 1280] as const, initialWidth: 360 }
+      const first = {
+        getWorkingConfig: () => profiles,
+        getWorkingLocale: () => "en",
+        getWorkingTheme: () => "light" as const,
+        getWorkingMotion: () => "full" as const,
+      }
+      const secondConfig = { ...profiles, activePattern: "product" }
+      const second = {
+        getWorkingConfig: () => secondConfig,
+        getWorkingLocale: () => "pt-BR",
+        getWorkingTheme: () => "dark" as const,
+        getWorkingMotion: () => "reduced" as const,
+      }
+      const view = render(createElement(PreviewFrame, { options, working: first, onHost: value => { if (value) host = value } }))
+      await waitFor(() => expect(host).toBeTruthy())
+      const sameEqualBinding = { ...binding, routeTargets: { ...binding.routeTargets }, initial: { ...binding.initial, target: { ...binding.initial.target } } }
+      view.rerender(createElement(PreviewFrame, { options: { ...options, binding: sameEqualBinding }, working: second, onHost: value => { if (value) host = value } }))
+      const iframe = view.container.querySelector("iframe")!
+      const target = host!
+      const submitted = target.submitStructural()
+      expect(forms.submissions).toHaveLength(1)
+      expect(forms.submissions[0]!.fields.locale).toBe("pt-BR")
+      expect(forms.submissions[0]!.fields.theme).toBe("dark")
+      expect(forms.submissions[0]!.fields.motion).toBe("reduced")
+      expect(forms.submissions[0]!.fields.config).toContain('"activePattern":"product"')
+      await fireReady(iframe, forms.submissions[0]!.fields.nonce)
+      await expect(submitted).resolves.toEqual({ ok: true })
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
+  it("ignores stale hosts during StrictMode and posts only after the final host is ready", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const { session } = await makeSession({ config: profiles, savedDraft: true })
+      const edited = await session.execute("design.setIdentity", { identity: { ...profiles.identity, brand: { ...profiles.identity.brand, l: 0.51 } } })
+      expect(edited.ok).toBe(true)
+      const view = render(createElement(StrictMode, null, createElement(DesignEditor, { session, preview: binding })))
+      await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+      expect(forms.submissions).toEqual([])
+      expect(screen.queryByRole("alert")).toBeNull()
+      const iframe = view.container.querySelector("iframe")!
+      await fireReady(iframe)
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(forms.submissions[0]!.fields.config).toContain('"l":0.51')
+      expect(screen.queryByRole("alert")).toBeNull()
+      await fireReady(iframe, forms.submissions[0]!.fields.nonce)
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(1)
     } finally {
       forms.restore()
       frames.restore()

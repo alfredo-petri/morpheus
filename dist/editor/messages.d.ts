@@ -161,6 +161,7 @@ declare const uiEn: {
     readonly "ui.preview.width": "Preview width";
     readonly "ui.preview.customWidth": "Custom width";
     readonly "ui.preview.widthRange": "Width must be an integer from 280 to 2560 px.";
+    readonly "ui.historyDepthRange": "History depth must be an integer from 1 to 200.";
     readonly "ui.preview.compare": "Comparison";
     readonly "ui.preview.compare.unavailable": "No route for this preview target.";
     readonly "ui.preview.changes": "Working changes (not saved)";

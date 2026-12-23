@@ -38,21 +38,25 @@ export function controlLabel(messages: EditorMessages, labels: HostManifestLabel
   })()
 }
 
-export function sectionLabel(messages: EditorMessages, section: string): string {
-  const value = (messages as MessageTable)[`label.section.${section}`]
-  return value ?? section
+export function sectionLabel(messages: EditorMessages, sectionType: string): string {
+  const value = (messages as MessageTable)[`label.section.${sectionType}`]
+  return value ?? sectionType
 }
 
-export function variantLabel(messages: EditorMessages, labels: HostManifestLabels, variant: string, pattern?: string): string {
+export function variantLabel(messages: EditorMessages, labels: HostManifestLabels, variant: string, sectionType?: string): string {
   const human = (value: string | undefined) => value !== undefined && value.length > 0 && value !== variant ? value : undefined
   const table = messages as MessageTable
-  for (const [type, variants] of Object.entries(labels.variants ?? {})) {
+  if (sectionType !== undefined) {
+    const hostLabel = human(labels.variants?.[sectionType]?.[variant]?.label)
+    if (hostLabel) return hostLabel
+    const catalog = human(table[`label.variant.${sectionType}.${variant}`])
+    if (catalog) return catalog
+    return variant
+  }
+  // Only used when a caller has no section type; never borrow the label of another section.
+  for (const variants of Object.values(labels.variants ?? {})) {
     const value = human(variants[variant]?.label)
     if (value) return value
-    if (pattern !== undefined) {
-      const catalog = human(table[`label.variant.${type}.${variant}`])
-      if (catalog) return catalog
-    }
   }
   for (const key of Object.keys(table)) {
     if (key.startsWith("label.variant.") && key.endsWith(`.${variant}`)) {

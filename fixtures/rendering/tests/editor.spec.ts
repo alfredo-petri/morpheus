@@ -93,6 +93,48 @@ const ownHeaders = (config: Awaited<ReturnType<typeof proxyConfig>>) => ({
   "x-morpheus-csrf": config.csrf,
 })
 
+async function alignment(page: Page) {
+  const publishedChecked = await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").isChecked()
+  const state = await page.evaluate(() => {
+    const current = window.__editorHarness!.proxy.state()
+    const active = current.config?.activePattern
+    const variant = active === "product"
+      ? (current.config?.preferences.product?.sections?.work?.variant ?? "grid")
+      : "list"
+    return { variant, active, previewEffects: current.config?.preferences.product?.controls?.previewEffects ?? null }
+  })
+  let frameInfo: { readonly path: string; readonly variant: string | null } | null = null
+  try {
+    const frame = frameOf(page)
+    frameInfo = await frame.evaluate(() => ({
+      path: location.pathname,
+      variant: document.querySelector('[data-section="work"]')?.getAttribute("data-variant") ?? null,
+    }))
+  } catch {
+    frameInfo = null
+  }
+  const target = publishedChecked ? "published" : "working"
+  const expectedPath = target === "published" ? "/published" : "/preview"
+  const expectedVariant = target === "published" ? "list" : state.variant
+  return {
+    aligned: frameInfo !== null && frameInfo.path === expectedPath && frameInfo.variant === expectedVariant,
+    target, frameInfo, state, expectedVariant,
+  }
+}
+
+async function expectAligned(page: Page, message = "") {
+  await expect.poll(async () => (await alignment(page)).aligned, { timeout: 10_000, message }).toBe(true)
+  await page.waitForTimeout(250)
+  const final = await alignment(page)
+  expect(final.aligned, `${message} ${JSON.stringify(final)}`).toBe(true)
+  return final
+}
+
+async function previewPostsOf(host: Host) {
+  return host.previewRequests().filter(request => request.method === "POST")
+}
+
+
 test("editor keyboard flow, blocked values with reasons, one command per gesture and focus return (C14, C17)", async ({ browser }) => {
   await withHost(browser, {}, async ({ host, page, signIn }) => {
     await signIn()
@@ -196,7 +238,7 @@ test("preview targets working and published, structural POST, widths and system 
     expect(await frame.evaluate(() => (window as unknown as { firstPaint: { background: string } }).firstPaint.background)).toBe(palette.light)
 
     // Change the variant through the UI: structural POST preserves unsaved changes without saving.
-    await page.getByRole("group", { name: "work" }).getByLabel("Grid").click()
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
     await expect.poll(() => frame.locator('[data-section="work"]').getAttribute("data-variant")).toBe("grid")
     expect(host.previewRequests().at(-1)?.method).toBe("POST")
@@ -230,6 +272,93 @@ test("preview targets working and published, structural POST, widths and system 
     const frame = frameOf(page)
     await expect(frame.locator("html")).toHaveAttribute("data-morpheus-theme", "system")
     expect(await frame.evaluate(() => (window as unknown as { firstPaint: { background: string } }).firstPaint.background)).toBe(palette.light)
+  })
+})
+
+test("browser Back after a structural POST resynchronises automatically and the next edit still applies (round 2 item 1)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    const frame = frameOf(page)
+    await expect(frame.locator('[data-section="work"]')).toHaveAttribute("data-variant", "bento")
+    const posts = () => host.previewRequests().filter(request => request.method === "POST")
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(1)
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("grid")
+    // Browser Back returns to the cached initial GET; the coordinator sends one automatic structural POST.
+    await page.evaluate(() => { window.history.back() })
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(2)
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("grid")
+    await page.waitForTimeout(400)
+    expect(posts().length).toBe(2)
+    // The following edit is applied by the resynchronised host without a loop.
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(3)
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("bento")
+    await page.waitForTimeout(300)
+    expect(posts().length).toBe(3)
+  })
+})
+
+test("structural edit during a pending Published navigation waits and appears when returning to Working (round 2 item 2)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, context, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    await context.route("**/published", async route => {
+      if (route.request().method() === "POST" && !held) {
+        held = true
+        await gate
+      }
+      await route.continue().catch(() => undefined)
+    })
+    const previewPosts: string[] = []
+    const record = (request: { method(): string; url(): string }) => {
+      if (request.method() === "POST") {
+        const url = new URL(request.url())
+        if (url.hostname === new URL(host.previewOrigin).hostname) previewPosts.push(url.pathname)
+      }
+    }
+    page.on("request", record)
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").click()
+    await expect.poll(() => previewPosts.length).toBe(1)
+    expect(previewPosts[0]).toBe("/published")
+    // Edit while the navigation POST is still waiting for its response: no second concurrent POST.
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
+    await page.waitForTimeout(200)
+    expect(previewPosts).toEqual(["/published"])
+    release()
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("list")
+    await expect(page.getByRole("group", { name: "Preview target" }).getByLabel("Published")).toBeChecked()
+    expect(previewPosts).toEqual(["/published"])
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
+    await expect.poll(() => previewPosts.length).toBe(2)
+    expect(previewPosts[1]).toBe("/preview")
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("grid")
+    await expect(page.getByRole("group", { name: "Preview target" }).getByLabel("Working")).toBeChecked()
+    await page.unroute("**/published")
+    page.off("request", record)
+  })
+})
+
+test("an empty session with initialConfig auto-submits once after draft-not-found and shows the config (round 2 item 4)", async ({ browser }) => {
+  await withHost(browser, { empty: true }, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    const frame = frameOf(page)
+    await expect(frame.locator('[data-section="work"]')).toHaveAttribute("data-variant", "bento")
+    const requests = host.previewRequests()
+    expect(requests.map(request => request.method)).toEqual(["GET", "POST"])
+    expect(requests[1]!.url).toMatch(/^\/preview$/)
+    expect(await page.evaluate(() => window.__editorHarness!.proxy.state().origin)).toBe("empty")
+    expect(await page.evaluate(() => window.__editorHarness!.proxy.state().draft)).toBeNull()
+    const stored = await host.publication.draft({ context: designContext, actor: "editor-7" })
+    expect(stored.ok && stored.value).toBeNull()
+    await page.waitForTimeout(300)
+    expect(host.previewRequests().map(request => request.method)).toEqual(["GET", "POST"])
   })
 })
 
@@ -274,7 +403,7 @@ test("a published initial target receives no structural POST and returning to wo
     // Draft state change while the published target is rendered must not submit structurally.
     await page.locator('select').filter({ hasText: "Technical Editorial" }).selectOption("product")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("product")
-    await page.getByRole("group", { name: "work" }).getByLabel("Grid").click()
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
     await page.waitForTimeout(200)
     expect(host.previewRequests().map(request => request.method)).toEqual(["GET"])
@@ -380,7 +509,7 @@ test("proxy isolation per tab, out-of-order snapshots and UI/MCP parity on the s
     expect(draftAfter).toEqual(draftBefore)
 
     // Same UI edit without saving reaches the preview by structural POST; MCP saves the same draft and updates the UI.
-    await page.getByRole("group", { name: "work" }).getByLabel("Grid").click()
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
     await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant")).toBe("grid")
     const mcp = await page.evaluate(async ({ sessionRef }) => {
       const response = await fetch("/editor/mcp", {
@@ -540,6 +669,232 @@ test("the compare panel shows the service result and lists unsaved work apart (C
     await expect(page.locator("main")).toContainText("identity.brand.h")
     await page.locator('select').filter({ hasText: "Technical Editorial" }).selectOption("editorial")
     await expect(page.locator("main")).toContainText("Working changes (not saved)")
+  })
+})
+
+test("hostile pass A: UI edit, delayed MCP, target switch, server error and Back stay aligned", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, context, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    // 1. UI structural edit.
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
+    await expectAligned(page, "after UI edit")
+
+    // 2. Delayed MCP mutation response: the server applies it and the coordinator serializes the target switch.
+    let releaseMcp!: () => void
+    const mcpGate = new Promise<void>(resolve => { releaseMcp = resolve })
+    let reachedMcp!: () => void
+    const mcpReached = new Promise<void>(resolve => { reachedMcp = resolve })
+    let holdingMcp = false
+    await context.route("**/editor/mcp", async route => {
+      const body = route.request().postDataJSON() as { command?: string; input?: { control?: string; value?: string } }
+      if (!holdingMcp && body.command === "design.setControl" && body.input?.control === "previewEffects" && body.input?.value === "off") {
+        holdingMcp = true
+        const response = await route.fetch()
+        reachedMcp()
+        await mcpGate
+        await route.fulfill({ response })
+        return
+      }
+      await route.continue()
+    })
+    const sessionRef = (await proxyConfig(page)).sessionRef
+    const pendingMcp = page.evaluate(async ({ sessionRef }) => {
+      const response = await fetch("/editor/mcp", {
+        method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin",
+        body: JSON.stringify({ sessionRef, command: "design.setControl", input: { control: "previewEffects", value: "off" } }),
+      })
+      return response.json()
+    }, { sessionRef })
+    await mcpReached
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.controls?.previewEffects)).toBe("off")
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").click()
+    await expectAligned(page, "published while MCP response is held")
+    releaseMcp()
+    expect((await pendingMcp).result.ok).toBe(true)
+    await context.unroute("**/editor/mcp")
+    await expectAligned(page, "after released MCP response")
+
+    // 3. Back to Working shows the working state.
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
+    await expectAligned(page, "back to working")
+
+    // 4. Server error on an edit does not desynchronise the announced target and displayed document.
+    let injectedError = false
+    await context.route("**/editor/rpc", async route => {
+      const body = route.request().postDataJSON() as { op?: string; args?: { command?: string; input?: { variant?: string } } }
+      if (!injectedError && body.op === "execute" && body.args?.command === "design.setSection" && body.args?.input?.variant === "bento") {
+        injectedError = true
+        await route.fulfill({ status: 500, contentType: "application/json", body: "{}" })
+        return
+      }
+      await route.continue()
+    })
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
+    await expect(page.getByRole("alert").filter({ hasText: /infrastructure failed/i })).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
+    await expectAligned(page, "after server error")
+    await context.unroute("**/editor/rpc")
+    // 5. A successful edit after the error clears it and still updates the preview.
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("bento")
+    await expectAligned(page, "after recovery edit")
+
+    // 6. Voltar after structural POSTs resynchronises without a loop.
+    await page.evaluate(() => { window.history.back() })
+    await expectAligned(page, "after Back resync")
+    const posts = (await previewPostsOf(host)).length
+    await page.waitForTimeout(400)
+    expect((await previewPostsOf(host)).length).toBe(posts)
+  })
+})
+
+test("hostile pass B: delayed navigation, edit while pending, server error, MCP mutation while published and Back", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, context, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    let releaseNav!: () => void
+    const navGate = new Promise<void>(resolve => { releaseNav = resolve })
+    let reachedNav!: () => void
+    const navReached = new Promise<void>(resolve => { reachedNav = resolve })
+    let holdingNav = false
+    const navigations: string[] = []
+    page.on("request", request => {
+      if (request.method() !== "POST") return
+      const url = new URL(request.url())
+      if (url.hostname === new URL(host.previewOrigin).hostname) navigations.push(url.pathname)
+    })
+    await context.route("**/published", async route => {
+      if (route.request().method() === "POST" && !holdingNav) {
+        holdingNav = true
+        reachedNav()
+        await navGate
+      }
+      await route.continue().catch(() => undefined)
+    })
+    // 1. Start navigation to Published but hold its response.
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").click()
+    await navReached
+    // 2. Edit while navigation is pending: no concurrent POST.
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
+    await page.waitForTimeout(200)
+    expect(navigations).toEqual(["/published"])
+    releaseNav()
+    await expectAligned(page, "published after delayed navigation")
+    expect(navigations).toEqual(["/published"])
+    await context.unroute("**/published")
+
+    // 3. Server error while published.
+    let injectedError = false
+    await context.route("**/editor/rpc", async route => {
+      const body = route.request().postDataJSON() as { op?: string; args?: { command?: string; input?: { variant?: string } } }
+      if (!injectedError && body.op === "execute" && body.args?.command === "design.setSection" && body.args?.input?.variant === "bento") {
+        injectedError = true
+        await route.fulfill({ status: 500, contentType: "application/json", body: "{}" })
+        return
+      }
+      await route.continue()
+    })
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
+    await expect(page.getByRole("alert").filter({ hasText: /infrastructure failed/i })).toBeVisible()
+    await expectAligned(page, "after server error while published")
+    await context.unroute("**/editor/rpc")
+
+    // 4. MCP mutation while published updates the session but must not POST to the published document.
+    const sessionRef = (await proxyConfig(page)).sessionRef
+    const before = navigations.length
+    const mcp = await page.evaluate(async ({ sessionRef }) => {
+      const response = await fetch("/editor/mcp", {
+        method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin",
+        body: JSON.stringify({ sessionRef, command: "design.setSection", input: { section: "work", variant: "bento" } }),
+      })
+      return response.json()
+    }, { sessionRef })
+    expect(mcp.result.ok).toBe(true)
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("bento")
+    await page.waitForTimeout(250)
+    expect(navigations.length).toBe(before)
+    await expectAligned(page, "published after MCP mutation")
+
+    // 5. Returning to Working sends the current configuration and shows it.
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
+    await expectAligned(page, "working after MCP mutation")
+
+    // 6. Back after the structural POSTs resynchronises and stays aligned.
+    await page.evaluate(() => { window.history.back() })
+    await expectAligned(page, "after Back")
+    const posts = (await previewPostsOf(host)).length
+    await page.waitForTimeout(400)
+    expect((await previewPostsOf(host)).length).toBe(posts)
+  })
+})
+
+test("hostile pass C: delayed MCP, target switch, Back before releasing response, server error and final alignment", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, context, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
+    await expectAligned(page, "initial edit")
+    let releaseMcp!: () => void
+    const mcpGate = new Promise<void>(resolve => { releaseMcp = resolve })
+    let reachedMcp!: () => void
+    const mcpReached = new Promise<void>(resolve => { reachedMcp = resolve })
+    let holdingMcp = false
+    await context.route("**/editor/mcp", async route => {
+      const body = route.request().postDataJSON() as { command?: string; input?: { control?: string; value?: string } }
+      if (!holdingMcp && body.command === "design.setControl" && body.input?.value === "off") {
+        holdingMcp = true
+        const response = await route.fetch()
+        reachedMcp()
+        await mcpGate
+        await route.fulfill({ response })
+        return
+      }
+      await route.continue()
+    })
+    const sessionRef = (await proxyConfig(page)).sessionRef
+    const pendingMcp = page.evaluate(async ({ sessionRef }) => {
+      const response = await fetch("/editor/mcp", {
+        method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin",
+        body: JSON.stringify({ sessionRef, command: "design.setControl", input: { control: "previewEffects", value: "off" } }),
+      })
+      return response.json()
+    }, { sessionRef })
+    await mcpReached
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.controls?.previewEffects)).toBe("off")
+    // Switch target and return while the MCP HTTP response is still held; coordinator serializes POSTs.
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").click()
+    await expectAligned(page, "published during delayed MCP")
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
+    await expectAligned(page, "working during delayed MCP")
+    // Back while the MCP response is held.
+    await page.evaluate(() => { window.history.back() })
+    await expectAligned(page, "Back resync during delayed MCP")
+    releaseMcp()
+    expect((await pendingMcp).result.ok).toBe(true)
+    await context.unroute("**/editor/mcp")
+    await expectAligned(page, "after releasing delayed MCP")
+
+    // Server error after the delayed response must not change target alignment.
+    let injectedError = false
+    await context.route("**/editor/rpc", async route => {
+      const body = route.request().postDataJSON() as { op?: string; args?: { command?: string } }
+      if (!injectedError && body.op === "execute" && body.args?.command === "design.setSection") {
+        injectedError = true
+        await route.fulfill({ status: 500, contentType: "application/json", body: "{}" })
+        return
+      }
+      await route.continue()
+    })
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
+    await expect(page.getByRole("alert").filter({ hasText: /infrastructure failed/i })).toBeVisible()
+    await context.unroute("**/editor/rpc")
+    await expectAligned(page, "final alignment")
+    const posts = (await previewPostsOf(host)).length
+    await page.waitForTimeout(400)
+    expect((await previewPostsOf(host)).length).toBe(posts)
   })
 })
 

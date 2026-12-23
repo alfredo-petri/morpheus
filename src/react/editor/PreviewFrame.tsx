@@ -1,13 +1,21 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { validateEditorPreviewBinding } from "../../internal/preview-binding.ts"
 import { createPreviewHost, type PreviewHost } from "../../preview/client.ts"
 import type { PreviewFrameProps } from "./types.ts"
 import { stableSerialize } from "./stable.ts"
+import { PreviewCoordinatorContext } from "./preview-coordinator.ts"
+import type { PreviewWorkingGetters } from "./types.ts"
 
 const DEFAULT_WIDTHS = [360, 768, 1280] as const
 const MIN_WIDTH = 280
 const MAX_WIDTH = 2560
 const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
+const DEFAULT_WORKING: PreviewWorkingGetters = {
+  getWorkingConfig: () => null,
+  getWorkingLocale: () => "en",
+  getWorkingTheme: () => "system",
+  getWorkingMotion: () => "full",
+}
 
 function base64Url(bytes: Uint8Array): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -42,6 +50,7 @@ function validWidth(value: number): boolean {
  * three host callbacks. It never receives config, credentials or locale from the preview page.
  */
 export function PreviewFrame({ options, working, onHost }: PreviewFrameProps) {
+  const coordinator = useContext(PreviewCoordinatorContext)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const hostRef = useRef<PreviewHost | null>(null)
   const [width, setWidthState] = useState(options.initialWidth)
@@ -98,37 +107,48 @@ export function PreviewFrame({ options, working, onHost }: PreviewFrameProps) {
         return iframe.contentWindow
       },
     }
-    const currentWorking = workingRef.current ?? {
-      getWorkingConfig: () => null,
-      getWorkingLocale: () => "en",
-      getWorkingTheme: (): "light" | "dark" | "system" => "system",
-      getWorkingMotion: (): "full" | "reduced" => "full",
-    }
+    const currentWorking = (): PreviewWorkingGetters => workingRef.current ?? DEFAULT_WORKING
+    let activeHost: PreviewHost | null = null
     const host = createPreviewHost(frame, validation.value, {
       document: iframe.ownerDocument,
       window: view,
-      getWorkingConfig: () => currentWorking.getWorkingConfig(),
-      getWorkingLocale: () => currentWorking.getWorkingLocale(),
-      getWorkingTheme: () => currentWorking.getWorkingTheme(),
-      getWorkingMotion: () => currentWorking.getWorkingMotion(),
+      // Read the latest working getters at every submission, not the ones captured when the host was created.
+      getWorkingConfig: () => currentWorking().getWorkingConfig(),
+      getWorkingLocale: () => currentWorking().getWorkingLocale(),
+      getWorkingTheme: () => currentWorking().getWorkingTheme(),
+      getWorkingMotion: () => currentWorking().getWorkingMotion(),
       callbacks: {
-        onReady: () => optionsRef.current.callbacks?.onReady?.(),
-        onError: error => optionsRef.current.callbacks?.onError?.(error),
-        onFocusEditor: () => optionsRef.current.callbacks?.onFocusEditor?.(),
+        onReady: () => {
+          if (coordinator && activeHost) coordinator.hostReady(activeHost)
+          else optionsRef.current.callbacks?.onReady?.()
+        },
+        onError: error => {
+          if (coordinator && activeHost) coordinator.hostError(activeHost, error)
+          else optionsRef.current.callbacks?.onError?.(error)
+        },
+        onFocusEditor: () => {
+          if (coordinator && activeHost) coordinator.hostFocusEditor(activeHost)
+          else optionsRef.current.callbacks?.onFocusEditor?.()
+        },
       },
     })
+    activeHost = host
     hostRef.current = host
+    coordinator?.attachHost(host, validation.value)
     try {
       const correlation = randomCorrelation()
       host.beginExternalLoad(correlation)
       iframe.src = host.url()
     } catch (error) {
-      optionsRef.current.callbacks?.onError?.({ code: "preview.timeout", reason: { phase: "initial" } })
+      if (coordinator && activeHost) coordinator.hostError(activeHost, { code: "preview.timeout", reason: { phase: "initial" } })
+      else optionsRef.current.callbacks?.onError?.({ code: "preview.timeout", reason: { phase: "initial" } })
       void error
     }
     onHostRef.current?.(host)
     return () => {
+      if (activeHost) coordinator?.detachHost(activeHost)
       host.dispose()
+      activeHost = null
       if (hostRef.current === host) hostRef.current = null
       iframe.removeAttribute("src")
       onHostRef.current?.(null)

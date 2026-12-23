@@ -3,8 +3,8 @@ export declare function messageFor(messages: EditorMessages, key: string, fallba
 export declare function enumLabel(messages: EditorMessages, value: string): string;
 export declare function patternLabel(messages: EditorMessages, labels: HostManifestLabels, pattern: string): string;
 export declare function controlLabel(messages: EditorMessages, labels: HostManifestLabels, pattern: string, control: string): string;
-export declare function sectionLabel(messages: EditorMessages, section: string): string;
-export declare function variantLabel(messages: EditorMessages, labels: HostManifestLabels, variant: string, pattern?: string): string;
+export declare function sectionLabel(messages: EditorMessages, sectionType: string): string;
+export declare function variantLabel(messages: EditorMessages, labels: HostManifestLabels, variant: string, sectionType?: string): string;
 export declare function labeledError(error: EditorError | string, messages: EditorMessages, locale: string, reason?: Readonly<Record<string, unknown>>): string;
 export declare function errorMessage(messages: EditorMessages, code: string): string;
 export declare function policyReason(error: {

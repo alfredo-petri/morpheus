@@ -78,6 +78,7 @@ export function designOptions(input) {
             };
         }
     }
+    const sectionTypes = new Map(input.capabilities.sections.map(section => [section.id, section.type]));
     const sections = {};
     const chosen = own(config.preferences, active.id)?.sections;
     for (const section of input.capabilities.sections) {
@@ -91,7 +92,7 @@ export function designOptions(input) {
             const values = definition.variants.map(variant => offered.includes(variant)
                 ? { variant, allowed: true }
                 : { variant, allowed: false, code: "variant.unsupported", reason: { type: section.type, offered } });
-            sections[section.id] = { effective: effectiveVariant, values };
+            sections[section.id] = { type: section.type, effective: effectiveVariant, values };
         }
         else {
             const definition = own(active.sections, section.type);
@@ -114,7 +115,7 @@ export function designOptions(input) {
                         : { pattern: source.id, variant, allowed: false, code: "variant.unsupported", reason: { type: section.type, offered } });
                 }
             }
-            sections[section.id] = { effective: effectiveVariant, pattern: effectivePattern, values };
+            sections[section.id] = { type: section.type, effective: effectiveVariant, pattern: effectivePattern, values };
         }
     }
     const fonts = Object.keys(input.capabilities.fonts).sort().map(id => ({ id, available: true }));
@@ -136,7 +137,7 @@ export function designOptions(input) {
         else {
             const choice = own(profile?.sections, item.id);
             if (choice)
-                bucket.sections = { ...(bucket.sections ?? {}), [item.id]: { variant: choice.variant, ...(choice.pattern === undefined ? {} : { pattern: choice.pattern }) } };
+                bucket.sections = { ...(bucket.sections ?? {}), [item.id]: { type: sectionTypes.get(item.id) ?? item.id, variant: choice.variant, ...(choice.pattern === undefined ? {} : { pattern: choice.pattern }) } };
         }
     }
     const suspended = [...suspendedBuckets.values()];

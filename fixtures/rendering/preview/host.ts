@@ -31,6 +31,8 @@ export interface HostOptions {
   readonly previewTheme?: VerifiedPreviewSession["previewTheme"]
   readonly previewMotion?: VerifiedPreviewSession["previewMotion"]
   readonly invalidPublished?: boolean
+  /** Start with no stored draft or head; the editor session receives an initial config only. */
+  readonly empty?: boolean
 }
 
 export interface LoggedRequest {
@@ -106,13 +108,15 @@ export async function createHost(options: HostOptions = {}) {
     policy: publicationPolicy, clock, manifest: referenceManifest, events: { deliver: async () => {} },
   })
   const actor = "editor-7"
-  const first = await publication.saveDraft({ context, actor, config: published, expectedDraftVersion: null })
-  if (!first.ok) throw new Error(first.error.code)
-  const head = await publication.publish({ context, actor, capabilities, expectedHead: null, expectedDraftVersion: first.value.draftVersion })
-  if (!head.ok) throw new Error(head.error.code)
-  const second = await publication.saveDraft({ context, actor, config: draft, expectedDraftVersion: first.value.draftVersion + 1 })
-  if (!second.ok) throw new Error(second.error.code)
-  if (options.invalidPublished) headInvalid = true
+  if (!options.empty) {
+    const first = await publication.saveDraft({ context, actor, config: published, expectedDraftVersion: null })
+    if (!first.ok) throw new Error(first.error.code)
+    const head = await publication.publish({ context, actor, capabilities, expectedHead: null, expectedDraftVersion: first.value.draftVersion })
+    if (!head.ok) throw new Error(head.error.code)
+    const second = await publication.saveDraft({ context, actor, config: draft, expectedDraftVersion: first.value.draftVersion + 1 })
+    if (!second.ok) throw new Error(second.error.code)
+    if (options.invalidPublished) headInvalid = true
+  }
 
   // Administrative sessions and the preview sessions they opened. Ending the first ends the second.
   const admins = new Map<string, { readonly actor: string; readonly editorOrigin: string }>()
@@ -516,6 +520,7 @@ ${bootstrap}
     const session = await createEditorSession({
       publication, policy: publicationPolicy, clock, context, actor: admin.actor, sessionId,
       capabilities, manifest: referenceManifest, preferences,
+      ...(options.empty ? { initialConfig: draft } : {}),
       tools: { sensitive: { publish: true, restoreReplace: true, migrationLosses: true, presetReplace: true } },
       migrations: { patterns: [
         { pattern: "editorial", from: "0.9.0", to: "1.0.0", steps: [] },

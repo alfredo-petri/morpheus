@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from "react"
 import type { ReactElement } from "react"
 import type { DesignConfig, DesignChange, Identity } from "../../core/types.ts"
@@ -24,9 +24,9 @@ import type {
   ResolvedEditorPreferences,
 } from "../../editor/index.ts"
 import type { EditorPreviewBinding, PreviewError } from "../../preview/index.ts"
-import type { PreviewHost } from "../../preview/client.ts"
 import { validateEditorPreviewBinding } from "../../internal/preview-binding.ts"
-import { choosePreviewTarget, modeForTarget, type PreviewMode } from "./preview-paths.ts"
+import { choosePreviewTarget } from "./preview-paths.ts"
+import { PreviewCoordinator, PreviewCoordinatorContext } from "./preview-coordinator.ts"
 import { previewUpdateFor } from "./preview-update.ts"
 import { identityLimits } from "./limits.ts"
 import { PreviewFrame } from "./PreviewFrame.tsx"
@@ -190,9 +190,6 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const stateRef = useRef(state)
   const preferencesRef = useRef(preferences)
   const sessionRef = useRef(session)
-  const hostRef = useRef<PreviewHost | null>(null)
-  const [hostGeneration, setHostGeneration] = useState(0)
-
   const [dialog, setDialogState] = useState<DialogState | null>(null)
   const setDialog = (next: DialogState | null) => {
     dialogStateRef.current = next
@@ -202,7 +199,6 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const [optionsError, setOptionsError] = useState<UIError | null>(null)
   const [error, setError] = useState<UIError | null>(null)
   const [statusKey, setStatusKey] = useState<string | null>(null)
-  const [previewError, setPreviewError] = useState<PreviewError | null>(null)
   const [comparison, setComparison] = useState<readonly DesignChange[] | null>(null)
   const [revisions, setRevisions] = useState<readonly { readonly number: number; readonly publishedAt: string; readonly actor: string; readonly restoredFrom: number | null }[] | null>(null)
   const [presetId, setPresetId] = useState("")
@@ -217,12 +213,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const [widthDraft, setWidthDraft] = useState(() => String(preferences.values.previewDefaultWidth))
   const [widthError, setWidthError] = useState<string | null>(null)
   const widthInputRef = useRef<HTMLInputElement | null>(null)
-  const [previewMode, setPreviewMode] = useState<PreviewMode>(() => (binding ? modeForTarget(binding.initial.target) : "working"))
-  const currentPathRef = useRef(binding?.initial.path ?? "/")
-  const currentTargetRef = useRef<"draft" | "published">(binding?.initial.target.kind ?? "draft")
-  const firstReadyRef = useRef(false)
-  const autoModeDoneRef = useRef(false)
-  const previewedStructureRef = useRef<string | null>(null)
+  const [historyDraft, setHistoryDraft] = useState(() => String(preferences.values.historyDepth))
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const historyInputRef = useRef<HTMLInputElement | null>(null)
   const scopeClass = editorScopeFor(state.published?.resolution ?? null)
 
   const [mediaReduced, setMediaReduced] = useState(false)
@@ -240,6 +233,23 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     getWorkingTheme: () => sessionRef.current.preferences().effective.previewTheme,
     getWorkingMotion: () => mediaReducedRef.current ? "reduced" : sessionRef.current.preferences().effective.previewMotion,
   })
+
+  const [coordinator] = useState(() => new PreviewCoordinator({
+    initialBinding: binding,
+    structuralSignature: () => structuralSignature(stateRef.current.config),
+    needsInitialSubmit: () => {
+      const current = sessionRef.current.state()
+      return current.config !== null && (current.dirty || current.origin === "empty")
+    },
+    preferPublishedOnReady: () => preferencesRef.current.values.previewCompare === "published",
+    onFocusEditor: () => {
+      const chromeRoot = chromeRef.current
+      const chromeFocusable = focusableInside(chromeRoot)
+      if (chromeFocusable.length > 0) chromeFocusable[0]!.focus()
+      else focusFirst(actionBarRef.current)
+    },
+  }))
+  const previewSync = useSyncExternalStore(coordinator.subscribe, coordinator.getSnapshot, coordinator.getSnapshot)
 
   // Refs are updated only when the render commits, never during a render that may be discarded.
   useBrowserLayoutEffect(() => {
@@ -318,91 +328,22 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     setWidthError(null)
   }, [preferences.values.previewDefaultWidth])
 
+  useEffect(() => {
+    if (typeof document !== "undefined" && document.activeElement === historyInputRef.current) return
+    setHistoryDraft(String(preferences.values.historyDepth))
+    setHistoryError(null)
+  }, [preferences.values.historyDepth])
+
   // Latest visual update of the preview (variables, range controls, preview theme/motion).
   useEffect(() => {
-    const host = hostRef.current
-    if (host && previewUpdateRef.current) host.update(previewUpdateRef.current)
-  }, [hostGeneration, state.resolution, effectivePreviewTheme, effectivePreviewMotion])
+    coordinator.updateVisual(previewUpdate)
+  }, [coordinator, state.resolution, effectivePreviewTheme, effectivePreviewMotion])
 
   const structural = structuralSignature(state.config)
-  function handleHost(host: PreviewHost | null): void {
-    hostRef.current = host
-    if (!host) return
-    firstReadyRef.current = false
-    autoModeDoneRef.current = false
-    previewedStructureRef.current = null
-    if (binding) {
-      currentPathRef.current = binding.initial.path
-      currentTargetRef.current = binding.initial.target.kind
-      setPreviewMode(modeForTarget(binding.initial.target))
-    }
-    setPreviewError(null)
-    setHostGeneration(generation => generation + 1)
-  }
-
-  const handlePreviewReady = useCallback(async () => {
-    setPreviewError(null)
-    if (!firstReadyRef.current) {
-      firstReadyRef.current = true
-      const currentBinding = binding
-      if (currentBinding && !autoModeDoneRef.current) {
-        autoModeDoneRef.current = true
-        if (preferencesRef.current.values.previewCompare === "published" && currentBinding.initial.target.kind === "draft") {
-          const choice = choosePreviewTarget(currentBinding, "published", currentBinding.initial.path)
-          if (choice) {
-            const host = hostRef.current
-            if (host) {
-              try {
-                const result = await host.navigate({ path: choice.path })
-                if (result.ok) {
-                  setPreviewMode("published")
-                  currentPathRef.current = choice.path
-                  currentTargetRef.current = choice.target.kind
-                } else if (!result.ok) setPreviewError(result.error)
-              } catch {
-                setPreviewError({ code: "preview.timeout", reason: { phase: "initial" } })
-              }
-            }
-          }
-        }
-      }
-      const current = stateRef.current
-      const currentPath = currentPathRef.current
-      const shouldAutoSubmit = currentBinding !== null
-        && currentTargetRef.current === "draft"
-        && currentBinding.routeTargets[`POST ${currentPath}`]?.kind === "draft"
-        && (current.dirty || (current.origin === "empty" && current.config !== null))
-      previewedStructureRef.current = structuralSignature(current.config)
-      if (shouldAutoSubmit) {
-        const host = hostRef.current
-        if (host) {
-          try {
-            const result = await host.submitStructural()
-            if (!result.ok) setPreviewError(result.error)
-            else setStatusKey("ui.preview.ready")
-          } catch {
-            setPreviewError({ code: "preview.timeout" })
-          }
-        }
-      }
-      return
-    }
-    previewedStructureRef.current = structuralSignature(stateRef.current.config)
-  }, [binding])
-
-  // Structural changes (pattern, variants, choice controls) go by server-validated POST, never postMessage.
+  // Structural changes (pattern, variants, choice controls) are coordinated serially through PreviewHost.
   useEffect(() => {
-    if (!firstReadyRef.current) return
-    if (currentTargetRef.current !== "draft") return
-    if (structural === previewedStructureRef.current) return
-    const host = hostRef.current
-    if (!host) return
-    previewedStructureRef.current = structural
-    void host.submitStructural().then(result => {
-      if (!result.ok) setPreviewError(result.error)
-      else setPreviewError(null)
-    }).catch(() => setPreviewError({ code: "preview.timeout" }))
-  }, [structural])
+    coordinator.sync()
+  }, [coordinator, structural])
 
   // The editor content behind a modal dialog is inert and hidden from assistive technology.
   useBrowserLayoutEffect(() => {
@@ -712,6 +653,43 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     }
   }
 
+  function validHistoryDraftText(text: string): number | null {
+    if (text.trim() === "") return null
+    const parsed = Number(text)
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 200) return null
+    return parsed
+  }
+
+  async function commitHistoryDraft(): Promise<void> {
+    if (locked("historyDepth")) return
+    const parsed = validHistoryDraftText(historyDraft)
+    if (parsed === null) {
+      setHistoryError(t("ui.historyDepthRange"))
+      return
+    }
+    if (parsed === preferencesRef.current.values.historyDepth) {
+      setHistoryError(null)
+      return
+    }
+    setError(null)
+    setStatusKey(null)
+    try {
+      const result = await sessionRef.current.updatePreferences({ historyDepth: parsed })
+      if (result.ok) {
+        setHistoryDraft(String(parsed))
+        setHistoryError(null)
+        setStatusKey("result.ok")
+      } else {
+        const reason = "reason" in result.error ? result.error.reason as Readonly<Record<string, unknown>> : {}
+        setHistoryError(policyReason({ code: result.error.code, reason }, messages, locale))
+        setError({ code: result.error.code, reason })
+      }
+    } catch {
+      setHistoryError(errorMessage(messages, "editor.infrastructure-failed"))
+      setError({ code: "editor.infrastructure-failed" })
+    }
+  }
+
   async function handleApplyPreset(): Promise<void> {
     await runCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode })
   }
@@ -739,34 +717,6 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       setRevisions(result.value.map(item => ({ number: item.number, publishedAt: item.publishedAt, actor: item.actor, restoredFrom: item.restoredFrom })))
     } else if (result && !result.ok) {
       setRevisions(null)
-    }
-  }
-
-  async function switchPreviewMode(value: string): Promise<void> {
-    if (!binding) return
-    if (value !== "working" && value !== "published") return
-    const mode = value as PreviewMode
-    if (mode === previewMode) return
-    const choice = choosePreviewTarget(binding, mode, currentPathRef.current)
-    if (!choice) {
-      setPreviewError({ code: "preview.config-invalid", reason: { reason: "missing-target" } })
-      return
-    }
-    const host = hostRef.current
-    if (!host) return
-    try {
-      const result = await host.navigate({ path: choice.path })
-      if (result.ok) {
-        currentPathRef.current = choice.path
-        currentTargetRef.current = choice.target.kind
-        previewedStructureRef.current = structuralSignature(stateRef.current.config)
-        setPreviewMode(mode)
-        setPreviewError(null)
-      } else {
-        setPreviewError(result.error)
-      }
-    } catch {
-      setPreviewError({ code: "preview.timeout" })
     }
   }
 
@@ -886,7 +836,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
               <li key={`c-${id}`}>{`${controlLabel(messages, preferences.labels, bucket.pattern, id)}: ${enumLabel(messages, String(value))}`}</li>
             ))}
             {Object.entries(bucket.sections ?? {}).map(([id, value]) => (
-              <li key={`s-${id}`}>{`${sectionLabel(messages, id)}: ${variantLabel(messages, preferences.labels, value.variant, value.pattern)}`}</li>
+              <li key={`s-${id}`}>{`${sectionLabel(messages, value.type)}: ${variantLabel(messages, preferences.labels, value.variant, value.type)}`}</li>
             ))}
           </ul>
         </div>
@@ -970,7 +920,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     { value: "working", label: t("ui.work") },
     { value: "published", label: t("ui.published") },
   ]
-  const previewTargetChoice = binding ? choosePreviewTarget(binding, previewMode, currentPathRef.current) : null
+  const previewMode = previewSync.desiredMode
+  const previewTargetChoice = binding ? choosePreviewTarget(binding, previewMode, previewSync.confirmedPath ?? binding.initial.path) : null
 
   const dialogComponent = dialog ? (
     <div
@@ -1003,6 +954,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }
 
   return (
+    <PreviewCoordinatorContext.Provider value={coordinator}>
     <div
       ref={rootRef}
       lang={locale}
@@ -1054,9 +1006,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         </div>
         <div role="status" aria-live="polite" className="me-hint">{statusKey ? t(statusKey) : ""}</div>
         {errorText ? <div role="alert" className="me-error">{errorText}{displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""}</div> : null}
-        {previewError ? (
+        {previewSync.error ? (
           <div role="alert" className="me-error">
-            {`${t("ui.preview.error")}: ${previewError.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewError.code)}`}
+            {`${t("ui.preview.error")}: ${previewSync.error.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewSync.error.code)}`}
           </div>
         ) : null}
       </header>
@@ -1205,14 +1157,14 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
               const encode = (pattern: string | undefined, variant: string) => JSON.stringify({ pattern: pattern ?? null, variant })
               const optionsList: EditorSlotOption[] = section.values.map(option => ({
                 value: encode(option.pattern, option.variant),
-                label: `${option.pattern ? `${patternLabel(messages, preferences.labels, option.pattern)} · ` : ""}${variantLabel(messages, preferences.labels, option.variant, option.pattern)}`,
+                label: `${option.pattern ? `${patternLabel(messages, preferences.labels, option.pattern)} · ` : ""}${variantLabel(messages, preferences.labels, option.variant, section.type)}`,
                 disabled: !option.allowed,
                 reason: option.allowed ? undefined : optionReason(messages, locale, option),
               }))
               return (
                 <RadioSlot
                   key={id}
-                  label={sectionLabel(messages, id)}
+                  label={sectionLabel(messages, section.type)}
                   value={encode(section.pattern, section.effective)}
                   options={optionsList}
                   onValueChange={encoded => {
@@ -1343,22 +1295,36 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             <div className="me-field">
               <label htmlFor={`${instanceId}-history-depth`}>{t("pref.historyDepth")}</label>
               <input
+                ref={historyInputRef}
                 id={`${instanceId}-history-depth`}
                 type="number"
                 min={1}
                 max={200}
                 step={1}
-                value={preferences.values.historyDepth}
+                value={historyDraft}
                 aria-disabled={locked("historyDepth") ? "true" : undefined}
                 readOnly={locked("historyDepth")}
-                aria-describedby={locked("historyDepth") ? `${instanceId}-history-depth-desc` : undefined}
+                aria-invalid={historyError ? "true" : undefined}
+                aria-describedby={
+                  [locked("historyDepth") ? `${instanceId}-history-depth-desc` : undefined, historyError ? `${instanceId}-history-depth-error` : undefined]
+                    .filter(Boolean).join(" ") || undefined
+                }
                 onChange={event => {
                   if (locked("historyDepth")) return
-                  const parsed = Number(event.currentTarget.value)
-                  void handleUpdatePreference("historyDepth", parsed)
+                  const text = event.currentTarget.value
+                  setHistoryDraft(text)
+                  setHistoryError(validHistoryDraftText(text) === null ? t("ui.historyDepthRange") : null)
+                }}
+                onBlur={() => { void commitHistoryDraft() }}
+                onKeyDown={event => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    void commitHistoryDraft()
+                  }
                 }}
               />
               {locked("historyDepth") ? <span id={`${instanceId}-history-depth-desc`} className="me-reason">{t("ui.locked")}</span> : null}
+              {historyError ? <span id={`${instanceId}-history-depth-error`} role="alert" className="me-reason">{historyError}</span> : null}
             </div>
             <div className="me-stack">
               <h3>{t("ui.preferences.diagnostics")}</h3>
@@ -1381,7 +1347,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             label={t("ui.previewTarget")}
             value={previewMode}
             options={modesOptions}
-            onValueChange={value => { void switchPreviewMode(value) }}
+            onValueChange={value => { coordinator.requestTarget(value) }}
           />
           {previewTargetChoice === null ? <p className="me-hint">{t("ui.preview.compare.unavailable")}</p> : null}
           <PreviewFrame
@@ -1391,19 +1357,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
               widths: preferences.values.previewWidths,
               initialWidth: preferences.values.previewDefaultWidth,
               ...(onWidthChange ? { onWidthChange } : {}),
-              callbacks: {
-                onReady: () => { void handlePreviewReady() },
-                onError: value => setPreviewError(value),
-                onFocusEditor: () => {
-                  const chromeRoot = chromeRef.current
-                  const chromeFocusable = focusableInside(chromeRoot)
-                  if (chromeFocusable.length > 0) chromeFocusable[0]!.focus()
-                  else focusFirst(actionBarRef.current)
-                },
-              },
             }}
             working={workingRef.current}
-            onHost={handleHost}
           />
         </aside>
       </div>
@@ -1411,6 +1366,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
 
       {dialogComponent}
     </div>
+    </PreviewCoordinatorContext.Provider>
   )
 }
 

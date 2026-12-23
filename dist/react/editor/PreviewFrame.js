@@ -1,12 +1,19 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { validateEditorPreviewBinding } from "../../internal/preview-binding.js";
 import { createPreviewHost } from "../../preview/client.js";
 import { stableSerialize } from "./stable.js";
+import { PreviewCoordinatorContext } from "./preview-coordinator.js";
 const DEFAULT_WIDTHS = [360, 768, 1280];
 const MIN_WIDTH = 280;
 const MAX_WIDTH = 2560;
 const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+const DEFAULT_WORKING = {
+    getWorkingConfig: () => null,
+    getWorkingLocale: () => "en",
+    getWorkingTheme: () => "system",
+    getWorkingMotion: () => "full",
+};
 function base64Url(bytes) {
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let output = "";
@@ -40,6 +47,7 @@ function validWidth(value) {
  * three host callbacks. It never receives config, credentials or locale from the preview page.
  */
 export function PreviewFrame({ options, working, onHost }) {
+    const coordinator = useContext(PreviewCoordinatorContext);
     const iframeRef = useRef(null);
     const hostRef = useRef(null);
     const [width, setWidthState] = useState(options.initialWidth);
@@ -97,38 +105,58 @@ export function PreviewFrame({ options, working, onHost }) {
                 return iframe.contentWindow;
             },
         };
-        const currentWorking = workingRef.current ?? {
-            getWorkingConfig: () => null,
-            getWorkingLocale: () => "en",
-            getWorkingTheme: () => "system",
-            getWorkingMotion: () => "full",
-        };
+        const currentWorking = () => workingRef.current ?? DEFAULT_WORKING;
+        let activeHost = null;
         const host = createPreviewHost(frame, validation.value, {
             document: iframe.ownerDocument,
             window: view,
-            getWorkingConfig: () => currentWorking.getWorkingConfig(),
-            getWorkingLocale: () => currentWorking.getWorkingLocale(),
-            getWorkingTheme: () => currentWorking.getWorkingTheme(),
-            getWorkingMotion: () => currentWorking.getWorkingMotion(),
+            // Read the latest working getters at every submission, not the ones captured when the host was created.
+            getWorkingConfig: () => currentWorking().getWorkingConfig(),
+            getWorkingLocale: () => currentWorking().getWorkingLocale(),
+            getWorkingTheme: () => currentWorking().getWorkingTheme(),
+            getWorkingMotion: () => currentWorking().getWorkingMotion(),
             callbacks: {
-                onReady: () => optionsRef.current.callbacks?.onReady?.(),
-                onError: error => optionsRef.current.callbacks?.onError?.(error),
-                onFocusEditor: () => optionsRef.current.callbacks?.onFocusEditor?.(),
+                onReady: () => {
+                    if (coordinator && activeHost)
+                        coordinator.hostReady(activeHost);
+                    else
+                        optionsRef.current.callbacks?.onReady?.();
+                },
+                onError: error => {
+                    if (coordinator && activeHost)
+                        coordinator.hostError(activeHost, error);
+                    else
+                        optionsRef.current.callbacks?.onError?.(error);
+                },
+                onFocusEditor: () => {
+                    if (coordinator && activeHost)
+                        coordinator.hostFocusEditor(activeHost);
+                    else
+                        optionsRef.current.callbacks?.onFocusEditor?.();
+                },
             },
         });
+        activeHost = host;
         hostRef.current = host;
+        coordinator?.attachHost(host, validation.value);
         try {
             const correlation = randomCorrelation();
             host.beginExternalLoad(correlation);
             iframe.src = host.url();
         }
         catch (error) {
-            optionsRef.current.callbacks?.onError?.({ code: "preview.timeout", reason: { phase: "initial" } });
+            if (coordinator && activeHost)
+                coordinator.hostError(activeHost, { code: "preview.timeout", reason: { phase: "initial" } });
+            else
+                optionsRef.current.callbacks?.onError?.({ code: "preview.timeout", reason: { phase: "initial" } });
             void error;
         }
         onHostRef.current?.(host);
         return () => {
+            if (activeHost)
+                coordinator?.detachHost(activeHost);
             host.dispose();
+            activeHost = null;
             if (hostRef.current === host)
                 hostRef.current = null;
             iframe.removeAttribute("src");
