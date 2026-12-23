@@ -77,7 +77,7 @@ describe("C13: editor preferences layers and defaults", () => {
     }))
   })
 
-  it("rejects out-of-scope and locked keys per layer and falls back the whole layer", () => {
+  it("falls back the whole layer on an out-of-scope key or a locked organization key, and ignores only the locked keys of the user", () => {
     const orgLocale = resolveEditorPreferences({ host: { locale: "en" }, organization: { locale: "pt-BR", theme: "dark" } })
     expect(orgLocale.ok).toBe(true)
     if (!orgLocale.ok) return
@@ -93,10 +93,16 @@ describe("C13: editor preferences layers and defaults", () => {
     })
     expect(locked.ok).toBe(true)
     if (!locked.ok) return
-    expect(locked.value.values).toMatchObject({ theme: "dark", editorPanel: "end" })
+    expect(locked.value.values).toMatchObject({ theme: "dark", editorPanel: "start" })
     expect(locked.value.diagnostics).toContainEqual(expect.objectContaining({
       code: "editor.preferences-invalid", layer: "user", option: "theme", reason: expect.objectContaining({ issue: "locked" }),
     }))
+
+    const organization = resolveEditorPreferences({ host: { theme: "dark" }, organization: { theme: "light", editorPanel: "start" }, lockedOptions: ["theme"] })
+    expect(organization.ok && organization.value.values).toMatchObject({ theme: "dark", editorPanel: "end" })
+    // Another problem in the same user layer still discards it whole.
+    const invalid = resolveEditorPreferences({ host: { theme: "dark" }, user: { theme: "light", editorPanel: "start", historyDepth: 0 }, lockedOptions: ["theme"] })
+    expect(invalid.ok && invalid.value.values).toMatchObject({ theme: "dark", editorPanel: "end" })
 
     for (const value of [{ theme: "neon-secret" }, { historyDepth: 0 }, { historyDepth: 1.5 }, { editorDensity: "wide" }, { unknownKey: "secret-value" }]) {
       const result = resolveEditorPreferences({ host: {}, user: value })

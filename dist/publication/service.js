@@ -48,8 +48,8 @@ export function createDesignPublication(ports) {
             throw error;
         }
     }
-    async function draftConflict(context, actor, conflict, proposed) {
-        const reason = { draftVersion: conflict.draftVersion };
+    async function draftConflict(context, actor, conflict, proposed, detail = {}) {
+        const reason = { draftVersion: conflict.draftVersion, ...detail };
         if (proposed && await can("draft.read", context, actor)) {
             const current = owned(context, await repository.draft(context));
             const changes = current && diffDesign(current.config, proposed);
@@ -94,14 +94,6 @@ export function createDesignPublication(ports) {
         if (fields.length > 0)
             return fail("publication.invalid", {}, [{ code: "context.mismatch", path: ["context"], reason: { fields } }]);
         return parsed.data;
-    }
-    /** A preset result computed by the caller passes the same validation as one computed here. */
-    function givenResult(context, capabilities, result) {
-        const parsed = parse(configSchema, result, "schema.invalid");
-        if (!parsed.ok)
-            return parsed;
-        const resolved = resolveDesign({ context, capabilities, manifest, config: parsed.data });
-        return resolved.ok ? { ok: true, value: { config: parsed.data } } : resolved;
     }
     const isFailure = (value) => "ok" in value && value.ok === false;
     return {
@@ -167,9 +159,7 @@ export function createDesignPublication(ports) {
             const start = open ? draft.config : head?.config;
             const versions = start ? checkStoredVersions(start, manifest) : [];
             const applied = start && versions.length === 0
-                ? request.result === undefined
-                    ? applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
-                    : givenResult(context, request.capabilities, request.result)
+                ? applyPreset({ context, capabilities: request.capabilities, manifest, config: start, presets, preset: request.preset, mode: request.mode })
                 : undefined;
             const current = draft?.draftVersion ?? null;
             if (current !== request.expectedDraftVersion) {
@@ -182,6 +172,9 @@ export function createDesignPublication(ports) {
                 return versionFailure(versions);
             if (!applied.ok)
                 return fail("publication.invalid", {}, applied.errors);
+            if (request.expected !== undefined && !sameData(applied.value.config, request.expected)) {
+                return draftConflict(context, request.actor, { head: null, draftVersion: current }, applied.value.config, { issue: "unexpected-result" });
+            }
             const written = await repository.saveDraft(context, {
                 config: applied.value.config,
                 base: open ? draft.base : (head?.number ?? null),

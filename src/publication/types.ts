@@ -187,11 +187,11 @@ export interface DesignPublication {
     readonly mode: PresetInput["mode"]
     readonly expectedDraftVersion: number | null
     /**
-     * Result of the preset that the caller already computed and the actor confirmed. It is validated
-     * and written as given, without reading the registry again. Trusted host code only: never take it
-     * from a request, because `preset.apply` is the only permission asked.
+     * What the caller expects the preset to produce, for example what the actor confirmed. It is only
+     * compared with the result computed here and never written: a different one is `draft.conflict`
+     * with `reason.issue: "unexpected-result"`, and nothing is stored.
      */
-    readonly result?: DesignConfig
+    readonly expected?: DesignConfig
   }): Promise<PublicationResult<DesignDraft>>
   publish(request: SessionRequest & {
     readonly capabilities: HostCapabilities

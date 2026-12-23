@@ -311,6 +311,7 @@ export type CommandErrorReason<Code extends string> = Code extends ErrorCode ? D
     readonly action: PublicationAction;
 } : Code extends "draft.conflict" ? {
     readonly draftVersion: number | null;
+    readonly issue?: "unexpected-result";
     readonly changes?: readonly DesignChange[];
 } : Code extends "publication.conflict" ? {
     readonly head: number | null;

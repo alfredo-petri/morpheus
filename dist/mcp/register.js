@@ -1,21 +1,24 @@
-import { commandOfToolName, DESIGN_COMMANDS, splitEnvelope } from "../editor/commands.js";
+import { commandDefinition, commandOfToolName, splitEnvelope } from "../editor/commands.js";
 import { editorMessages, errorMessage } from "../editor/messages.js";
 import { designSkill, DESIGN_TOOL_CATALOG, DESIGN_TOOL_NAMES } from "./tools.js";
 import { DesignToolRegistrationError } from "./types.js";
 const CANONICAL = new Set(DESIGN_TOOL_NAMES);
-const COMMAND_ACTIONS = new Map(DESIGN_COMMANDS.map(definition => [definition.name, definition.actions]));
+/** Localized text, then the same result as JSON for clients that only read `content`. */
 function localizedResult(result, messages) {
-    if (result.ok) {
-        return {
-            content: [{ type: "text", text: messages["result.ok"] }],
-            structuredContent: result,
-        };
-    }
+    const text = result.ok ? messages["result.ok"] : errorMessage(messages, result.error.code, "editor.config-invalid");
     return {
-        content: [{ type: "text", text: errorMessage(messages, result.error.code, "editor.config-invalid") }],
+        content: [{ type: "text", text }, { type: "text", text: JSON.stringify(result) }],
         structuredContent: result,
-        isError: true,
+        ...(result.ok ? {} : { isError: true }),
     };
+}
+function sessionMessages(session, fallback) {
+    try {
+        return session.preferences().messages;
+    }
+    catch {
+        return fallback;
+    }
 }
 /** Typed refusal without a usable session, in the language the host fixed at registration. */
 function refusal(command, error, messages) {
@@ -50,20 +53,28 @@ export async function registerDesignTools(server, options) {
                 ...(extra?.authInfo === undefined ? {} : { authInfo: extra.authInfo }),
                 ...(extra?.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
             };
+            // Host failures are not denials, and their messages stay here.
+            const failed = (source, phase) => refusal(canonical, { code: "editor.infrastructure-failed", reason: { source, phase } }, fallbackMessages);
+            let resolution;
             try {
-                const resolution = await options.session(lookup);
-                if (resolution?.status === "valid") {
-                    const { input, envelope } = splitEnvelope(args);
-                    const result = await resolution.session.execute(canonical, input, envelope);
-                    return localizedResult(result, resolution.session.preferences().messages);
-                }
-                return resolution?.status === "expired"
-                    ? refusal(canonical, { code: "editor.session-expired", reason: { writeDelivered: false } }, fallbackMessages)
-                    : refusal(canonical, { code: "publication.unauthorized", reason: { action: COMMAND_ACTIONS.get(canonical)[0] } }, fallbackMessages);
+                resolution = await options.session(lookup);
             }
             catch {
-                // A failing session lookup or session is a host failure, not a denial, and its message stays here.
-                return refusal(canonical, { code: "editor.infrastructure-failed", reason: { source: "policy", phase: "authorize" } }, fallbackMessages);
+                return failed("policy", "authorize");
+            }
+            if (resolution?.status === "expired")
+                return refusal(canonical, { code: "editor.session-expired", reason: { writeDelivered: false } }, fallbackMessages);
+            const { actions, risk } = commandDefinition(canonical);
+            if (resolution?.status !== "valid")
+                return refusal(canonical, { code: "publication.unauthorized", reason: { action: actions[0] } }, fallbackMessages);
+            const { session } = resolution;
+            const { input, envelope } = splitEnvelope(args);
+            try {
+                return localizedResult(await session.execute(canonical, input, envelope), sessionMessages(session, fallbackMessages));
+            }
+            catch {
+                // Only a session that is not the package's own rejects; what an edit wrote by then is unknown.
+                return failed("publication", risk === "read" ? "read" : "write");
             }
         });
     }

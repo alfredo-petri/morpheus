@@ -1,7 +1,6 @@
-import { commandOfToolName, DESIGN_COMMANDS, splitEnvelope } from "../editor/commands.ts"
+import { commandDefinition, commandOfToolName, splitEnvelope } from "../editor/commands.ts"
 import { editorMessages, errorMessage, type EditorMessages } from "../editor/messages.ts"
-import type { DesignToolName, EditorCommand, ExecuteResult, ToolCatalog } from "../editor/index.ts"
-import type { PublicationAction } from "../publication/index.ts"
+import type { DesignToolName, EditorCommand, EditorSession, ExecuteResult, ToolCatalog } from "../editor/index.ts"
 import { designSkill, DESIGN_TOOL_CATALOG, DESIGN_TOOL_NAMES } from "./tools.ts"
 import { DesignToolRegistrationError } from "./types.ts"
 import type {
@@ -9,26 +8,28 @@ import type {
   DesignToolSummary,
   RegisterDesignToolsOptions,
   SessionLookup,
+  SessionResolution,
   ToolDiscoveryFilter,
   ToolResult,
 } from "./types.ts"
 
 const CANONICAL = new Set<string>(DESIGN_TOOL_NAMES)
-const COMMAND_ACTIONS = new Map<EditorCommand, readonly PublicationAction[]>(
-  DESIGN_COMMANDS.map(definition => [definition.name, definition.actions]),
-)
 
+/** Localized text, then the same result as JSON for clients that only read `content`. */
 function localizedResult(result: ExecuteResult, messages: EditorMessages): ToolResult {
-  if (result.ok) {
-    return {
-      content: [{ type: "text", text: messages["result.ok"] }],
-      structuredContent: result,
-    }
-  }
+  const text = result.ok ? messages["result.ok"] : errorMessage(messages, result.error.code, "editor.config-invalid")
   return {
-    content: [{ type: "text", text: errorMessage(messages, result.error.code, "editor.config-invalid") }],
+    content: [{ type: "text", text }, { type: "text", text: JSON.stringify(result) }],
     structuredContent: result,
-    isError: true,
+    ...(result.ok ? {} : { isError: true }),
+  }
+}
+
+function sessionMessages(session: EditorSession, fallback: EditorMessages): EditorMessages {
+  try {
+    return session.preferences().messages
+  } catch {
+    return fallback
   }
 }
 
@@ -68,19 +69,25 @@ export async function registerDesignTools(server: DesignMcpServer, options: Regi
         ...(extra?.authInfo === undefined ? {} : { authInfo: extra.authInfo }),
         ...(extra?.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
       }
+      // Host failures are not denials, and their messages stay here.
+      const failed = (source: "policy" | "publication", phase: "authorize" | "read" | "write") =>
+        refusal(canonical, { code: "editor.infrastructure-failed", reason: { source, phase } }, fallbackMessages)
+      let resolution: SessionResolution
       try {
-        const resolution = await options.session(lookup)
-        if (resolution?.status === "valid") {
-          const { input, envelope } = splitEnvelope(args)
-          const result = await resolution.session.execute(canonical, input, envelope)
-          return localizedResult(result, resolution.session.preferences().messages)
-        }
-        return resolution?.status === "expired"
-          ? refusal(canonical, { code: "editor.session-expired", reason: { writeDelivered: false } }, fallbackMessages)
-          : refusal(canonical, { code: "publication.unauthorized", reason: { action: COMMAND_ACTIONS.get(canonical)![0]! } }, fallbackMessages)
+        resolution = await options.session(lookup)
       } catch {
-        // A failing session lookup or session is a host failure, not a denial, and its message stays here.
-        return refusal(canonical, { code: "editor.infrastructure-failed", reason: { source: "policy", phase: "authorize" } }, fallbackMessages)
+        return failed("policy", "authorize")
+      }
+      if (resolution?.status === "expired") return refusal(canonical, { code: "editor.session-expired", reason: { writeDelivered: false } }, fallbackMessages)
+      const { actions, risk } = commandDefinition(canonical)!
+      if (resolution?.status !== "valid") return refusal(canonical, { code: "publication.unauthorized", reason: { action: actions[0]! } }, fallbackMessages)
+      const { session } = resolution
+      const { input, envelope } = splitEnvelope(args)
+      try {
+        return localizedResult(await session.execute(canonical, input, envelope), sessionMessages(session, fallbackMessages))
+      } catch {
+        // Only a session that is not the package's own rejects; what an edit wrote by then is unknown.
+        return failed("publication", risk === "read" ? "read" : "write")
       }
     })
   }

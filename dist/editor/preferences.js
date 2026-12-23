@@ -82,7 +82,8 @@ function parseKey(key, value) {
         case "leaveWithUnsaved": return parseEnum(leaveSchema, value);
     }
 }
-function parseLayer(raw, layer, allowed, locked) {
+/** A locked key invalidates the layer, unless `onLocked` takes it out and lets the rest count. */
+function parseLayer(raw, layer, allowed, locked, onLocked) {
     if (raw === undefined)
         return { ok: true, values: {} };
     if (!isRecord(raw))
@@ -95,8 +96,12 @@ function parseLayer(raw, layer, allowed, locked) {
         const option = key;
         if (!allowed.includes(option))
             return { ok: false, option, issue: "out-of-scope" };
-        if (layer !== "host" && locked.includes(option))
-            return { ok: false, option, issue: "locked" };
+        if (layer !== "host" && locked.includes(option)) {
+            if (!onLocked)
+                return { ok: false, option, issue: "locked" };
+            onLocked(option);
+            continue;
+        }
         const parsed = parseKey(option, value);
         if (!parsed.ok)
             return { ok: false, option, issue: parsed.issue };
@@ -254,8 +259,9 @@ const DEFAULT_VALUES = {
 };
 /**
  * Pure preference resolver: guarantees first, then host, organization and user. Invalid
- * organization and user layers are discarded whole with a diagnostic; an invalid host layer
- * rejects the resolution. No DOM, storage or matchMedia.
+ * organization and user layers are discarded whole with a diagnostic, except for locked user keys,
+ * which are ignored one by one; an invalid host layer rejects the resolution. No DOM, storage or
+ * matchMedia.
  */
 export function resolveEditorPreferences(input) {
     const hostRaw = input.host;
@@ -309,7 +315,10 @@ export function resolveEditorPreferences(input) {
             rawValues[key] = hostValues[key];
     }
     const applyLayer = (raw, layer) => {
-        const result = parseLayer(raw, layer, layer === "organization" ? ORGANIZATION_KEYS : USER_KEYS, locked);
+        const result = layer === "organization"
+            ? parseLayer(raw, layer, ORGANIZATION_KEYS, locked)
+            // Stored user layers hold every key, so a lock added later must not discard the others.
+            : parseLayer(raw, layer, USER_KEYS, locked, option => diagnostics.push({ code: "editor.preferences-invalid", layer, option, reason: { layer, issue: "locked" } }));
         if (!result.ok) {
             diagnostics.push({
                 code: "editor.preferences-invalid",
@@ -430,7 +439,7 @@ function failure(option, issue) {
  */
 export function initialUserLayer(raw, resolved) {
     const locked = resolved.lockedOptions;
-    const chosen = parseLayer(raw, "user", USER_KEYS, locked);
+    const chosen = parseLayer(raw, "user", USER_KEYS, locked, () => { });
     const unlocked = USER_KEYS.filter(key => !locked.includes(key)).map(key => [key, resolved.values[key]]);
     return { ...Object.fromEntries(unlocked), ...(chosen.ok ? chosen.values : {}) };
 }

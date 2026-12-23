@@ -98,7 +98,14 @@ type LayerResult =
   | { readonly ok: true; readonly values: Partial<Record<EditorPreferenceKey, unknown>> }
   | { readonly ok: false; readonly option?: EditorPreferenceKey; readonly issue: string; readonly extra?: Readonly<Record<string, unknown>> }
 
-function parseLayer(raw: unknown, layer: Layer, allowed: readonly EditorPreferenceKey[], locked: readonly EditorPreferenceKey[]): LayerResult {
+/** A locked key invalidates the layer, unless `onLocked` takes it out and lets the rest count. */
+function parseLayer(
+  raw: unknown,
+  layer: Layer,
+  allowed: readonly EditorPreferenceKey[],
+  locked: readonly EditorPreferenceKey[],
+  onLocked?: (option: EditorPreferenceKey) => void,
+): LayerResult {
   if (raw === undefined) return { ok: true, values: {} }
   if (!isRecord(raw)) return { ok: false, issue: "layer-invalid" }
   const values: Partial<Record<EditorPreferenceKey, unknown>> = {}
@@ -108,7 +115,11 @@ function parseLayer(raw: unknown, layer: Layer, allowed: readonly EditorPreferen
     }
     const option = key as EditorPreferenceKey
     if (!allowed.includes(option)) return { ok: false, option, issue: "out-of-scope" }
-    if (layer !== "host" && locked.includes(option)) return { ok: false, option, issue: "locked" }
+    if (layer !== "host" && locked.includes(option)) {
+      if (!onLocked) return { ok: false, option, issue: "locked" }
+      onLocked(option)
+      continue
+    }
     const parsed = parseKey(option, value)
     if (!parsed.ok) return { ok: false, option, issue: parsed.issue }
     values[option] = parsed.value
@@ -274,8 +285,9 @@ const DEFAULT_VALUES: EditorPreferenceValues = {
 
 /**
  * Pure preference resolver: guarantees first, then host, organization and user. Invalid
- * organization and user layers are discarded whole with a diagnostic; an invalid host layer
- * rejects the resolution. No DOM, storage or matchMedia.
+ * organization and user layers are discarded whole with a diagnostic, except for locked user keys,
+ * which are ignored one by one; an invalid host layer rejects the resolution. No DOM, storage or
+ * matchMedia.
  */
 export function resolveEditorPreferences(input: ResolvePreferencesInput): PreferencesResult {
   const hostRaw = input.host
@@ -328,7 +340,11 @@ export function resolveEditorPreferences(input: ResolvePreferencesInput): Prefer
   }
 
   const applyLayer = (raw: unknown, layer: "organization" | "user"): Partial<Record<EditorPreferenceKey, unknown>> | null => {
-    const result = parseLayer(raw, layer, layer === "organization" ? ORGANIZATION_KEYS : USER_KEYS, locked)
+    const result = layer === "organization"
+      ? parseLayer(raw, layer, ORGANIZATION_KEYS, locked)
+      // Stored user layers hold every key, so a lock added later must not discard the others.
+      : parseLayer(raw, layer, USER_KEYS, locked, option =>
+        diagnostics.push({ code: "editor.preferences-invalid", layer, option, reason: { layer, issue: "locked" } }))
     if (!result.ok) {
       diagnostics.push({
         code: "editor.preferences-invalid",
@@ -452,7 +468,7 @@ function failure(option: EditorPreferenceKey | undefined, issue: string): Prefer
  */
 export function initialUserLayer(raw: unknown, resolved: ResolvedEditorPreferences): Partial<UserPreferenceValues> {
   const locked = resolved.lockedOptions
-  const chosen = parseLayer(raw, "user", USER_KEYS, locked)
+  const chosen = parseLayer(raw, "user", USER_KEYS, locked, () => {})
   const unlocked = USER_KEYS.filter(key => !locked.includes(key)).map(key => [key, resolved.values[key]])
   return { ...Object.fromEntries(unlocked), ...(chosen.ok ? chosen.values : {}) } as Partial<UserPreferenceValues>
 }

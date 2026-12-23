@@ -12,8 +12,9 @@ export interface ResolvePreferencesInput {
 }
 /**
  * Pure preference resolver: guarantees first, then host, organization and user. Invalid
- * organization and user layers are discarded whole with a diagnostic; an invalid host layer
- * rejects the resolution. No DOM, storage or matchMedia.
+ * organization and user layers are discarded whole with a diagnostic, except for locked user keys,
+ * which are ignored one by one; an invalid host layer rejects the resolution. No DOM, storage or
+ * matchMedia.
  */
 export declare function resolveEditorPreferences(input: ResolvePreferencesInput): PreferencesResult;
 /**

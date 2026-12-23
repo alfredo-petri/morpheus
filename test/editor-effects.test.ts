@@ -216,7 +216,7 @@ describe("authorization is asked again after every read, before anything is appl
 })
 
 describe("what is written is exactly what was confirmed", () => {
-  it("applyPreset replace writes the confirmed values when the registry changes while the token is consumed", async () => {
+  it("applyPreset replace never writes other values when the registry changes while the token is consumed", async () => {
     const presets = presetAt(64)
     const store: ConfirmationStore = {
       consume: async () => {
@@ -227,14 +227,18 @@ describe("what is written is exactly what was confirmed", () => {
     const { session, repository } = await makeEditor({
       repository: await seedDraft(), presets, tools: { sensitive: { presetReplace: true } }, confirmation: hmac(store),
     })
+    const before = session.state()
+    let heard = 0
+    session.subscribe(() => { heard++ })
     const challenge = await session.execute("design.applyPreset", applyFocus("replace"))
     const summary = (challenge as { error: { summary: { changes: readonly { after: unknown }[] } } }).error.summary
     expect(summary.changes.map(change => change.after)).toEqual([64])
-    const result = await session.execute("design.applyPreset", applyFocus("replace"), { confirmation: tokenOf(challenge) })
-    expect(result.ok).toBe(true)
-    expect(width((await repository.draft(context))?.config)).toBe(64)
-    expect(width(session.state().config)).toBe(64)
-    expect((await repository.draft(context))?.origin).toBe("preset")
+    expect(await session.execute("design.applyPreset", applyFocus("replace"), { confirmation: tokenOf(challenge) })).toEqual({
+      ok: false, command: "design.applyPreset", error: { code: "editor.confirmation-stale" },
+    })
+    expect(await repository.draft(context)).toMatchObject({ draftVersion: 1, config: profiles })
+    expect(session.state()).toBe(before)
+    expect(heard).toBe(0)
   })
 
   it("keeps the manifest, presets and migrations given at creation, so a host change needs a new session", async () => {
@@ -253,8 +257,12 @@ describe("what is written is exactly what was confirmed", () => {
     expect(await session.execute("design.setControl", { control: "extra", value: "b" })).toMatchObject({ ok: false, error: { code: "control.unknown" } })
     expect(session.state()).toBe(before)
     expect(heard).toBe(0)
-    expect(await session.execute("design.applyPreset", applyFocus("merge"))).toMatchObject({ ok: true })
-    expect(width((await repository.draft(context))?.config)).toBe(64)
+    // The service reads the changed registry, so a merge conflicts instead of storing what this session never computed.
+    expect(await session.execute("design.applyPreset", applyFocus("merge"))).toMatchObject({
+      ok: false, error: { code: "draft.conflict", reason: { draftVersion: 1, issue: "unexpected-result" } },
+    })
+    expect(await repository.draft(context)).toMatchObject({ draftVersion: 1, config: profiles })
+    expect(session.state()).toBe(before)
   })
 
   it("a denied call neither recomputes the resolution nor notifies after the host changes its manifest", async () => {
@@ -275,26 +283,58 @@ describe("what is written is exactly what was confirmed", () => {
     expect(heard).toBe(0)
   })
 
-  it("the publication service validates and writes a given preset result instead of applying the registry again", async () => {
+  it("the publication service only writes its own preset result and refuses another expectation", async () => {
     const service = (repository: DesignRepository) => createDesignPublication({
       repository, policy: allowPolicy(), clock: fakeClock(), events: { deliver: async () => {} }, manifest: referenceManifest, presets: presetAt(66),
     })
     const request = { context, actor: "ana", capabilities, ...applyFocus("replace"), expectedDraftVersion: 1 }
-    const plain = await seedDraft()
-    expect(await service(plain).applyPreset(request)).toMatchObject({ ok: true, value: { origin: "preset" } })
-    expect(width((await plain.draft(context))?.config)).toBe(66)
+    for (const extra of [{}, { expected: withWidth(66) }]) {
+      const repository = await seedDraft()
+      expect(await service(repository).applyPreset({ ...request, ...extra })).toMatchObject({ ok: true, value: { origin: "preset", draftVersion: 2, config: withWidth(66) } })
+    }
 
-    const given = await seedDraft()
-    expect(await service(given).applyPreset({ ...request, result: withWidth(64) })).toMatchObject({ ok: true, value: { origin: "preset", draftVersion: 2 } })
-    expect((await given.draft(context))?.config).toEqual(withWidth(64))
-
-    const refused = await seedDraft()
-    const foreign = { ...withWidth(64), context: { ...context, organization: "other" } }
-    expect(await service(refused).applyPreset({ ...request, result: foreign })).toMatchObject({ ok: false, error: { code: "publication.invalid", errors: [{ code: "context.mismatch" }] } })
-    expect(await service(refused).applyPreset({ ...request, result: withWidth(10_000) })).toMatchObject({ ok: false, error: { code: "publication.invalid" } })
-    expect(await service(refused).applyPreset({ ...request, expectedDraftVersion: 9, result: withWidth(64) })).toMatchObject({ ok: false, error: { code: "draft.conflict", reason: { draftVersion: 1 } } })
-    expect((await refused.draft(context))?.draftVersion).toBe(1)
+    const repository = await seedDraft()
+    const foreign = { ...withWidth(64), identity: { ...profiles.identity, radius: 12 } }
+    for (const expected of [withWidth(64), foreign, null, {}, "x"]) {
+      expect(await service(repository).applyPreset({ ...request, expected: expected as DesignConfig }), JSON.stringify(expected)).toEqual({
+        ok: false,
+        error: { code: "draft.conflict", reason: { draftVersion: 1, issue: "unexpected-result", changes: [expect.objectContaining({ before: 72, after: 66 })] } },
+      })
+    }
+    // An expectation never replaces the registry nor the other checks.
+    expect(await service(repository).applyPreset({ ...request, preset: { id: "missing", version: "1.0.0" }, expected: foreign })).toMatchObject({
+      ok: false, error: { code: "publication.invalid", errors: [{ code: "preset.unknown" }] },
+    })
+    expect(await service(repository).applyPreset({ ...request, expectedDraftVersion: 9, expected: withWidth(66) })).toMatchObject({ ok: false, error: { code: "draft.conflict", reason: { draftVersion: 1 } } })
+    expect(await service(repository).applyPreset({ ...request, result: foreign, expected: withWidth(66) } as never)).toMatchObject({ ok: true, value: { config: withWidth(66) } })
   })
+
+  for (const mode of ["merge", "replace"] as const) {
+    it(`applyPreset ${mode} is not reported as applied when a host wrapper drops the expectation and other values are stored`, async () => {
+      const repository = await seedDraft()
+      const service = createDesignPublication({
+        repository, policy: allowPolicy(), clock: fakeClock(), events: { deliver: async () => {} }, manifest: referenceManifest, presets: presetAt(66),
+      })
+      const session = await createEditorSession({
+        publication: { ...service, applyPreset: ({ context, actor, capabilities, preset, mode, expectedDraftVersion }) => service.applyPreset({ context, actor, capabilities, preset, mode, expectedDraftVersion }) },
+        policy: allowPolicy(), clock: fakeClock(), context, actor: "ana", sessionId: "tab-1", capabilities, manifest: referenceManifest, presets: presetAt(64),
+        tools: { sensitive: { presetReplace: true } },
+      })
+      await session.execute("design.setControl", { control: "readingWidth", value: 70 })
+      const before = session.state()
+      const envelope = mode === "replace"
+        ? { discard: true, confirmation: tokenOf(await session.execute("design.applyPreset", applyFocus(mode), { discard: true })) }
+        : { discard: true }
+      expect(await session.execute("design.applyPreset", applyFocus(mode), envelope)).toMatchObject({
+        ok: false, error: mode === "replace" ? { code: "editor.confirmation-stale" } : { code: "draft.conflict", reason: { draftVersion: 2, issue: "unexpected-result" } },
+      })
+      expect(session.state()).toBe(before)
+      // What the wrapper stored is only adopted by an explicit reload.
+      expect(await session.execute("design.save", {})).toMatchObject({ ok: false, error: { code: "draft.conflict", reason: { draftVersion: 2 } } })
+      expect(await session.execute("design.reload", {}, { discard: true })).toMatchObject({ ok: true })
+      expect(width(session.state().config)).toBe(66)
+    })
+  }
 })
 
 describe("history, tokens and migration precedence", () => {
@@ -497,4 +537,75 @@ it("the command catalog cannot be changed by its consumers", () => {
     expect(() => (definition.actions as PublicationAction[]).pop()).toThrow(TypeError)
     expect(() => { (definition as { risk: string }).risk = "read" }).toThrow(TypeError)
   }
+})
+
+describe("host callbacks and closing", () => {
+  it("a throwing telemetry callback or listener changes neither the result, the other listeners nor the queue", async () => {
+    const heard: number[] = []
+    let reported = 0
+    const { session } = await makeEditor({
+      repository: await seedDraft(), telemetry: () => { reported++; throw new Error("telemetry-secret") },
+    })
+    session.subscribe(() => { throw new Error("listener-secret") })
+    session.subscribe(({ state }) => { heard.push(state.localRevision) })
+    const results = await Promise.all([
+      session.execute("design.setControl", { control: "readingWidth", value: 70 }),
+      session.execute("design.save", {}),
+      session.updatePreferences({ theme: "dark" }),
+    ])
+    expect(results.map(result => result.ok)).toEqual([true, true, true])
+    expect(heard).toEqual([1, 1, 1])
+    expect(reported).toBe(2)
+    expect(session.state()).toMatchObject({ dirty: false, localRevision: 1, draft: { draftVersion: 2 } })
+  })
+
+  it("a listener may start and await another operation of the session, which joins the queue", async () => {
+    const { session } = await makeEditor({ repository: await seedDraft() })
+    let saved: Promise<ExecuteResult> | undefined
+    session.subscribe(async () => { await (saved ??= session.execute("design.save", {})) })
+    expect(await session.execute("design.setControl", { control: "readingWidth", value: 70 })).toMatchObject({ ok: true, value: { dirty: true } })
+    expect(await saved).toMatchObject({ ok: true, value: { dirty: false, draft: { draftVersion: 2 } } })
+  })
+
+  it("simultaneous graceful disposes answer allowed, and other queued operations expire", async () => {
+    const { session } = await makeEditor({ repository: await seedDraft() })
+    const [first, second, command, leaving] = await Promise.all([
+      session.dispose(), session.dispose(), session.execute("design.state", {}), session.requestLeave({ intent: "close" }),
+    ])
+    expect([first, second]).toEqual([{ status: "allowed" }, { status: "allowed" }])
+    expect(command).toMatchObject({ ok: false, error: { code: "editor.session-expired" } })
+    expect(leaving).toEqual({ status: "expired", reason: { writeDelivered: false } })
+    expect(await session.dispose()).toEqual({ status: "allowed" })
+  })
+
+  it("a graceful dispose queued behind a forced one still expires", async () => {
+    const { session } = await makeEditor({ repository: await seedDraft() })
+    await session.execute("design.setControl", { control: "readingWidth", value: 70 })
+    const pending = session.dispose()
+    session.dispose({ forced: true, reason: "logout" })
+    expect(await pending).toEqual({ status: "expired", reason: { writeDelivered: false } })
+    expect(await session.dispose()).toEqual({ status: "expired", reason: { writeDelivered: false } })
+  })
+})
+
+describe("a new lock keeps the stored user preferences", () => {
+  it("ignores only the locked key, says so, and the next update keeps the other choices", async () => {
+    const stored: Record<string, unknown>[] = []
+    const persistUser = (user: object) => { stored.push({ ...user }) }
+    const repository = await seedDraft()
+    const first = await makeEditor({ repository, preferences: preferences({ persistUser }) })
+    await first.session.updatePreferences({ theme: "dark", editorDensity: "compact", motion: "reduced", historyDepth: 7 })
+
+    const host = { historyDepth: 20 }
+    const { session } = await makeEditor({ repository, preferences: preferences({ host, user: stored[0], lockedOptions: ["historyDepth"], persistUser }) })
+    expect(session.preferences().values).toMatchObject({ theme: "dark", editorDensity: "compact", motion: "reduced", historyDepth: 20 })
+    expect(session.preferences().effective).toMatchObject({ theme: "dark", motion: "reduced" })
+    expect(session.preferences().diagnostics).toEqual([
+      { code: "editor.preferences-invalid", layer: "user", option: "historyDepth", reason: { layer: "user", issue: "locked" } },
+    ])
+    expect(await session.updatePreferences({ editorPanel: "start" })).toMatchObject({ ok: true })
+    expect(stored[1]).toMatchObject({ theme: "dark", editorDensity: "compact", motion: "reduced", editorPanel: "start" })
+    expect(stored[1]).not.toHaveProperty("historyDepth")
+    expect(await session.updatePreferences({ historyDepth: 5 })).toMatchObject({ ok: false, error: { code: "editor.preferences-invalid", option: "historyDepth" } })
+  })
 })

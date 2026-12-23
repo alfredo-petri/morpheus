@@ -654,12 +654,23 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
           if (!start) return refuse("draft.not-found", {})
           refuseVersions(start)
           if (!applied?.ok) return refuse("publication.invalid", {}, { errors: applied?.errors })
-          // Written as computed here: the registry of the publication service may have changed since.
           const result = applied.value.config
           return {
             ...(mode === "replace" ? { confirm: { summary: summaryOf(changesFor(start, result, manifest)), bound: { start, result, working: working.config } } } : {}),
-            perform: async () => changed(persisted(await write(() =>
-              publication.applyPreset({ ...request, capabilities, preset, mode, expectedDraftVersion, result })))),
+            perform: async () => {
+              // The service applies its own registry, which may have changed since: it only writes the expected
+              // result. A host wrapper may drop the expectation, so what was stored is compared as well.
+              const saved = await write(async (): Promise<PublicationResult<DesignDraft | "unexpected">> => {
+                const answer = await publication.applyPreset({ ...request, capabilities, preset, mode, expectedDraftVersion, expected: result })
+                const unexpected = !answer.ok && answer.error.reason.issue === "unexpected-result"
+                return unexpected && mode === "replace" ? { ok: true, value: "unexpected" } : answer
+              })
+              if (saved !== "unexpected") {
+                if (sameData(saved.config, result)) return changed(persisted(saved))
+                if (mode === "merge") refuse("draft.conflict", { draftVersion: saved.draftVersion, issue: "unexpected-result" })
+              }
+              return refuse("editor.confirmation-stale")
+            },
           }
         }
         case "design.restore": {
@@ -795,8 +806,11 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
     return { value: deepFreeze({ status: "stale" }), event: { outcome: "stale" } }
   }
 
-  const leave = (name: string, request: LeaveRequest, closes: boolean): Promise<LeaveResult> =>
-    enqueue(name, expiredLeave, () => runLeave(request, closes))
+  function leave(name: string, request: LeaveRequest, closes: boolean): Promise<LeaveResult> {
+    // Disposing a session that already closed gracefully is what was asked for, also from the queue.
+    const expired = (writeDelivered: boolean): LeaveResult => closes && closed === "graceful" ? deepFreeze({ status: "allowed" }) : expiredLeave(writeDelivered)
+    return enqueue(name, expired, () => runLeave(request, closes))
+  }
 
   /** Resolves the next preferences; the current snapshot is kept when nothing changes. */
   function nextPreferences(next: Partial<Omit<PreferenceState, "resolved">>): Completion<PreferencesResult> {
@@ -822,7 +836,6 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       report("session.dispose", { outcome: "forced-dispose", reason, discardedDirty: isDirty(working) }, startedAt)
       return
     }
-    if (closed === "graceful") return Promise.resolve(deepFreeze({ status: "allowed" }))
     const confirmation = typeof options?.confirmation === "string" ? options.confirmation : undefined
     return leave("session.dispose", { intent: "dispose", ...(confirmation === undefined ? {} : { decision: { confirmation } }) }, true)
   }

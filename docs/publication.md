@@ -115,7 +115,7 @@ Each organization and surface has one draft with a `draftVersion` that grows wit
 
 A stale write never overwrites. Reread and write again with the current version:
 
-- `draft.conflict` has `reason.draftVersion` and, if the actor may read drafts, `reason.changes` from the current draft to the proposed configuration. For `applyPreset` the proposal is the preset applied to the current draft (or head); for `restore`, the restored revision.
+- `draft.conflict` has `reason.draftVersion` and, if the actor may read drafts, `reason.changes` from the current draft to the proposed configuration. For `applyPreset` the proposal is the preset applied to the current draft (or head); for `restore`, the restored revision. With `reason.issue: "unexpected-result"` the version did not move: the preset no longer produces what the caller expected, so rereading does not help.
 - `publication.conflict` has `reason.head` and `reason.draftVersion` and, if the actor may read revisions, `reason.published` with the changes published since the expected head (empty when the head did not move, absent when no head was expected).
 
 Without read permission a conflict carries only the numbers.
@@ -128,9 +128,9 @@ Revision numbers and draft versions are positive safe integers. Any other number
 
 `restoredFrom` names the most recent restore: restoring another revision into the open draft replaces it, while edits, presets and migrations of that draft keep it, so the revision and its event carry the value the draft has when published. After a publication the next save starts a draft with `restoredFrom: null`.
 
-`applyPreset` checks `publication.unauthorized`, `draft.conflict`, `draft.not-found` (no open draft and no head), versions, then `publication.invalid` with preset or validation errors. `saveDraft` checks `publication.unauthorized`, versions, `publication.invalid` and `draft.conflict`.
+`applyPreset` checks `publication.unauthorized`, `draft.conflict`, `draft.not-found` (no open draft and no head), versions, then `publication.invalid` with preset or validation errors, then `draft.conflict` with `reason.issue: "unexpected-result"` when the optional `expected` differs from the result it computed. `saveDraft` checks `publication.unauthorized`, versions, `publication.invalid` and `draft.conflict`.
 
-Since v0.8.0 `applyPreset` accepts an optional `result`: the configuration your code already computed with the core's `applyPreset` and the actor confirmed. The service validates its context, schema, versions and resolution and writes it as given, with `origin: "preset"`, instead of applying the registry again; the checks and their order do not change. The [editor session](editor.md) uses it to store exactly what was confirmed. It is trusted host input: `preset.apply` is the only permission asked, so never copy `result` from a request.
+Since v0.8.0 `applyPreset` accepts an optional `expected`: the configuration your code expects the preset to produce, for example the one the actor confirmed. The service still computes the result from its own registry, so an unknown preset is still `publication.invalid` with `preset.unknown`, and only compares both, ignoring key order. If they differ it returns `draft.conflict` with `reason.issue: "unexpected-result"` and stores nothing. The expected value itself is never stored. Without `expected` nothing changes. The [editor session](editor.md#confirmation-and-sensitive-actions) uses it so that a changed registry cannot store something other than what was confirmed.
 
 `compare` checks `publication.unauthorized`, `draft.not-found` or `revision.not-found` for each side, then `schema.unsupported-version` when either side has a `schemaVersion` or pattern version newer than your manifest, even if both sides agree (since v0.5.0); each error has `reason.side`, `from` or `to`. Then come the checks of `diffDesign` between the two sides, with your manifest, so an active Hybrid marks changes to the profiles of its used sources as `effective` (since v0.5.0): `migration.required` when their versions differ, and `publication.invalid` for schema or context errors. Two sides with the same older version are still compared.
 
@@ -171,7 +171,7 @@ When you upgrade to a release or manifest with new pattern versions, the publish
 | `publication.invalid` | Context, schema, preset or validation errors in `errors` |
 | `publication.unchanged` | The draft equals the head |
 | `publication.context-mismatch` | The repository returned data of another organization or surface |
-| `draft.conflict` | The draft version changed |
+| `draft.conflict` | The draft version changed, or the preset result is not the `expected` one (`reason.issue`) |
 | `draft.not-found` | No open draft to publish, or nothing to apply a preset to |
 | `draft.exists` | An open draft would be discarded without `replace: true` |
 | `revision.not-found` | No revision with that number in this context |

@@ -25,7 +25,8 @@ import {
   spyRepository,
 } from "./editor-helpers.ts"
 import { context, capabilities, identity, profiles } from "./fixtures.ts"
-import type { DesignConfig } from "../src/core/index.ts"
+import { referenceManifest } from "../src/core/index.ts"
+import type { DesignConfig, DesignManifest, MigrationRegistry } from "../src/core/index.ts"
 
 function sdkAdapter(server: McpServer): DesignMcpServer {
   return {
@@ -109,6 +110,14 @@ async function startWorld(options: {
     setReject: message => { rejectMessage = message },
     close: async () => { await client.close(); await server.close() },
   }
+}
+
+/** The second block repeats the structured result for clients that only read `content`. */
+const jsonOf = (result: { content?: unknown }): unknown => {
+  const content = result.content as { type: string; text: string }[]
+  expect(content).toHaveLength(2)
+  expect(content[1]!.type).toBe("text")
+  return JSON.parse(content[1]!.text)
 }
 
 const textOf = (result: { content?: unknown }): string => {
@@ -339,6 +348,7 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
       })
       expect(spy.calls).toEqual([])
       expect(policy.calls).toEqual([])
+      expect(jsonOf(expired)).toEqual(expired.structuredContent)
       const expiredList = await world.client.listTools()
       expect(expiredList.tools.map(tool => tool.name)).toEqual(["foreign_tool"])
       expect(spy.calls).toEqual([])
@@ -355,6 +365,7 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
       })
       expect(spy.calls).toEqual([])
       expect(policy.calls).toEqual([])
+      expect(jsonOf(denied)).toEqual(denied.structuredContent)
       const deniedList = await world.client.listTools()
       expect(deniedList.tools.map(tool => tool.name)).toEqual(["foreign_tool"])
       expect(spy.calls).toEqual([])
@@ -504,11 +515,13 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
           expect(result.isError, toolName).toBe(true)
           expect(textOf(result), toolName).toBe(editorMessages.en["error.editor.confirmation-required"])
           expect(result.structuredContent, toolName).toMatchObject({ ok: false, command: definition.name, error: { code: "editor.confirmation-required", summary: challenge } })
-          const { confirmation } = (result.structuredContent as { error: { confirmation: string } }).error
+          expect(jsonOf(result), toolName).toEqual(result.structuredContent)
+          const { confirmation } = (jsonOf(result) as { error: { confirmation: string } }).error
           result = await world.client.callTool({ name: toolName, arguments: { ...args, confirmation } })
         }
         expect(result.isError, `${toolName} ${JSON.stringify(result.structuredContent)}`).not.toBe(true)
         expect(textOf(result), toolName).toBe(editorMessages.en["result.ok"])
+        expect(jsonOf(result), toolName).toEqual(result.structuredContent)
         expect(result.structuredContent, toolName).toMatchObject({ ok: true, command: definition.name, value })
         if (definition.risk === "edit") expect((result.structuredContent as { value: unknown }).value, toolName).toEqual(harness.session.state())
         const persisted = (value as { draft?: { draftVersion: number } }).draft?.draftVersion
@@ -519,15 +532,60 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
     }
   })
 
-  it("answers a failing or malformed session without echoing its message", async () => {
+  it("runs design_restore with replace and a lossy design_migrate through the real SDK", async () => {
+    const width = (readingWidth: number): DesignConfig => ({ ...profiles, preferences: { ...profiles.preferences, editorial: { controls: { readingWidth } } } })
+    const manifest: DesignManifest = { patterns: referenceManifest.patterns.map(pattern => pattern.id === "editorial" ? { ...pattern, version: "1.1.0" } : pattern) }
+    const migrations: MigrationRegistry = { patterns: [{ pattern: "editorial", from: "1.0.0", to: "1.1.0", steps: [{ op: "dropControl", control: "readingWidth" }] }] }
+    const cases = [
+      {
+        tool: "design_restore", args: { revision: 1, replace: true }, options: { tools: { sensitive: { restoreReplace: true } } },
+        summary: { command: "design.restore", draftVersion: 3, head: 1, changes: [{ before: 66, after: 72 }] }, config: profiles, origin: "restore",
+      },
+      {
+        tool: "design_migrate", args: {}, options: { manifest, migrations, tools: { sensitive: { migrationLosses: true } } },
+        summary: { command: "design.migrate", draftVersion: 3, head: 1, losses: [{ pattern: "editorial", kind: "control", id: "readingWidth", value: 66 }] },
+        config: { ...profiles, patterns: { ...profiles.patterns, editorial: "1.1.0" }, preferences: { ...profiles.preferences, editorial: { controls: {} } } }, origin: "migration",
+      },
+    ]
+    const world = await startWorld({ session: (await makeEditor({ repository: await seedDraft() })).session })
+    try {
+      for (const { tool, args, options, summary, config, origin } of cases) {
+        const { repository, service } = await seedPublished()
+        expect((await service.saveDraft({ context, actor: "ana", config: width(66), expectedDraftVersion: 2 })).ok).toBe(true)
+        world.setActive({ status: "valid", session: (await makeEditor({ repository, ...options })).session })
+        const challenge = await world.client.callTool({ name: tool, arguments: args })
+        expect(jsonOf(challenge), tool).toEqual(challenge.structuredContent)
+        expect(challenge.structuredContent, tool).toMatchObject({ ok: false, error: { code: "editor.confirmation-required", summary } })
+        expect((await repository.draft(context))?.draftVersion, tool).toBe(3)
+        const { confirmation } = (jsonOf(challenge) as { error: { confirmation: string } }).error
+        const done = await world.client.callTool({ name: tool, arguments: { ...args, confirmation } })
+        expect(done.structuredContent, tool).toMatchObject({ ok: true, value: { origin: "draft", dirty: false, config, draft: { draftVersion: 4, open: true } } })
+        expect(await repository.draft(context), tool).toMatchObject({ config, origin, draftVersion: 4 })
+        const reused = await world.client.callTool({ name: tool, arguments: { ...args, confirmation } })
+        expect(reused.isError, tool).toBe(true)
+      }
+    } finally {
+      await world.close()
+    }
+  })
+
+  it("tells a failing lookup from a session that fails while it executes, without echoing the message", async () => {
     const { session } = await makeEditor({ repository: await seedDraft() })
     const world = await startWorld({ session, hideDisabled: true, foreign: true })
+    const failing = () => { throw new Error("proxy-secret") }
     try {
-      world.setActive({ status: "valid", session: { ...session, execute: async () => { throw new Error("proxy-secret") }, toolCatalog: () => { throw new Error("proxy-secret") } } })
-      const failed = await world.client.callTool({ name: "design_state", arguments: {} })
-      expect(failed.structuredContent).toEqual({ ok: false, command: "design.state", error: { code: "editor.infrastructure-failed", reason: { source: "policy", phase: "authorize" } } })
-      expect(JSON.stringify(failed)).not.toContain("proxy-secret")
+      world.setActive({ status: "valid", session: { ...session, execute: async () => failing(), toolCatalog: failing } })
+      for (const [name, args, command, phase] of [["design_state", {}, "design.state", "read"], ["design_save", {}, "design.save", "write"]] as const) {
+        const failed = await world.client.callTool({ name, arguments: args })
+        expect(failed.structuredContent).toEqual({ ok: false, command, error: { code: "editor.infrastructure-failed", reason: { source: "publication", phase } } })
+        expect(JSON.stringify(failed)).not.toContain("proxy-secret")
+      }
       expect((await world.client.listTools()).tools.map(tool => tool.name)).toEqual(["foreign_tool"])
+      // A command that ran is reported even when the language of the session cannot be read.
+      world.setActive({ status: "valid", session: { ...session, preferences: failing } })
+      const answered = await world.client.callTool({ name: "design_state", arguments: {} })
+      expect(answered.structuredContent).toMatchObject({ ok: true, command: "design.state" })
+      expect(textOf(answered)).toBe(editorMessages.en["result.ok"])
       world.setActive(undefined as never)
       expect((await world.client.callTool({ name: "design_state", arguments: {} })).structuredContent).toEqual({ ok: false, command: "design.state", error: { code: "publication.unauthorized", reason: { action: "draft.read" } } })
       expect((await world.client.listTools()).tools.map(tool => tool.name)).toEqual(["foreign_tool"])

@@ -4,7 +4,7 @@ import type { DesignConfig, DesignManifest, MigrationRegistry } from "../src/cor
 import { createEditorSession, DESIGN_COMMANDS } from "../src/editor/index.ts"
 import type { ConfirmationStore, EditorCommand, EditorSession, EditorSessionPorts } from "../src/editor/index.ts"
 import { createDesignPublication, createInMemoryDesignRepository } from "../src/publication/index.ts"
-import type { DesignPublication, DesignRepository, PublicationAction } from "../src/publication/index.ts"
+import type { DesignPublication, DesignRepository, PublicationAction, PublicationPolicy } from "../src/publication/index.ts"
 import { capabilities, context, deepFreeze, identity, profiles } from "./fixtures.ts"
 import { allowPolicy, fakeClock } from "./editor-helpers.ts"
 
@@ -29,6 +29,8 @@ interface World {
   readonly repository: DesignRepository
   readonly calls: Call[]
   readonly heard: unknown[]
+  /** Notifications that arrived once the session was closed. */
+  readonly late: unknown[]
   readonly telemetry: { readonly command: string; readonly outcome: string }[]
   readonly host: { readonly manifest: DesignManifest; readonly presets: { presets: { controls: Record<string, unknown> }[] }; readonly migrations: { patterns: { steps: unknown[] }[] } }
   denied: PublicationAction | null
@@ -161,12 +163,21 @@ const SCENARIOS: readonly Scenario[] = [
 const READS = ["published", "draft", "revision", "revisions", "compare"] as const
 const WRITES = ["saveDraft", "applyPreset", "publish", "restore"] as const
 
-async function start(scenario: Scenario, mode: "session" | "hmac"): Promise<{ readonly world: World; readonly confirmation?: string }> {
+async function start(scenario: Scenario, mode: "session" | "hmac", sharedPolicy: boolean): Promise<{ readonly world: World; readonly confirmation?: string }> {
   const repository = await seed(scenario.closedDraft === true)
   const manifest = scenario.manifest?.() ?? structuredClone(referenceManifest) as DesignManifest
   const presets = { presets: [{ id: "focus", version: "1.0.0", pattern: "editorial", patternVersion: "1.0.0", activate: true, controls: { readingWidth: 60 } }] }
   const migrations = structuredClone(scenario.migrations ?? { patterns: [] })
-  const service = createDesignPublication({ repository, policy: allowPolicy(), clock: fakeClock(), events: { deliver: async () => {} }, manifest, presets })
+  const policy: PublicationPolicy = {
+    authorize: async ({ action }) => {
+      const { call, index } = record(world, { name: `policy.${action}`, kind: "policy" })
+      call.allowed = action !== world.denied
+      await Promise.resolve()
+      world.interrupt?.(index, "end")
+      return { allowed: call.allowed }
+    },
+  }
+  const service = createDesignPublication({ repository, policy: sharedPolicy ? policy : allowPolicy(), clock: fakeClock(), events: { deliver: async () => {} }, manifest, presets })
   const consumed = new Set<string>()
   let world!: World
   const port = { ...service } as unknown as Record<string, (request: unknown) => Promise<unknown>>
@@ -186,15 +197,7 @@ async function start(scenario: Scenario, mode: "session" | "hmac"): Promise<{ re
   const clock = fakeClock()
   const ports: EditorSessionPorts = {
     publication: port as unknown as DesignPublication,
-    policy: {
-      authorize: async ({ action }) => {
-        const { call, index } = record(world, { name: `policy.${action}`, kind: "policy" })
-        call.allowed = action !== world.denied
-        await Promise.resolve()
-        world.interrupt?.(index, "end")
-        return { allowed: call.allowed }
-      },
-    },
+    policy,
     clock: {
       now: () => {
         record(world, { name: "clock.now", kind: "clock" })
@@ -211,7 +214,7 @@ async function start(scenario: Scenario, mode: "session" | "hmac"): Promise<{ re
     telemetry: event => { world.telemetry.push(event) },
   }
   const partial: Omit<World, "session"> = {
-    repository, calls: [], heard: [], telemetry: [], denied: null, closed: false, interrupt: null,
+    repository, calls: [], heard: [], late: [], telemetry: [], denied: null, closed: false, interrupt: null,
     host: { manifest, presets, migrations: migrations as unknown as World["host"]["migrations"] },
   }
   world = partial as World
@@ -229,7 +232,7 @@ async function start(scenario: Scenario, mode: "session" | "hmac"): Promise<{ re
     confirmation = challenge.confirmation ?? challenge.error?.confirmation
     if (confirmation === undefined) throw new Error(`${scenario.name}: expected a challenge, got ${JSON.stringify(challenge)}`)
   }
-  session.subscribe(snapshot => { world.heard.push(snapshot); if (world.closed) throw new Error("notified after closing") })
+  session.subscribe(snapshot => { (world.closed ? world.late : world.heard).push(snapshot) })
   world.calls.length = 0
   world.telemetry.length = 0
   return confirmation === undefined ? { world } : { world, confirmation }
@@ -237,20 +240,20 @@ async function start(scenario: Scenario, mode: "session" | "hmac"): Promise<{ re
 
 interface Finished {
   readonly world: World
-  readonly result: { readonly ok?: boolean; readonly status?: string; readonly value?: unknown; readonly confirmation?: string; readonly reason?: { readonly writeDelivered: boolean }; readonly error?: { readonly code: string; readonly reason?: Record<string, unknown>; readonly confirmation?: string } }
+  readonly result: { readonly rejected?: unknown; readonly ok?: boolean; readonly status?: string; readonly value?: unknown; readonly confirmation?: string; readonly reason?: { readonly writeDelivered: boolean }; readonly error?: { readonly code: string; readonly reason?: Record<string, unknown>; readonly confirmation?: string } }
   readonly before: { readonly state: ReturnType<EditorSession["state"]>; readonly preferences: ReturnType<EditorSession["preferences"]>; readonly stored: unknown }
   readonly stored: { readonly draft: Awaited<ReturnType<DesignRepository["draft"]>>; readonly head: Awaited<ReturnType<DesignRepository["head"]>> }
 }
 
 const storedIn = async (repository: DesignRepository) => ({ draft: await repository.draft(context), head: await repository.head(context) })
 
-async function perform(scenario: Scenario, mode: "session" | "hmac", interrupt?: (world: World, index: number, phase: Phase) => void): Promise<Finished> {
-  const { world, confirmation } = await start(scenario, mode)
+async function perform(scenario: Scenario, mode: "session" | "hmac", interrupt?: (world: World, index: number, phase: Phase) => void, sharedPolicy = false): Promise<Finished> {
+  const { world, confirmation } = await start(scenario, mode, sharedPolicy)
   const before = { state: world.session.state(), preferences: world.session.preferences(), stored: await storedIn(world.repository) }
   world.interrupt = interrupt ? (index, phase) => interrupt(world, index, phase) : null
   activeWorld = world
   try {
-    const result = await scenario.run(world.session, confirmation) as Finished["result"]
+    const result = await scenario.run(world.session, confirmation).catch((error: unknown) => ({ rejected: error })) as Finished["result"]
     // Let anything still in flight run to its end before looking at the outcome.
     await new Promise(resolve => setTimeout(resolve, 0))
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -261,17 +264,18 @@ async function perform(scenario: Scenario, mode: "session" | "hmac", interrupt?:
   }
 }
 
-const code = (finished: Finished): string => finished.result.status ?? (finished.result.ok ? "ok" : finished.result.error!.code)
+const code = (finished: Finished): string => "rejected" in finished.result ? "rejected" : finished.result.status ?? (finished.result.ok ? "ok" : finished.result.error!.code)
 const isExpired = (finished: Finished) => code(finished) === "editor.session-expired" || code(finished) === "expired"
 const isChallenge = (finished: Finished) => code(finished) === "editor.confirmation-required" || code(finished) === "confirmation-required"
 
 /** The answer, the snapshots and the notifications agree, whatever interrupted the operation. */
 function expectCoherent(finished: Finished, label: string): void {
   const { world, result, before } = finished
+  expect(world.late, `${label}: notified after closing`).toEqual([])
   const changed = world.session.state() !== before.state || world.session.preferences() !== before.preferences
   if (result.ok === true) {
     if (result.value !== null && typeof result.value === "object" && "localRevision" in result.value) expect(result.value, label).toBe(world.session.state())
-  } else if (result.ok === false) {
+  } else if (result.ok === false || "rejected" in result) {
     expect(changed, `${label}: refused but changed`).toBe(false)
     expect(world.heard, `${label}: refused but notified`).toEqual([])
   }
@@ -294,7 +298,8 @@ function expectAuthorized(finished: Finished, scenario: Scenario, label: string)
   if (!wrote && (finished.result.ok === true || isChallenge(finished))) check(asked.length, "answer")
 }
 
-const LONG = 120_000
+const LONG = 240_000
+const SENTINEL = "host-secret-message"
 
 for (const mode of ["session", "hmac"] as const) {
   describe(`${mode} tokens: every operation, interrupted at every call it makes`, () => {
@@ -319,8 +324,8 @@ for (const mode of ["session", "hmac"] as const) {
             const finished = await perform(scenario, mode, (world, current, moment) => {
               if (current !== index || moment !== phase || world.closed) return
               answeredBefore = world.telemetry.length > 0
-              world.session.dispose({ forced: true, reason: "logout" })
               world.closed = true
+              world.session.dispose({ forced: true, reason: "logout" })
             })
             const { world, result } = finished
             const label = `dispose at ${at}`
@@ -389,16 +394,78 @@ for (const mode of ["session", "hmac"] as const) {
           {
             const finished = await perform(scenario, mode, (world, current, moment) => {
               if (current !== index || moment !== phase) return
-              world.host.presets.presets[0]!.controls.readingWidth = 55
+              world.host.presets.presets[0]!.controls.readingWidth = 61
               for (const migration of world.host.migrations.patterns) migration.steps = []
               ;(world.host.manifest.patterns[0]!.controls as Record<string, unknown>).late = { kind: "choice", values: ["a"], default: "a" }
             })
             const label = `host change at ${at}`
             expectCoherent(finished, label)
-            expect(code(finished), label).toBe(code(plain))
-            expect(finished.world.session.state().config, label).toEqual(plain.world.session.state().config)
-            expect(finished.stored.draft?.config, `${label}: stored`).toEqual(plain.stored.draft?.config)
-            expect(finished.stored.head?.config, `${label}: published`).toEqual(plain.stored.head?.config)
+            // The service reads its registry again: a changed preset is refused, never stored.
+            const refused = scenario.name === "design.applyPreset merge" ? "draft.conflict" : scenario.name === "design.applyPreset replace, confirmed" ? "editor.confirmation-stale" : null
+            if (refused !== null && code(finished) === refused) {
+              expect(finished.stored, `${label}: refused but written`).toEqual(finished.before.stored)
+            } else {
+              expect(code(finished), label).toBe(code(plain))
+              expect(finished.world.session.state().config, label).toEqual(plain.world.session.state().config)
+              expect(finished.stored.draft?.config, `${label}: stored`).toEqual(plain.stored.draft?.config)
+              expect(finished.stored.head?.config, `${label}: published`).toEqual(plain.stored.head?.config)
+            }
+          }
+
+          // 5. The call fails: at its start, or at its end, when what it did can no longer be known.
+          {
+            const kind = calls[index]!.kind
+            const finished = await perform(scenario, mode, (_, current, moment) => {
+              if (current === index && moment === phase) throw new Error(SENTINEL)
+            })
+            const label = `failure at ${at}`
+            expectCoherent(finished, label)
+            const { result, world } = finished
+            if (kind !== "persist") expect(`${JSON.stringify(result)}${String(result.rejected)}${JSON.stringify(world.telemetry)}`, label).not.toContain(SENTINEL)
+            if (kind === "persist") expect(result.rejected, label).toEqual(new Error(SENTINEL))
+            else if (scenario.actions.length === 0) {
+              // A leave has no typed code for this; a clock read for telemetry does not matter.
+              if (kind === "crypto" && code(finished) === "stale") expect(name, label).toMatch(/importKey|verify/)
+              else if (code(finished) !== code(plain)) {
+                expect(result.rejected, label).toBeInstanceOf(TypeError)
+                expect((result.rejected as Error).message, label).toBe(kind === "clock" ? "Clock failure" : "Confirmation store failure")
+              } else expect(kind, label).toBe("clock")
+            } else if (kind === "crypto" && name !== "crypto.digest" && code(finished) !== "editor.infrastructure-failed") {
+              // A signature that cannot be verified is not a valid one.
+              expect(code(finished), label).toBe("editor.confirmation-stale")
+            } else if (kind !== "clock" || code(finished) !== code(plain)) {
+              expect(result.error, label).toEqual({
+                code: "editor.infrastructure-failed",
+                reason: kind === "policy" ? { source: "policy", phase: "authorize" }
+                  : kind === "read" || kind === "write" ? { source: "publication", phase: kind }
+                    : { source: "confirmation", phase: "authorize" },
+              })
+            }
+            if (code(finished) !== code(plain) && !(kind === "write" && phase === "end")) {
+              expect(finished.stored, `${label}: failed but written`).toEqual(finished.before.stored)
+            }
+            // The queue goes on.
+            if (!scenario.name.startsWith("dispose")) expect(await world.session.execute("design.state", {}), label).toMatchObject({ ok: true })
+          }
+        }
+
+        // 6. The host gives the service the same policy, and it is revoked while the service itself asks.
+        const shared = await perform(scenario, mode, undefined, true)
+        expect(code(shared), "shared policy").toBe(code(plain))
+        const asked = shared.world.calls.flatMap((call, index) => call.kind === "policy" ? [index] : [])
+        for (const index of asked) {
+          for (const action of scenario.actions) {
+            const finished = await perform(scenario, mode, (world, current, moment) => {
+              if (current === index && moment === "start") world.denied = action
+            }, true)
+            const label = `shared policy, revoke ${action} at policy call ${index}`
+            expectCoherent(finished, label)
+            if (code(finished) === "publication.unauthorized") {
+              expect(finished.result.error?.reason, label).toEqual({ action })
+              expect(finished.stored, `${label}: refused but written`).toEqual(finished.before.stored)
+            } else {
+              expect(code(finished), label).toBe(code(plain))
+            }
           }
         }
       }, LONG)
@@ -406,7 +473,17 @@ for (const mode of ["session", "hmac"] as const) {
   })
 }
 
-it("covers every canonical command and both variants of the sensitive ones", () => {
-  const names = new Set(SCENARIOS.map(scenario => scenario.name.split(" ")[0]))
-  for (const definition of DESIGN_COMMANDS) expect(names, definition.name).toContain(definition.name)
+it("covers every canonical command and, by name, every variant of the sensitive ones", () => {
+  const names = SCENARIOS.map(scenario => scenario.name)
+  for (const definition of DESIGN_COMMANDS.filter(({ sensitive }) => !sensitive)) expect(names, definition.name).toContain(definition.name)
+  const sensitive = DESIGN_COMMANDS.filter(definition => definition.sensitive)
+  expect(Object.fromEntries(sensitive.map(({ name, variants }) => [name, variants]))).toEqual({
+    "design.applyPreset": ["merge", "replace"], "design.publish": ["publish"], "design.restore": ["keep", "replace"], "design.migrate": ["lossless", "withLosses"],
+  })
+  expect(names.filter(name => sensitive.some(definition => name.startsWith(`${definition.name} `)))).toEqual([
+    "design.applyPreset merge", "design.applyPreset replace, challenge", "design.applyPreset replace, confirmed",
+    "design.publish challenge", "design.publish confirmed",
+    "design.restore keep", "design.restore replace, challenge", "design.restore replace, confirmed",
+    "design.migrate lossless", "design.migrate withLosses, challenge", "design.migrate withLosses, confirmed",
+  ])
 })
