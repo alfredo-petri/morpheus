@@ -18,7 +18,7 @@ Installing the package also installs the dependencies of the documentation serve
 
 | Entry point | Exports |
 | --- | --- |
-| `@alfredo-petri/morpheus/core` | `resolveDesign`, `diffDesign`, `applyPreset`, `planMigration`, `applyMigration`, `referenceManifest`, `ERROR_CODES`, `PRESET_ERROR_CODES`, `MIGRATION_ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex`, `fromSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity`, `DesignChange`, `Preset`, `PresetRegistry`, `MigrationRegistry`, `MigrationPlan`, `FromSrgbHexResult` and related types |
+| `@alfredo-petri/morpheus/core` | `resolveDesign`, `diffDesign`, `applyPreset`, `planMigration`, `applyMigration`, `referenceManifest`, `referenceManifestLiteral`, `ERROR_CODES`, `PRESET_ERROR_CODES`, `MIGRATION_ERROR_CODES`, `contrastRatio`, `meetsContrast`, `toSrgbHex`, `fromSrgbHex` and the types `DesignConfig`, `DesignInput`, `DesignResult`, `DesignResolution`, `DesignError`, `HostCapabilities`, `DesignManifest`, `Identity`, `DesignChange`, `Preset`, `PresetRegistry`, `MigrationRegistry`, `MigrationPlan`, `FromSrgbHexResult` and related types |
 | `@alfredo-petri/morpheus/css` | `toCssVariables`, `applyCssVariables`, `toCssText`, `surfaceAttributes` and the types `CssVariables`, `CssVariableSets`, `StyleTarget`, `CssTextScope`, `DarkScope`, `ReducedMotionScope` |
 
 Both are ES modules with TypeScript declarations. There is no root entry point.
@@ -95,7 +95,7 @@ Save the projection only for display. Store the configuration with all profiles;
 
 - **context**: the trusted organization and surface (`public` or `admin`) from your session, not from the stored data. The configuration's `context` must match it exactly.
 - **capabilities**: section instances in page order (unique `id` and a `type`), the variants each renderer can draw, and font pairs by ID. Font family names are letters, digits, spaces and hyphens. Texts, translations and order stay in your page model.
-- **manifest**: pass `referenceManifest` to register Editorial, Product and Hybrid (all `1.0.0`), or your own manifest with the same shape. Every registered pattern must cover every section type in your capabilities, even a pattern the configuration does not use; register only the patterns your page can render.
+- **manifest**: pass `referenceManifest` to register Editorial, Product and Hybrid (all `1.0.0`), or your own manifest with the same shape. `referenceManifestLiteral` is the same frozen value with a literal type for `defineVariantClasses`; `referenceManifest` keeps the wide `DesignManifest` type for reassignment, defaults and string indexing (0.9.0 adds the literal option without changing it). Every registered pattern must cover every section type in your capabilities, even a pattern the configuration does not use; register only the patterns your page can render.
 - **config**: `unknown` at runtime, validated in full, including deserialized JSON. `schemaVersion` is `1`. `patterns` maps every pattern used by the active pattern or a stored profile to its exact version, including each source named in a `hybrid` profile, active or not (required since v0.3.0). `preferences` holds one profile per pattern: `controls` by control ID and `sections` by section ID. In the `hybrid` profile each section names its concrete source: `{ "pattern": "product", "variant": "bento" }`.
 
 | Pattern | Controls | Sections (default first) |

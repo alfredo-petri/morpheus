@@ -135,7 +135,7 @@ Top-level `PreviewErrorCode` values come from `PREVIEW_ERROR_CODES`. `preview.dr
 | `preview.compare-denied` | The `compare` action of the publication service denied for a comparing route |
 | `preview.locale-unavailable` | POST locale outside the session `availableLocales` |
 | `preview.config-invalid` | Malformed URL, path, body, nonce, theme or motion; missing POST route; design that does not resolve or does not use the verified context |
-| `preview.snapshot-invalid` | A stored snapshot of another context or an invalid one, or a failure of the publication port during `loadPreview` |
+| `preview.snapshot-invalid` | A stored snapshot of another context or an invalid one, or a failure of the publication port during `loadPreview` (a thrown port error carries `reason: { read, issue: "unavailable" }`) |
 | `preview.draft-not-found` | A draft route without candidate and stored draft, before persisting or rendering |
 | `preview.published-not-found` | A published route without a head, or a draft route with a base requirement and no head when not comparing |
 | `preview.superseded` | `PreviewHost` only: a newer valid submission, a new load or a document brought back by the browser history replaced the pending or bound one |

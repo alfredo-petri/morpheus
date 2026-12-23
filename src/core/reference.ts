@@ -2,7 +2,7 @@ import { deepFreeze } from "./own.ts"
 import type { DesignManifest } from "./types.ts"
 
 /** Reference definitions of the three Morpheus patterns. Register them explicitly in `resolveDesign`. */
-export const referenceManifest: DesignManifest = deepFreeze<DesignManifest>({
+const literal = {
   patterns: [
     {
       kind: "concrete",
@@ -51,4 +51,13 @@ export const referenceManifest: DesignManifest = deepFreeze<DesignManifest>({
       },
     },
   ],
-})
+} as const satisfies DesignManifest
+
+/**
+ * The same frozen reference manifest with its literal type, for `defineVariantClasses`:
+ * `patterns`, section types and variants stay literal at compile time.
+ */
+export const referenceManifestLiteral = deepFreeze(literal)
+
+/** Reference definitions of the three Morpheus patterns, wide `DesignManifest` type. */
+export const referenceManifest: DesignManifest = referenceManifestLiteral

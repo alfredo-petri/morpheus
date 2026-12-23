@@ -244,9 +244,12 @@ describeCompat("compatibility with the published 0.8.0 dist", () => {
 
   it("keeps the public runtime exports and referenceManifest value identical", () => {
     for (const key of ["core", "css", "astro", "publication", "editor"] as const) {
-      expect(Object.keys(newModules[key]).sort()).toEqual(Object.keys(oldModules[key]).sort())
+      // 0.9.0 adds exports; every 0.8.0 export stays.
+      for (const name of Object.keys(oldModules[key])) expect(Object.keys(newModules[key]), `${key}.${name}`).toContain(name)
     }
     expect(newModules.core.referenceManifest).toEqual(oldModules.core.referenceManifest)
+    // The 0.9.0 literal option is the same value with a narrower type, never a changed export.
+    expect((newModules.core as unknown as { referenceManifestLiteral: unknown }).referenceManifestLiteral).toEqual(oldModules.core.referenceManifest)
   })
 
   it("keeps public declaration targets identical to 0.8.0", () => {
@@ -255,8 +258,27 @@ describeCompat("compatibility with the published 0.8.0 dist", () => {
       .map(target => typeof target === "string" ? target : target.types)
       .filter((path): path is string => typeof path === "string" && path.endsWith(".d.ts"))
     expect(declarations.length).toBeGreaterThan(0)
+    // 0.9.0 adds entries (the preview) and the literal reference manifest; existing declarations are otherwise unchanged.
+    const additive = new Map([
+      ["./dist/core/index.d.ts", (old: string) => old.replace('export { referenceManifest } from "./reference.ts";', 'export { referenceManifest, referenceManifestLiteral } from "./reference.ts";')],
+    ])
     for (const file of declarations) {
-      expect(readFileSync(join(root, file), "utf8"), file).toBe(readFileSync(join(oldRoot, file), "utf8"))
+      let previous: string
+      try {
+        previous = readFileSync(join(oldRoot, file), "utf8")
+      } catch {
+        expect(readFileSync(join(root, file), "utf8").length, file).toBeGreaterThan(0)
+        continue
+      }
+      if (file === "./dist/core/reference.d.ts") {
+        expect(previous).toContain("export declare const referenceManifest: DesignManifest;")
+        const current = readFileSync(join(root, file), "utf8")
+        expect(current).toContain("export declare const referenceManifest: DesignManifest;")
+        expect(current).toContain("export declare const referenceManifestLiteral:")
+        continue
+      }
+      const convert = additive.get(file)
+      expect(readFileSync(join(root, file), "utf8"), file).toBe(convert ? convert(previous) : previous)
     }
   })
 

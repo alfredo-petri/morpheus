@@ -150,6 +150,18 @@ it("documents the preview guide, tables and example verbatim and runs it (C20)",
   expect(firstColumn(section("docs/preview.md", "Policy actions")).sort()).toEqual([...PREVIEW_ACTIONS].sort())
 })
 
+it("documents the 0.9.0 literal reference manifest and the preview snapshot failure detail", () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  expect(rendering).toContain("referenceManifestLiteral")
+  expect(rendering).toMatch(/referenceManifestLiteral[^\n]*defineVariantClasses|defineVariantClasses[^\n]*referenceManifestLiteral/)
+  expect(rendering).toMatch(/referenceManifest` keeps its `DesignManifest` type|keeps its `DesignManifest` type/)
+  expect(readFileSync("docs/core.md", "utf8")).toContain("referenceManifestLiteral")
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/snapshot-invalid`?[^\n]*\{ read, issue: `?"?unavailable`?"? \}|issue: "unavailable"/)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).toContain("referenceManifestLiteral")
+})
+
 it("documents the preview host obligations, the contract details and the 0.9.0 preview entries (C15, C20)", () => {
   const preview = readFileSync("docs/preview.md", "utf8")
   expect(preview).toMatch(/Administrative session ends|administrative session ends|when the administrative session ends/i)
