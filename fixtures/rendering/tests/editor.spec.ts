@@ -554,6 +554,12 @@ test("captures editor screenshots in both languages, themes and widths", async (
         await withHost(browser, { viewport: device.viewport }, async ({ host, page, signIn }) => {
           await signIn()
           await openEditor(page, host, `lang=${language}&theme=${theme}`)
+          // Chromium defers painting a cross-origin iframe that starts below the viewport. Bring the preview into
+          // view and let two animation frames paint it before the full-page capture, or mobile captures stay blank.
+          await page.locator("iframe").scrollIntoViewIfNeeded()
+          await page.evaluate(() => new Promise<void>(resolve => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          }))
           await page.waitForTimeout(300)
           await page.screenshot({ path: join(directory, `editor-${language}-${theme}-${device.name}.png`), fullPage: true })
         })
