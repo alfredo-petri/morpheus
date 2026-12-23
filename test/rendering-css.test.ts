@@ -153,6 +153,21 @@ describe("toCssText values (T15 round trip)", () => {
     invalid(sets => { (sets.light as unknown as Record<string, unknown>).full = [] })
     invalid(sets => { (sets.dark as unknown as Record<string, unknown>).full = undefined })
     invalid(sets => { delete (sets.dark as unknown as Record<string, unknown>).reduced })
+    for (const [theme, motion, name] of [
+      ["light", "full", "--morpheus-radius"],
+      ["light", "full", "--morpheus-color-brand"],
+      ["light", "full", "--morpheus-font-heading"],
+      ["light", "full", "--morpheus-space-m"],
+      ["light", "full", "--morpheus-duration"],
+      ["light", "reduced", "--morpheus-radius"],
+      ["dark", "full", "--morpheus-color-focus"],
+      ["dark", "reduced", "--morpheus-font-body"],
+    ] as const) {
+      invalid(sets => { delete sets[theme][motion][name] })
+    }
+    invalid(sets => { sets.light.reduced["--morpheus-duration"] = "200ms" })
+    invalid(sets => { sets.dark.reduced["--morpheus-duration"] = "1e-7ms" })
+    invalid(sets => { sets.dark.reduced["--morpheus-duration"] = "1ms" })
     expect(() => toCssText(null as unknown as CssVariableSets, scope)).toThrow(TypeError)
   })
 })
