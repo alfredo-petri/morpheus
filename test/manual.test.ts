@@ -100,3 +100,13 @@ it("documents the rendering example verbatim and runs it; lists the rendering gu
   expect(read("docs/INDEX.md")).toContain("(rendering.md)")
   expect(read("docs/core.md")).toContain("fromSrgbHex")
 })
+
+it("documents empty-schema recovery including triggers, constraints, types and the identity sequence", () => {
+  const releases = readFileSync("docs/releases.md", "utf8")
+  const guide = releases.slice(releases.indexOf("## 0.6.0\n"), releases.indexOf("\n## 0.5.0"))
+  expect(guide).toContain("pg_trigger")
+  expect(guide).toContain("pg_constraint")
+  expect(guide).toContain("pg_type")
+  expect(guide).toContain("design_outbox_sequence_seq")
+  expect(guide).not.toContain("DROP SCHEMA morpheus CASCADE")
+})

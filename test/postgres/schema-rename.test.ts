@@ -7,6 +7,7 @@ import { createDesignPublication, type PublicationResult } from "../../src/publi
 import { capabilities, context, profiles } from "../fixtures.ts"
 import { allow, clock, collect, editedY } from "../publication-helpers.ts"
 import { pgClient, pool } from "./support.ts"
+import { schemaInventory, unexpectedSchemaObjects } from "./schemaInventory.ts"
 
 // The former default schema name, spelled in parts so the identity guard does not flag this test.
 const FORMER = ["mor", "phic"].join("")
@@ -189,4 +190,26 @@ it("shows the empty default schema and the failed rename when DDL runs before th
   await admin.query(postgresSchemaSql())
   expect((await defaultRepository.head(context))?.config).toEqual(profiles)
   expect(await defaultRepository.pendingEvents({ limit: 10 })).toHaveLength(1)
+})
+
+it("detects an extra trigger or constraint before any DROP in the empty schema", async () => {
+  await admin.query(postgresSchemaSql(CURRENT))
+  const baseline = await schemaInventory(admin, CURRENT)
+  expect(baseline.sequences).toContain("design_outbox_sequence_seq")
+  expect(baseline.triggers).toEqual(expect.arrayContaining(["design_revision_immutable", "design_revision_no_truncate"]))
+  expect(await unexpectedSchemaObjects(admin, CURRENT)).toEqual([])
+  expect(await admin.query(`SELECT to_regclass('${CURRENT}.design_revision') IS NOT NULL AS exists`)).toMatchObject({ rows: [{ exists: true }] })
+
+  await admin.query(`CREATE TRIGGER unexpected_trigger BEFORE UPDATE ON "${CURRENT}".design_revision FOR EACH ROW EXECUTE FUNCTION "${CURRENT}".design_revision_immutable()`)
+  const withTrigger = await schemaInventory(admin, CURRENT)
+  expect(withTrigger.triggers).toContain("unexpected_trigger")
+  expect(await unexpectedSchemaObjects(admin, CURRENT)).toContainEqual(expect.objectContaining({ kind: "trigger", name: "unexpected_trigger" }))
+  expect(await admin.query(`SELECT to_regclass('${CURRENT}.design_revision') IS NOT NULL AS exists`)).toMatchObject({ rows: [{ exists: true }] })
+  await admin.query(`DROP TRIGGER unexpected_trigger ON "${CURRENT}".design_revision`)
+
+  await admin.query(`ALTER TABLE "${CURRENT}".design_draft ADD CONSTRAINT unexpected_draft_check CHECK (draft_version < 1000000)`)
+  const withConstraint = await schemaInventory(admin, CURRENT)
+  expect(withConstraint.constraints).toContain("unexpected_draft_check")
+  expect(await unexpectedSchemaObjects(admin, CURRENT)).toContainEqual(expect.objectContaining({ kind: "constraint", name: "unexpected_draft_check" }))
+  expect(await admin.query(`SELECT to_regclass('${CURRENT}.design_revision') IS NOT NULL AS exists`)).toMatchObject({ rows: [{ exists: true }] })
 })

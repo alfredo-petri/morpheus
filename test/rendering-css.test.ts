@@ -230,6 +230,7 @@ describe("toCssText selectors (C1)", () => {
     "main > section[data-morpheus-surface=\"public\"]",
     ":where(.site) .surface[data-surface=\"page\"]",
     "section:is(.a, .b) > .c",
+    "section:where(.a, .b)",
     "div:not(.x)",
     "[role=\"region\"][aria-label=\"Main content\"]",
     ".layer #main",
@@ -343,6 +344,9 @@ describe("toCssText selectors (C1)", () => {
     [{ selector: "@media screen" }],
     [{ selector: "[data-morpheus-motion=\"reduced\"]\\" }],
     [{ selector: "<x" }],
+    [{ selector: ":where(.a, .b)" }],
+    [{ selector: ":is(.a, .b)" }],
+    [{ selector: ":where(.a, .b)", media: true }],
     [{ selector: ".a", extra: true }],
   ])("refuses reduced motion scope %j", reducedMotion => {
     expect(() => toCssText(toCssVariables(editorial), {

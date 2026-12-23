@@ -306,4 +306,34 @@ describe("MorpheusSurface", () => {
     expect(surface.hasAttribute("data-morpheus-pattern")).toBe(false)
   })
 
+  it("does not write a full duration inline when matchMedia is unavailable", () => {
+    const globalRecord = globalThis as unknown as { matchMedia?: unknown }
+    const windowRecord = window as unknown as { matchMedia?: unknown }
+    const originalGlobal = globalRecord.matchMedia
+    const originalWindow = windowRecord.matchMedia
+    const hadGlobal = Object.hasOwn(globalRecord, "matchMedia")
+    const hadWindow = Object.hasOwn(windowRecord, "matchMedia")
+    delete globalRecord.matchMedia
+    delete windowRecord.matchMedia
+    try {
+      const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+        createElement("span", null, "no media")))
+      const surface = surfaceOf(view.container)
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("")
+      expect(surface.getAttribute("style") ?? "").not.toContain("ms")
+      expect(surface.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.light.brand.$value.hex)
+      view.rerender(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "reduced" },
+        createElement("span", null, "no media")))
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+      view.rerender(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+        createElement("span", null, "no media")))
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("")
+      view.unmount()
+      expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("")
+    } finally {
+      if (hadGlobal) globalRecord.matchMedia = originalGlobal
+      if (hadWindow) windowRecord.matchMedia = originalWindow
+    }
+  })
+
 })
