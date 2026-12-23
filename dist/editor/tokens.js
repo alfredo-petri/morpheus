@@ -107,12 +107,42 @@ export async function bindingHash(parts) {
     return sha256(stableStringify(parts));
 }
 function hmacKey(secret) {
-    return globalThis.crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return globalThis.crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 async function sign(secret, payload) {
     const key = await hmacKey(secret);
     const signature = await globalThis.crypto.subtle.sign("HMAC", key, encoder.encode(payload));
     return encodeBase64Url(new Uint8Array(signature));
+}
+async function verifySignature(secret, payload, signature) {
+    try {
+        const key = await hmacKey(secret);
+        return await globalThis.crypto.subtle.verify("HMAC", key, signature, encoder.encode(payload));
+    }
+    catch {
+        return false;
+    }
+}
+function createSessionToken(jti, expiresAt) {
+    const payload = { v: 1, jti, e: expiresAt, n: randomToken(12) };
+    return `s1.${encodeBase64Url(encoder.encode(JSON.stringify(payload)))}`;
+}
+function decodeSessionToken(token) {
+    const parts = token.split(".");
+    if (parts.length !== 2 || parts[0] !== "s1")
+        return null;
+    const bytes = decodeBase64Url(parts[1]);
+    if (!bytes)
+        return null;
+    try {
+        const parsed = JSON.parse(decoder.decode(bytes));
+        if (parsed.v !== 1 || typeof parsed.jti !== "string" || typeof parsed.e !== "number" || typeof parsed.n !== "string")
+            return null;
+        return parsed;
+    }
+    catch {
+        return null;
+    }
 }
 async function createSignedToken(secret, jti, binding, expiresAt) {
     const payload = { v: 1, jti, b: binding, e: expiresAt };
@@ -138,13 +168,20 @@ function decodeSignedPayload(token) {
 }
 export function createTokenAuthority() {
     const records = new Map();
+    const prune = (now) => {
+        for (const [token, record] of records) {
+            if (now >= record.expiresAt)
+                records.delete(token);
+        }
+    };
     return {
         async create(mode, binding, ttlMs, clock) {
             const now = clock.now().getTime();
+            prune(now);
             const jti = randomToken(18);
             const expiresAt = now + ttlMs;
             if (mode.mode === "session") {
-                const token = randomToken(24);
+                const token = createSessionToken(jti, expiresAt);
                 records.set(token, { jti, binding, expiresAt, consumed: false });
                 return { token, expiresAt };
             }
@@ -152,20 +189,21 @@ export function createTokenAuthority() {
         },
         async consume(mode, token, binding, clock) {
             const now = clock.now().getTime();
+            prune(now);
             if (mode.mode === "session") {
-                let record = records.get(token);
-                if (!record) {
-                    // The token was already pruned after expiry: it can only be expired or invalid.
+                const payload = decodeSessionToken(token);
+                if (!payload)
                     return { ok: false, failure: "stale" };
-                }
-                if (now >= record.expiresAt)
+                if (now >= payload.e)
                     return { ok: false, failure: "expired" };
+                const record = records.get(token);
+                if (!record)
+                    return { ok: false, failure: "stale" };
                 if (record.binding !== binding)
                     return { ok: false, failure: "stale" };
                 if (record.consumed)
                     return { ok: false, failure: "reused" };
-                record = { ...record, consumed: true };
-                records.set(token, record);
+                records.set(token, { ...record, consumed: true });
                 return { ok: true };
             }
             const parts = token.split(".");
@@ -174,8 +212,10 @@ export function createTokenAuthority() {
             const payload = decodeSignedPayload(token);
             if (!payload)
                 return { ok: false, failure: "stale" };
-            const expected = await sign(mode.secret, parts[1]);
-            if (expected !== parts[2])
+            const signature = decodeBase64Url(parts[2]);
+            if (!signature || encodeBase64Url(signature) !== parts[2])
+                return { ok: false, failure: "stale" };
+            if (!await verifySignature(mode.secret, parts[1], signature))
                 return { ok: false, failure: "stale" };
             if (payload.b !== binding)
                 return { ok: false, failure: "stale" };

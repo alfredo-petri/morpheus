@@ -135,7 +135,7 @@ import { Client } from "@modelcontextprotocol/client"
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills"
 import { referenceManifest, type DesignConfig, type HostCapabilities } from "@alfredo-petri/morpheus/core"
 import { createDesignPublication, createInMemoryDesignRepository } from "@alfredo-petri/morpheus/publication"
-import { createEditorSession } from "@alfredo-petri/morpheus/editor"
+import { createEditorSession, editorMessages } from "@alfredo-petri/morpheus/editor"
 import { designSkill, DESIGN_TOOL_NAMES, registerDesignTools, type DesignMcpServer } from "@alfredo-petri/morpheus/mcp"
 
 const sdkVersion = JSON.parse(readFileSync(new URL("./node_modules/@modelcontextprotocol/server/package.json", import.meta.url), "utf8")).version as string
@@ -151,7 +151,8 @@ const config: DesignConfig = {
   activePattern: "editorial", patterns: { editorial: "1.0.0", product: "1.0.0" },
   preferences: { editorial: { controls: { readingWidth: 72 } } },
 }
-const policy = { authorize: async () => ({ allowed: true }) }
+let policyCalls = 0
+const policy = { authorize: async () => { policyCalls++; return { allowed: true } } }
 const clock = { now: () => new Date("2026-12-23T12:00:00.000Z") }
 const publication = createDesignPublication({ repository: createInMemoryDesignRepository(), policy, clock, events: { deliver: async () => {} }, manifest: referenceManifest })
 const session = await createEditorSession({
@@ -204,8 +205,12 @@ const adapter: DesignMcpServer = {
   },
 }
 let reloadChanges: unknown
+let rejectLookup: string | null = null
 const summary = await registerDesignTools(adapter, {
-  session: async () => ({ status: "valid", session }),
+  session: async () => {
+    if (rejectLookup !== null) throw new Error(rejectLookup)
+    return { status: "valid", session }
+  },
   hideDisabled: true,
   skills: {
     registerSkill: async skill => {
@@ -240,6 +245,25 @@ try {
   assert.equal(structured.error.code, "editor.confirmation-required")
   const published = await client.callTool({ name: "design_publish", arguments: { confirmation: structured.error.confirmation } })
   assert.notEqual(published.isError, true)
+  const sentinel = "rehearsal-lookup-sentinel-7d41"
+  rejectLookup = sentinel
+  policyCalls = 0
+  const deniedCall = await client.callTool({ name: "design_options", arguments: {} })
+  assert.equal(deniedCall.isError, true)
+  const deniedText = (deniedCall.content as { text?: string }[])[0]?.text ?? ""
+  assert.equal(deniedText, editorMessages.en["error.publication.unauthorized"])
+  assert.ok(!JSON.stringify(deniedCall).includes(sentinel))
+  const deniedStructured = deniedCall.structuredContent as { ok: boolean; command: string; error: { code: string; reason: { action: string } } }
+  assert.equal(deniedStructured.ok, false)
+  assert.equal(deniedStructured.command, "design.options")
+  assert.equal(deniedStructured.error.code, "publication.unauthorized")
+  assert.equal(deniedStructured.error.reason.action, "draft.read")
+  assert.equal(policyCalls, 0)
+  const deniedList = await client.listTools()
+  assert.ok(!deniedList.tools.some(tool => (DESIGN_TOOL_NAMES as readonly string[]).includes(tool.name)))
+  assert.ok(!JSON.stringify(deniedList).includes(sentinel))
+  assert.equal(policyCalls, 0)
+  rejectLookup = null
   const listed = await skills.list()
   assert.equal(listed.skills.length, 1)
   const read = await skills.read(listed.skills[0])

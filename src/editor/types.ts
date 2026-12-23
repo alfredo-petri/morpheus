@@ -267,7 +267,14 @@ export interface TelemetryEvent {
   readonly discardedDirty?: boolean
 }
 
-export type TelemetryReason = EditorErrorCode | MigrationError["code"] | PresetError["code"] | "logout" | "revocation" | "shutdown"
+export type TelemetryReason =
+  | CommandErrorCodeByCommand[EditorCommand]
+  | EditorErrorCode
+  | MigrationError["code"]
+  | PresetError["code"]
+  | "logout"
+  | "revocation"
+  | "shutdown"
 
 export interface EditorInitError {
   readonly code:
@@ -446,7 +453,7 @@ export interface EditorSessionPorts {
     readonly catalogs?: Readonly<Record<string, Partial<EditorMessages>>>
     readonly systemReducedMotion?: boolean
     readonly inheritedTheme?: "light" | "dark"
-    readonly persistUser?: (user: UserPreferenceValues) => void | Promise<void>
+    readonly persistUser?: (user: Partial<UserPreferenceValues>) => void | Promise<void>
   }
   readonly tools?: {
     readonly enabled?: readonly DesignToolName[]

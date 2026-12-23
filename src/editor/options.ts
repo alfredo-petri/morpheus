@@ -23,6 +23,16 @@ function failure(errors: readonly { readonly code: string; readonly path: readon
   })
 }
 
+function withControl(config: DesignConfig, activePattern: string, control: string, value: ControlValue): DesignConfig {
+  const candidate = structuredClone(config) as unknown as {
+    preferences: Record<string, { controls?: Record<string, ControlValue> }>
+  }
+  const profile = own(candidate.preferences, activePattern) ?? {}
+  profile.controls = { ...(profile.controls ?? {}), [control]: value }
+  candidate.preferences[activePattern] = profile
+  return candidate as unknown as DesignConfig
+}
+
 /** Pure projection of the options of the active pattern for a validated configuration. */
 export function designOptions(input: DesignInput): OptionsResult {
   const resolved = resolveDesign(input)
@@ -43,16 +53,21 @@ export function designOptions(input: DesignInput): OptionsResult {
     if (value === undefined) continue
     if (definition.kind === "choice" && typeof value === "string") {
       const values: DesignOptionValue[] = definition.values.map(option => {
-        const blocked = active.constraints.find(constraint =>
-          constraint.target === id && effective.get(constraint.control) === constraint.equals && !constraint.allowed.includes(option))
-        return blocked
-          ? {
-            value: option,
-            allowed: false,
-            code: "constraint.violated",
-            reason: { control: blocked.control, equals: blocked.equals, allowed: [...blocked.allowed] },
-          }
-          : { value: option, allowed: true }
+        const candidate = withControl(config, active.id, id, option)
+        const resolvedOption = resolveDesign({
+          context: input.context,
+          capabilities: input.capabilities,
+          manifest: input.manifest,
+          config: candidate,
+        })
+        if (resolvedOption.ok) return { value: option, allowed: true }
+        const first = resolvedOption.errors[0]!
+        return {
+          value: option,
+          allowed: false,
+          code: first.code,
+          reason: first.reason,
+        }
       })
       controls[id] = {
         kind: "choice",

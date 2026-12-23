@@ -10,6 +10,7 @@ import type {
   DesignContext,
   DesignError,
   DesignManifest,
+  HybridPattern,
   DesignResolution,
   HostCapabilities,
   JsonValue,
@@ -126,23 +127,35 @@ interface QueueTask {
   closeGraceful?: boolean
 }
 
+function hybridUsedSources(active: HybridPattern, config: DesignConfig): Set<string> {
+  const used = new Set<string>()
+  for (const section of Object.values(active.sections)) used.add(section.default.pattern)
+  const chosen = own(config.preferences, active.id)?.sections
+  if (chosen) for (const choice of Object.values(chosen)) if (choice.pattern !== undefined) used.add(choice.pattern)
+  return used
+}
+
+function addedEffective(path: readonly (string | number)[], after: DesignConfig, active: DesignManifest["patterns"][number] | undefined): boolean {
+  const root = path[0]
+  if (root !== "preferences") return root === "identity" || root === "activePattern" || root === "patterns"
+  const profile = path[1]
+  if (profile === undefined || profile === after.activePattern || typeof profile !== "string") return true
+  if (active?.kind !== "hybrid" || !hybridUsedSources(active, after).has(profile)) return false
+  if (path[2] !== "controls") return true
+  const controlId = path[3]
+  if (controlId === undefined) return true
+  return !Object.hasOwn(active.controls, String(controlId))
+}
+
 function addedChanges(value: unknown, path: readonly (string | number)[] = [], after: DesignConfig, active: DesignManifest["patterns"][number] | undefined): DesignChange[] {
   if (isRecord(value)) {
     return Object.keys(value).sort().flatMap(key => addedChanges(value[key], [...path, key], after, active))
-  }
-  const root = path[0]
-  const profile = path[1]
-  let effective = root === "identity" || root === "activePattern" || root === "patterns"
-  if (root === "preferences") {
-    if (typeof profile !== "string" || profile === after.activePattern) effective = true
-    else if (active?.kind === "hybrid" && active.sources.includes(profile)) effective = true
-    else effective = false
   }
   return [{
     path,
     kind: "added",
     after: structuredClone(value) as JsonValue,
-    effective,
+    effective: addedEffective(path, after, active),
   }]
 }
 
@@ -191,7 +204,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
     surface: contextParsed.data.surface,
   })
   const capabilities: HostCapabilities = deepFreeze(structuredClone(capabilitiesParsed.data))
-  const manifest: DesignManifest = deepFreeze(structuredClone(manifestParsed.data))
+  const manifest: DesignManifest = ports.manifest
   const actor = ports.actor
   const sessionId = ports.sessionId
   const sessionKey = { organization: trustedContext.organization, surface: trustedContext.surface, actor, sessionId }
@@ -264,11 +277,18 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
   }
 
   let preferencesSnapshot: ResolvedEditorPreferences = initialPreferences.value
+  const lockedPreferenceKeys = new Set<EditorPreferenceKey>(initialPreferences.value.lockedOptions)
   const validUser = extractValidUserLayer(preferenceInput?.user, initialPreferences.value.lockedOptions)
   const userLayerRecord: Record<string, unknown> = {}
-  for (const key of USER_EDITABLE_KEYS) userLayerRecord[key] = initialPreferences.value.values[key]
-  for (const [key, value] of Object.entries(validUser)) userLayerRecord[key] = value
-  let userLayer: UserPreferenceValues = deepFreeze(structuredClone(userLayerRecord) as UserPreferenceValues)
+  for (const key of USER_EDITABLE_KEYS) {
+    if (lockedPreferenceKeys.has(key)) continue
+    userLayerRecord[key] = initialPreferences.value.values[key]
+  }
+  for (const [key, value] of Object.entries(validUser)) {
+    if (lockedPreferenceKeys.has(key as EditorPreferenceKey)) continue
+    userLayerRecord[key] = value
+  }
+  let userLayer: Partial<UserPreferenceValues> = deepFreeze(structuredClone(userLayerRecord) as Partial<UserPreferenceValues>)
   let systemReducedMotion = preferenceInput?.systemReducedMotion
   let inheritedTheme = preferenceInput?.inheritedTheme
 
@@ -455,10 +475,19 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
   let currentTask: QueueTask | null = null
   let pumping = false
   const tokenAuthority = createTokenAuthority()
-  const startTime = clock.now().getTime()
+  const startTime = readClockTime(clock, ports.telemetry !== undefined)
 
   function isLive(): boolean {
     return closed === "none"
+  }
+
+  function readClockTime(source: Clock, enabled: boolean): number | null {
+    if (!enabled) return null
+    try {
+      return source.now().getTime()
+    } catch {
+      return null
+    }
   }
 
   function notifyListeners(): void {
@@ -473,11 +502,11 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
     }
   }
 
-  function emitTelemetry(event: { command: string; outcome: string; reason?: TelemetryReason; discardedDirty?: boolean }, startedAt: number): void {
-    if (!ports.telemetry) return
-    const now = clock.now().getTime()
-    const durationMs = Math.max(0, now - startedAt)
+  function emitTelemetry(event: { command: string; outcome: string; reason?: TelemetryReason; discardedDirty?: boolean }, startedAt: number | null): void {
+    if (!ports.telemetry || startedAt === null) return
     try {
+      const now = clock.now().getTime()
+      const durationMs = Math.max(0, now - startedAt)
       ports.telemetry(deepFreeze({
         command: event.command,
         outcome: event.outcome,
@@ -486,7 +515,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         ...(event.discardedDirty === undefined ? {} : { discardedDirty: event.discardedDirty }),
       }))
     } catch {
-      // Telemetry is best effort.
+      // Telemetry is best effort, including its clock and host callback.
     }
   }
 
@@ -729,12 +758,11 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
   }
 
   async function executeTask(task: QueueTask, command: EditorCommand, rawInput: unknown, rawEnvelope: CommandEnvelope | undefined): Promise<ExecuteResult> {
-    const startedAt = clock.now().getTime()
+    const startedAt = readClockTime(clock, ports.telemetry !== undefined)
     const finish = (result: ExecuteResult): ExecuteResult => {
-      if (isLive()) {
-        if (result.ok) emitTelemetry({ command, outcome: "ok" }, startedAt)
-        else emitTelemetry({ command, outcome: "error", reason: result.error.code as TelemetryReason }, startedAt)
-      }
+      if (!isLive()) return expiredCommand(command, task.writeDelivered)
+      if (result.ok) emitTelemetry({ command, outcome: "ok" }, startedAt)
+      else emitTelemetry({ command, outcome: "error", reason: result.error.code }, startedAt)
       return result
     }
     if (!isLive()) return expiredCommand(command, task.writeDelivered)
@@ -766,6 +794,17 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       return finish(commandFailure(command, "editor.config-invalid", resolution[0]?.reason ?? {}, { errors: resolution as readonly DesignError[] }))
     }
 
+    // Static tool availability precedes unsaved-changes and draft-existence guards.
+    if (command !== "design.migrate") {
+      const variant = variantForInput(command, input)
+      if (!variantConfigured(toolCatalogSnapshot, command, variant)) {
+        return finish(commandFailure(command, "editor.action-disabled"))
+      }
+      if (envelope.confirmation !== undefined && !isSensitiveVariant(command, variant)) {
+        return finish(invalidCommand(command, "confirmation-not-allowed"))
+      }
+    }
+
     // Unsaved-changes guards happen without reading or writing. A publish carrying a
     // confirmation token must reach token validation so a local edit reports confirmation-stale.
     if (command === "design.publish" && dirtyNow() && envelope.confirmation === undefined) {
@@ -782,14 +821,6 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       const entry = toolCatalogSnapshot.entries.find(candidate => candidate.name === toolNameOf(command))
       if (!entry || entry.variants.every(variant => !variant.configured)) {
         return finish(commandFailure(command, "editor.action-disabled"))
-      }
-    } else {
-      const variant = variantForInput(command, input)
-      if (!variantConfigured(toolCatalogSnapshot, command, variant)) {
-        return finish(commandFailure(command, "editor.action-disabled"))
-      }
-      if (envelope.confirmation !== undefined && !isSensitiveVariant(command, variant)) {
-        return finish(invalidCommand(command, "confirmation-not-allowed"))
       }
     }
 
@@ -815,14 +846,17 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       case "design.reload": {
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const draftCall = await publicationCall(command, task, "read", () =>
           publication.draft({ context: trustedContext, actor }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (draftCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (draftCall.kind === "failure") return finish(draftCall.result)
         const draftResult = draftCall.value
         if (!draftResult.ok) return finish(publicationFailure(command, draftResult.error))
         const headCall = await publicationCall(command, task, "read", () =>
           publication.published({ context: trustedContext, actor }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (headCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (headCall.kind === "failure") return finish(headCall.result)
         const headResult = headCall.value
@@ -882,9 +916,11 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       case "design.compare": {
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const compareInput = input as import("./types.ts").CommandInputs["design.compare"]
         const call = await publicationCall(command, task, "read", () =>
           publication.compare({ context: trustedContext, actor, from: compareInput.from, to: compareInput.to }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -893,6 +929,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       case "design.revisions": {
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const pageInput = input as import("./types.ts").CommandInputs["design.revisions"]
         const call = await publicationCall(command, task, "read", () =>
           publication.revisions({
@@ -901,6 +938,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
             limit: pageInput.limit,
             ...(pageInput.before === undefined ? {} : { before: pageInput.before }),
           }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -909,9 +947,11 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       case "design.revision": {
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const revisionInput = input as import("./types.ts").CommandInputs["design.revision"]
         const call = await publicationCall(command, task, "read", () =>
           publication.revision({ context: trustedContext, actor, number: revisionInput.number }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -929,13 +969,22 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
           candidate = { ...structuredClone(base), identity: structuredClone(setInput.identity) }
         } else if (command === "design.setPattern") {
           const setInput = input as import("./types.ts").CommandInputs["design.setPattern"]
+          const targetPattern = manifest.patterns.find(pattern => pattern.id === setInput.pattern)
+          const registeredVersion = targetPattern?.version
           const storedVersion = own(base.patterns, setInput.pattern)
-          if (storedVersion !== undefined && storedVersion !== setInput.version) {
-            const reason = { expected: setInput.version, stored: storedVersion, issue: "migration-required" }
+          if (storedVersion !== undefined && storedVersion !== setInput.version && setInput.version === registeredVersion) {
+            const reason = { expected: registeredVersion, stored: storedVersion, issue: "migration-required" }
             const error: DesignError = { code: "pattern.version-mismatch", path: ["patterns", setInput.pattern], reason }
             return finish(commandFailure(command, "pattern.version-mismatch", reason, { errors: [error] }))
           }
-          const patterns = { ...base.patterns, [setInput.pattern]: setInput.version }
+          const patterns: Record<string, string> = { ...base.patterns, [setInput.pattern]: setInput.version }
+          if (targetPattern?.kind === "hybrid") {
+            for (const sourceId of targetPattern.sources) {
+              if (own(patterns, sourceId) !== undefined) continue
+              const source = manifest.patterns.find(pattern => pattern.id === sourceId)
+              if (source) patterns[sourceId] = source.version
+            }
+          }
           candidate = { ...structuredClone(base), activePattern: setInput.pattern, patterns }
         } else if (command === "design.setControl") {
           const setInput = input as import("./types.ts").CommandInputs["design.setControl"]
@@ -1012,6 +1061,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         }
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const call = await publicationCall(command, task, "write", () =>
           publication.saveDraft({
             context: trustedContext,
@@ -1019,6 +1069,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
             config,
             expectedDraftVersion: draftDesc?.draftVersion ?? null,
           }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -1043,11 +1094,13 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         const expectedHead = head
         // Read the current persisted state; a stale session conflicts before a token is issued.
         const currentDraftCall = await publicationCall(command, task, "read", () => publication.draft({ context: trustedContext, actor }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (currentDraftCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (currentDraftCall.kind === "failure") return finish(currentDraftCall.result)
         if (!currentDraftCall.value.ok) return finish(publicationFailure(command, currentDraftCall.value.error))
         const currentDraft = currentDraftCall.value.value
         const currentHeadCall = await publicationCall(command, task, "read", () => publication.published({ context: trustedContext, actor }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (currentHeadCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (currentHeadCall.kind === "failure") return finish(currentHeadCall.result)
         if (!currentHeadCall.value.ok) return finish(publicationFailure(command, currentHeadCall.value.error))
@@ -1064,6 +1117,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         const beforeConfig = currentHead ? deepFreeze(structuredClone(currentHead.config)) : null
         const afterConfig = deepFreeze(structuredClone(currentDraft.config))
         const summary = await issueSummary(command, { draftVersion: expectedDraftVersion, head: expectedHead }, beforeConfig, afterConfig)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const gate = await checkConfirmation(
           command,
           input,
@@ -1074,8 +1128,14 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         )
         if (gate.kind === "result") return finish(gate.result)
         if (!isLive()) return expiredCommand(command, task.writeDelivered)
+        // Re-check dirty state after consuming the token: a recreated dirty session with the
+        // same sessionId and localRevision must never publish and erase local work.
+        if (dirtyNow()) {
+          return finish(commandFailure(command, "editor.unsaved-changes", { draftVersion: draftDesc?.draftVersion ?? null }))
+        }
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const call = await publicationCall(command, task, "write", () =>
           publication.publish({
             context: trustedContext,
@@ -1084,6 +1144,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
             expectedHead,
             expectedDraftVersion,
           }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -1112,11 +1173,13 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         const sensitive = variant === "replace"
         if (sensitive) {
           const draftCall = await publicationCall(command, task, "read", () => publication.draft({ context: trustedContext, actor }))
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           if (draftCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
           if (draftCall.kind === "failure") return finish(draftCall.result)
           if (!draftCall.value.ok) return finish(publicationFailure(command, draftCall.value.error))
           const currentDraft = draftCall.value.value
           const headCall = await publicationCall(command, task, "read", () => publication.published({ context: trustedContext, actor }))
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           if (headCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
           if (headCall.kind === "failure") return finish(headCall.result)
           if (!headCall.value.ok) return finish(publicationFailure(command, headCall.value.error))
@@ -1146,18 +1209,23 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
           const startFrozen = deepFreeze(structuredClone(startConfig))
           const candidate = deepFreeze(structuredClone(applied.value.config))
           const summary = await issueSummary(command, { draftVersion: expectedDraftVersion, head }, startFrozen, candidate)
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           const gate = await checkConfirmation(
             command,
             input,
-            { draftVersion: expectedDraftVersion, head, config: startFrozen },
+            { draftVersion: expectedDraftVersion, head, config: { persisted: startFrozen, working: config } },
             summary,
             envelope,
             task,
           )
           if (gate.kind === "result") return finish(gate.result)
           if (!isLive()) return expiredCommand(command, task.writeDelivered)
+          if (dirtyNow() && envelope.discard !== true) {
+            return finish(commandFailure(command, "editor.unsaved-changes", { draftVersion: draftDesc?.draftVersion ?? null }))
+          }
           const reconsult = await authorizeActions(command, definition.actions, task)
           if (reconsult) return finish(reconsult)
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           const call = await publicationCall(command, task, "write", () =>
             publication.applyPreset({
               context: trustedContext,
@@ -1167,6 +1235,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
               mode: presetInput.mode,
               expectedDraftVersion,
             }))
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
           if (call.kind === "failure") return finish(call.result)
           if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -1174,6 +1243,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         }
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const call = await publicationCall(command, task, "write", () =>
           publication.applyPreset({
             context: trustedContext,
@@ -1183,6 +1253,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
             mode: presetInput.mode,
             expectedDraftVersion: draftDesc?.draftVersion ?? null,
           }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -1194,16 +1265,19 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         if (replace) {
           const revisionCall = await publicationCall(command, task, "read", () =>
             publication.revision({ context: trustedContext, actor, number: restoreInput.revision }))
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           if (revisionCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
           if (revisionCall.kind === "failure") return finish(revisionCall.result)
           if (!revisionCall.value.ok) return finish(publicationFailure(command, revisionCall.value.error))
           const revision = revisionCall.value.value
           const draftCall = await publicationCall(command, task, "read", () => publication.draft({ context: trustedContext, actor }))
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           if (draftCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
           if (draftCall.kind === "failure") return finish(draftCall.result)
           if (!draftCall.value.ok) return finish(publicationFailure(command, draftCall.value.error))
           const currentDraft = draftCall.value.value
           const headCall = await publicationCall(command, task, "read", () => publication.published({ context: trustedContext, actor }))
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           if (headCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
           if (headCall.kind === "failure") return finish(headCall.result)
           if (!headCall.value.ok) return finish(publicationFailure(command, headCall.value.error))
@@ -1217,18 +1291,23 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
           const startFrozen = startConfig ? deepFreeze(structuredClone(startConfig)) : null
           const sourceFrozen = deepFreeze(structuredClone(revision.config))
           const summary = await issueSummary(command, { draftVersion: expectedDraftVersion, head }, startFrozen, sourceFrozen)
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           const gate = await checkConfirmation(
             command,
             input,
-            { draftVersion: expectedDraftVersion, head, config: startFrozen },
+            { draftVersion: expectedDraftVersion, head, config: { persisted: startFrozen, working: config } },
             summary,
             envelope,
             task,
           )
           if (gate.kind === "result") return finish(gate.result)
           if (!isLive()) return expiredCommand(command, task.writeDelivered)
+          if (dirtyNow() && envelope.discard !== true) {
+            return finish(commandFailure(command, "editor.unsaved-changes", { draftVersion: draftDesc?.draftVersion ?? null }))
+          }
           const reconsult = await authorizeActions(command, definition.actions, task)
           if (reconsult) return finish(reconsult)
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           const call = await publicationCall(command, task, "write", () =>
             publication.restore({
               context: trustedContext,
@@ -1237,6 +1316,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
               expectedDraftVersion,
               replace: true,
             }))
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
           if (call.kind === "failure") return finish(call.result)
           if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -1244,6 +1324,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         }
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const call = await publicationCall(command, task, "write", () =>
           publication.restore({
             context: trustedContext,
@@ -1251,6 +1332,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
             revision: restoreInput.revision,
             expectedDraftVersion: draftDesc?.draftVersion ?? null,
           }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -1258,11 +1340,13 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       }
       case "design.migrate": {
         const draftCall = await publicationCall(command, task, "read", () => publication.draft({ context: trustedContext, actor }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (draftCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (draftCall.kind === "failure") return finish(draftCall.result)
         if (!draftCall.value.ok) return finish(publicationFailure(command, draftCall.value.error))
         const currentDraft = draftCall.value.value
         const headCall = await publicationCall(command, task, "read", () => publication.published({ context: trustedContext, actor }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (headCall.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (headCall.kind === "failure") return finish(headCall.result)
         if (!headCall.value.ok) return finish(publicationFailure(command, headCall.value.error))
@@ -1284,6 +1368,9 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         if (!sensitive && envelope.confirmation !== undefined) {
           return finish(invalidCommand(command, "confirmation-not-allowed"))
         }
+        if (planned.value.steps.length === 0) {
+          return finish(commandSuccess(command, stateSnapshot))
+        }
         const expectedDraftVersion = draftDesc?.draftVersion ?? null
         const currentDraftVersion = currentDraft?.draftVersion ?? null
         if (sensitive && currentDraftVersion !== expectedDraftVersion) {
@@ -1296,19 +1383,24 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
         }
         if (sensitive) {
           const summary = await issueSummary(command, { draftVersion: expectedDraftVersion, head }, startFrozen, migrated.value.config, { losses })
+          if (!isLive()) return expiredCommand(command, task.writeDelivered)
           const gate = await checkConfirmation(
             command,
             input,
-            { draftVersion: expectedDraftVersion, head, config: startFrozen },
+            { draftVersion: expectedDraftVersion, head, config: { persisted: startFrozen, working: config } },
             summary,
             envelope,
             task,
           )
           if (gate.kind === "result") return finish(gate.result)
           if (!isLive()) return expiredCommand(command, task.writeDelivered)
+          if (dirtyNow() && envelope.discard !== true) {
+            return finish(commandFailure(command, "editor.unsaved-changes", { draftVersion: draftDesc?.draftVersion ?? null }))
+          }
         }
         const reconsult = await authorizeActions(command, definition.actions, task)
         if (reconsult) return finish(reconsult)
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         const call = await publicationCall(command, task, "write", () =>
           publication.saveDraft({
             context: trustedContext,
@@ -1317,6 +1409,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
             expectedDraftVersion,
             origin: "migration",
           }))
+        if (!isLive()) return expiredCommand(command, task.writeDelivered)
         if (call.kind === "closed") return expiredCommand(command, task.writeDelivered)
         if (call.kind === "failure") return finish(call.result)
         if (!call.value.ok) return finish(publicationFailure(command, call.value.error))
@@ -1334,7 +1427,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
   }
 
   async function leaveOperation(task: QueueTask, request: LeaveRequest, kind: "leave" | "dispose"): Promise<LeaveResult> {
-    const startedAt = clock.now().getTime()
+    const startedAt = readClockTime(clock, ports.telemetry !== undefined)
     if (!isLive()) return expiredLeave(task.writeDelivered)
     if (!isRecord(request) || !["navigate", "reload", "switch-session", "close", "dispose"].includes(request.intent)) {
       throw new TypeError("Invalid leave intent")
@@ -1366,6 +1459,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       state: { draftVersion: stateForLeave.draftVersion, head, config },
       localRevision,
     })
+    if (!isLive()) return expiredLeave(task.writeDelivered)
     if (isRecord(request.decision) && typeof request.decision.confirmation === "string") {
       let consumed: Awaited<ReturnType<typeof tokenAuthority.consume>>
       try {
@@ -1450,7 +1544,6 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       return enqueue<PreferencesResult>(
         writeDelivered => expiredPreferences(writeDelivered),
         async task => {
-          const startedAt = clock.now().getTime()
           if (!isLive()) return expiredPreferences(task.writeDelivered)
           const validation = validateUserPatch(patch, {
             host: preferenceInput?.host,
@@ -1493,9 +1586,7 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
               error: { code: "editor.preferences-invalid" as const, ...(resolved.error.option ? { option: resolved.error.option } : {}), reason: resolved.error.reason },
             })
           }
-          buildStateSnapshot(false)
           notifyListeners()
-          void startedAt
           return deepFreeze({ ok: true as const, value: resolved.value, diagnostics: resolved.diagnostics })
         },
       )

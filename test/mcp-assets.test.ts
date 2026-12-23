@@ -15,4 +15,6 @@ it("keeps the generated skill module in sync with SKILL.md and validates its fro
   expect(() => parseSkillFrontmatter("---\nname: Bad Name\ndescription: x\n---\n")).toThrow(/name/)
   expect(() => parseSkillFrontmatter("---\nname: valid\ndescription: bad\u0000\n---\n")).toThrow(/description/)
   expect(() => parseSkillFrontmatter("---\nname: valid\ndescription: x\n---\n# body")).not.toThrow()
+  expect(source).not.toContain("with the draft version loaded by the session")
+  expect(source).toMatch(/design_save[^\n]*draft version|the session sends[^\n]*draft version/i)
 })

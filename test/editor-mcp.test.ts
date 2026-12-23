@@ -14,8 +14,16 @@ import {
   registerDesignTools,
 } from "../src/mcp/index.ts"
 import type { DesignMcpServer, SessionLookup, SessionResolution } from "../src/mcp/index.ts"
-import { editorMessages, type DesignToolName, type EditorSession } from "../src/editor/index.ts"
-import { makeEditor, seedDraft, seedPublished } from "./editor-helpers.ts"
+import { editorMessages, DESIGN_COMMANDS, type DesignToolName, type EditorSession } from "../src/editor/index.ts"
+import {
+  allowPolicy,
+  deferred,
+  makeEditor,
+  samplePresets,
+  seedDraft,
+  seedPublished,
+  spyRepository,
+} from "./editor-helpers.ts"
 import { context, capabilities, profiles } from "./fixtures.ts"
 import { referenceManifest, resolveDesign } from "../src/core/index.ts"
 
@@ -56,6 +64,7 @@ interface McpWorld {
   readonly server: McpServer
   readonly lookups: SessionLookup[]
   setActive(resolution: SessionResolution): void
+  setReject(message: string | null): void
   close(): Promise<void>
 }
 
@@ -75,10 +84,12 @@ async function startWorld(options: {
     }, async () => ({ content: [{ type: "text", text: "foreign" }] }))
   }
   let active: SessionResolution = { status: "valid", session: options.session }
+  let rejectMessage: string | null = null
   const lookups: SessionLookup[] = []
   await registerDesignTools(adapter, {
     session: async lookup => {
       lookups.push(lookup)
+      if (rejectMessage !== null) throw new Error(rejectMessage)
       return active
     },
     ...(options.hideDisabled === undefined ? {} : { hideDisabled: options.hideDisabled }),
@@ -95,6 +106,7 @@ async function startWorld(options: {
     server,
     lookups,
     setActive: resolution => { active = resolution },
+    setReject: message => { rejectMessage = message },
     close: async () => { await client.close(); await server.close() },
   }
 }
@@ -288,12 +300,16 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
   })
 
   it("returns exact localized expired and denied results without session reads", async () => {
-    const spyCalls: string[] = []
+    const spy = spyRepository(await seedDraft())
+    const policy = allowPolicy()
     const harness = await makeEditor({
-      repository: await seedDraft(),
+      repository: spy.repository,
+      policy,
       tools: { enabled: ["design_options"] },
       preferences: { host: { locale: "pt-BR" } },
     })
+    spy.calls.length = 0
+    policy.calls.length = 0
     const world = await startWorld({
       session: harness.session,
       messages: editorMessages["pt-BR"],
@@ -309,6 +325,8 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
       expect(disabled.structuredContent).toMatchObject({
         ok: false, command: "design.state", error: { code: "editor.action-disabled" },
       })
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
 
       world.setActive({ status: "expired" })
       const expired = await world.client.callTool({ name: "design_state", arguments: {} })
@@ -319,8 +337,12 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
         command: "design.state",
         error: { code: "editor.session-expired", reason: { writeDelivered: false } },
       })
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
       const expiredList = await world.client.listTools()
       expect(expiredList.tools.map(tool => tool.name)).toEqual(["foreign_tool"])
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
 
       world.setActive({ status: "denied" })
       const denied = await world.client.callTool({ name: "design_state", arguments: {} })
@@ -331,9 +353,53 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
         command: "design.state",
         error: { code: "publication.unauthorized", reason: { action: "draft.read" } },
       })
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
       const deniedList = await world.client.listTools()
       expect(deniedList.tools.map(tool => tool.name)).toEqual(["foreign_tool"])
-      expect(spyCalls).toEqual([])
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
+    } finally {
+      await world.close()
+    }
+  })
+
+  it("maps session lookup rejections to localized denied results without leaking the original message in call and list", async () => {
+    const spy = spyRepository(await seedDraft())
+    const policy = allowPolicy()
+    const harness = await makeEditor({
+      repository: spy.repository,
+      policy,
+      tools: { enabled: ["design_options"] },
+      preferences: { host: { locale: "pt-BR" } },
+    })
+    spy.calls.length = 0
+    policy.calls.length = 0
+    const world = await startWorld({
+      session: harness.session,
+      messages: editorMessages["pt-BR"],
+      hideDisabled: true,
+      foreign: true,
+    })
+    try {
+      const sentinel = "lookup-secret-sentinel-9f2a"
+      world.setReject(sentinel)
+      const call = await world.client.callTool({ name: "design_state", arguments: {} })
+      expect(call.isError).toBe(true)
+      expect(textOf(call)).toBe(editorMessages["pt-BR"]["error.publication.unauthorized"])
+      expect(JSON.stringify(call)).not.toContain(sentinel)
+      expect(call.structuredContent).toEqual({
+        ok: false,
+        command: "design.state",
+        error: { code: "publication.unauthorized", reason: { action: "draft.read" } },
+      })
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
+      const listed = await world.client.listTools()
+      expect(listed.tools.map(tool => tool.name)).toEqual(["foreign_tool"])
+      expect(JSON.stringify(listed)).not.toContain(sentinel)
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
     } finally {
       await world.close()
     }
@@ -341,19 +407,119 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
 
   it("keeps hideDisabled false listing every canonical tool for two sessions with different configurations", async () => {
     const first = await makeEditor({ repository: await seedDraft(), tools: { enabled: ["design_options", "design_publish"], sensitive: { publish: true } } })
-    const second = await makeEditor({ repository: await seedDraft(), tools: { enabled: ["design_state"] } })
+    const spy = spyRepository(await seedDraft())
+    const policy = allowPolicy()
+    const second = await makeEditor({ repository: spy.repository, policy, tools: { enabled: ["design_state"] } })
+    spy.calls.length = 0
+    policy.calls.length = 0
     const world = await startWorld({ session: first.session })
     try {
       const all = await world.client.listTools()
       expect(all.tools.map(tool => tool.name).sort()).toEqual([...DESIGN_TOOL_NAMES].sort())
+      expect(world.lookups).toEqual([])
       world.setActive({ status: "valid", session: second.session })
       const secondResult = await world.client.callTool({ name: "design_publish", arguments: {} })
       expect(secondResult.isError).toBe(true)
       expect(secondResult.structuredContent).toMatchObject({
         ok: false, command: "design.publish", error: { code: "editor.action-disabled" },
       })
+      expect(spy.calls).toEqual([])
+      expect(policy.calls).toEqual([])
       const state = await world.client.callTool({ name: "design_state", arguments: {} })
       expect(state.isError).not.toBe(true)
+      expect(spy.calls).toEqual([])
+    } finally {
+      await world.close()
+    }
+  })
+
+  it("executes all 18 canonical commands through the real SDK 2.6.0 server", async () => {
+    const inputs: Record<string, Record<string, unknown>> = {
+      design_options: {},
+      design_state: {},
+      design_compare: { from: 1, to: "head" },
+      design_revisions: { limit: 5 },
+      design_revision: { number: 1 },
+      design_set_identity: {},
+      design_set_pattern: { pattern: "editorial", version: "1.0.0" },
+      design_set_control: { control: "readingWidth", value: 70 },
+      design_set_section: { section: "notes", variant: "list" },
+      design_reset: {},
+      design_undo: {},
+      design_redo: {},
+      design_reload: { discard: true },
+      design_save: {},
+      design_apply_preset: { preset: { id: "editorial-focus", version: "1.0.0" }, mode: "merge", discard: true },
+      design_publish: {},
+      design_restore: { revision: 1 },
+      design_migrate: {},
+    }
+    const { session } = await makeEditor({ repository: await seedDraft() })
+    const world = await startWorld({ session, hideDisabled: false })
+    try {
+      for (const [index, definition] of DESIGN_COMMANDS.entries()) {
+        const toolName = DESIGN_TOOL_NAMES[index]!
+        const args = { ...inputs[toolName]! }
+        const harness = await makeEditor({
+          repository: await seedDraft(),
+          presets: samplePresets,
+          tools: { enabled: DESIGN_TOOL_NAMES, sensitive: { publish: true, presetReplace: true, restoreReplace: true, migrationLosses: true } },
+        })
+        if (toolName === "design_set_identity") {
+          const config = harness.session.state().config
+          if (!config) throw new Error("expected config")
+          args.identity = { ...config.identity }
+        }
+        world.setActive({ status: "valid", session: harness.session })
+        const result = await world.client.callTool({ name: toolName, arguments: args })
+        const structured = result.structuredContent as { command?: string } | undefined
+        expect(structured, `${toolName} ${JSON.stringify(result)}`).toBeTruthy()
+        expect(structured!.command, toolName).toBe(definition.name)
+        expect(textOf(result).length, toolName).toBeGreaterThan(0)
+      }
+    } finally {
+      await world.close()
+    }
+  })
+
+  it("shares the FIFO queue between editor and MCP on the same session", async () => {
+    const base = await seedDraft()
+    const gate = deferred<void>()
+    let saveStarted = false
+    const repo = {
+      ...base,
+      saveDraft: async (...args: Parameters<typeof base.saveDraft>) => {
+        saveStarted = true
+        await gate.promise
+        return base.saveDraft(...args)
+      },
+    }
+    const { session } = await makeEditor({ repository: repo })
+    const world = await startWorld({ session })
+    try {
+      const editorSave = session.execute("design.save", {})
+      while (!saveStarted) await Promise.resolve()
+      let mcpDone = false
+      const mcpCall = world.client.callTool({ name: "design_set_control", arguments: { control: "readingWidth", value: 70 } })
+        .then(result => { mcpDone = true; return result })
+      await Promise.resolve()
+      await Promise.resolve()
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(mcpDone).toBe(false)
+      gate.resolve()
+      const saved = await editorSave
+      const mcpResult = await mcpCall
+      expect(saved.ok).toBe(true)
+      expect(mcpResult.isError).not.toBe(true)
+      expect(mcpResult.structuredContent).toMatchObject({
+        ok: true, command: "design.setControl",
+        value: { draft: { draftVersion: 2, open: true }, localRevision: 1, dirty: true },
+      })
+      expect(session.state()).toMatchObject({
+        draft: { draftVersion: 2, open: true }, localRevision: 1, dirty: true,
+      })
+      expect(session.state().config?.preferences.editorial?.controls?.readingWidth).toBe(70)
+      expect((await base.draft((await import("./fixtures.ts")).context))?.draftVersion).toBe(2)
     } finally {
       await world.close()
     }

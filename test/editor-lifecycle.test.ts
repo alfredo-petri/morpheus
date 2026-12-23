@@ -32,7 +32,7 @@ function gatedRepository(base: DesignRepository, gate: Promise<void>, onSave?: (
 
 describe("C9/C13: preference updates and queue", () => {
   it("awaits persistUser with the complete normalized user layer before applying preferences", async () => {
-    const persisted: UserPreferenceValues[] = []
+    const persisted: Partial<UserPreferenceValues>[] = []
     const gate = deferred<void>()
     const { session } = await makeEditor({
       repository: await seedDraft(),
@@ -98,7 +98,7 @@ describe("C9/C13: preference updates and queue", () => {
   })
 
   it("serializes updatePreferences, system motion and inherited theme in the same FIFO queue", async () => {
-    const persisted: UserPreferenceValues[] = []
+    const persisted: Partial<UserPreferenceValues>[] = []
     const gate = deferred<void>()
     const { session } = await makeEditor({
       repository: await seedDraft(),

@@ -234,7 +234,7 @@ describe("C9: persisted commands, origins, conflicts and reload", () => {
     expect((await empty.session.execute("design.reload", {})).ok).toBe(true)
     expect(empty.session.state().origin).toBe("empty")
 
-    const withInitial = await makeEditor({ initialConfig: profiles })
+    const withInitial = await makeEditor({ initialConfig: profiles, tools: { sensitive: { publish: true } } })
     expect(await withInitial.session.execute("design.publish", {})).toMatchObject({ ok: false, error: { code: "editor.unsaved-changes" } })
     expect(await withInitial.session.execute("design.applyPreset", { preset: { id: "editorial-focus", version: "1.0.0" }, mode: "merge" }, { discard: true })).toMatchObject({
       ok: false, error: { code: "draft.not-found" },
@@ -268,8 +268,8 @@ describe("C9: persisted commands, origins, conflicts and reload", () => {
       expect(await session.execute("design.restore", { revision: 1 })).toMatchObject({ ok: false, error: { code: "draft.exists" } })
     }
 
-    // head origin: save/applyPreset/restore/migrate reopen a draft; publish fails draft.not-found
-    for (const operation of ["save", "applyPreset", "restore", "migrate"] as const) {
+    // head origin: save/applyPreset/restore reopen a draft; no-op migrate keeps head; publish fails draft.not-found
+    for (const operation of ["save", "applyPreset", "restore"] as const) {
       const { repository } = await seedPublished()
       const { session } = await makeEditor({ repository, presets: samplePresets })
       expect(session.state().origin).toBe("head")
@@ -277,14 +277,24 @@ describe("C9: persisted commands, origins, conflicts and reload", () => {
         ? await session.execute("design.save", {})
         : operation === "applyPreset"
           ? await session.execute("design.applyPreset", { preset: { id: "editorial-focus", version: "1.0.0" }, mode: "merge" })
-          : operation === "restore"
-            ? await session.execute("design.restore", { revision: 1 })
-            : await session.execute("design.migrate", {})
+          : await session.execute("design.restore", { revision: 1 })
       expect(result.ok, operation).toBe(true)
       expect(session.state().origin, operation).toBe("draft")
     }
     {
-      const { session } = await makeEditor({ repository: (await seedPublished()).repository })
+      const { repository } = await seedPublished()
+      const { session } = await makeEditor({ repository })
+      const before = session.state()
+      expect(session.state().origin).toBe("head")
+      expect(await session.execute("design.migrate", {})).toMatchObject({ ok: true })
+      expect(session.state()).toBe(before)
+      expect(session.state().origin).toBe("head")
+    }
+    {
+      const { session } = await makeEditor({
+        repository: (await seedPublished()).repository,
+        tools: { sensitive: { publish: true } },
+      })
       expect(await session.execute("design.publish", {})).toMatchObject({ ok: false, error: { code: "draft.not-found" } })
     }
   })

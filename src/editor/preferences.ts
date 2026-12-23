@@ -461,6 +461,7 @@ export function extractValidUserLayer(raw: unknown, lockedOptions: readonly Edit
   if (!result.ok) return {}
   const values: Partial<Record<EditorPreferenceKey, unknown>> = {}
   for (const key of USER_EDITABLE_KEYS) {
+    if (lockedOptions.includes(key)) continue
     if (result.values[key] !== undefined) values[key] = result.values[key]
   }
   return values as Partial<UserPreferenceValues>
@@ -479,7 +480,7 @@ export function validateUserPatch(
     readonly inheritedTheme?: "light" | "dark"
     readonly labels?: HostManifestLabels
   },
-): { readonly ok: true; readonly patch: Partial<UserPreferenceValues>; readonly user: UserPreferenceValues } | { readonly ok: false; readonly option?: EditorPreferenceKey; readonly reason: Readonly<Record<string, unknown>> } {
+): { readonly ok: true; readonly patch: Partial<UserPreferenceValues>; readonly user: Partial<UserPreferenceValues> } | { readonly ok: false; readonly option?: EditorPreferenceKey; readonly reason: Readonly<Record<string, unknown>> } {
   if (!isRecord(patch)) return { ok: false, reason: { layer: "user", issue: "layer-invalid" } }
   const locked = inspectLocked(context.lockedOptions)
   if (!locked) return { ok: false, reason: { layer: "user", issue: "locked-options" } }
@@ -512,16 +513,26 @@ export function validateUserPatch(
     return { ok: false, ...(current.error.option ? { option: current.error.option } : {}), reason: current.error.reason }
   }
 
-  // Build the complete normalized user layer: current resolved values, then the patch.
+  // Build the normalized user layer for the unlocked keys: current resolved values, the
+  // session's user layer and then the patch. Locked keys belong to host/organization layers
+  // and are never synthesized into the user layer or handed to persistUser.
+  const lockedKeys = new Set(locked)
   const baseUser: Record<string, unknown> = {}
-  for (const key of USER_EDITABLE_KEYS) baseUser[key] = current.value.values[key]
+  for (const key of USER_EDITABLE_KEYS) {
+    if (lockedKeys.has(key)) continue
+    baseUser[key] = current.value.values[key]
+  }
   if (isRecord(context.user)) {
     for (const key of USER_EDITABLE_KEYS) {
+      if (lockedKeys.has(key)) continue
       if (Object.hasOwn(context.user, key)) baseUser[key] = context.user[key]
     }
   }
-  for (const [key, value] of Object.entries(clean)) baseUser[key] = value
-  const normalizedUser = baseUser as UserPreferenceValues
+  for (const [key, value] of Object.entries(clean)) {
+    if (lockedKeys.has(key as EditorPreferenceKey)) continue
+    baseUser[key] = value
+  }
+  const normalizedUser = baseUser as Partial<UserPreferenceValues>
   const accepted = resolveEditorPreferences({
     host: context.host,
     ...(context.organization === undefined ? {} : { organization: context.organization }),

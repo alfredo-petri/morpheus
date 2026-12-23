@@ -36,7 +36,7 @@ export declare function validateUserPatch(patch: unknown, context: {
 }): {
     readonly ok: true;
     readonly patch: Partial<UserPreferenceValues>;
-    readonly user: UserPreferenceValues;
+    readonly user: Partial<UserPreferenceValues>;
 } | {
     readonly ok: false;
     readonly option?: EditorPreferenceKey;

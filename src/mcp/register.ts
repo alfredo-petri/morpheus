@@ -9,6 +9,7 @@ import type {
   DesignToolSummary,
   RegisterDesignToolsOptions,
   SessionLookup,
+  SessionResolution,
   ToolDiscoveryFilter,
   ToolResult,
 } from "./types.ts"
@@ -44,6 +45,15 @@ function resolutionFailure(command: EditorCommand, status: "expired" | "denied",
   }
 }
 
+/** A host session lookup failure is treated like a denial and never echoes the original message. */
+async function resolveSession(options: RegisterDesignToolsOptions, lookup: SessionLookup): Promise<SessionResolution> {
+  try {
+    return await options.session(lookup)
+  } catch {
+    return { status: "denied" }
+  }
+}
+
 /** Visible canonical names for discovery; shared catalog logic, never reads storage. */
 function visibleNames(catalog: ToolCatalog): Set<string> {
   return new Set(catalog.entries.filter(entry => entry.variants.some(variant => variant.available)).map(entry => entry.name as string))
@@ -73,7 +83,7 @@ export async function registerDesignTools(server: DesignMcpServer, options: Regi
         ...(extra?.authInfo === undefined ? {} : { authInfo: extra.authInfo }),
         ...(extra?.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
       }
-      const resolution = await options.session(lookup)
+      const resolution = await resolveSession(options, lookup)
       if (resolution.status !== "valid") return resolutionFailure(canonical, resolution.status, fallbackMessages)
       const parsed = envelopeFromArgs(args)
       if (!parsed.ok) {
@@ -97,7 +107,7 @@ export async function registerDesignTools(server: DesignMcpServer, options: Regi
         ...(request.authInfo === undefined ? {} : { authInfo: request.authInfo }),
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
       }
-      const resolution = await options.session(lookup)
+      const resolution = await resolveSession(options, lookup)
       if (resolution.status !== "valid") return toolNames.filter(name => !CANONICAL.has(name))
       const visible = visibleNames(resolution.session.toolCatalog())
       return toolNames.filter(name => !CANONICAL.has(name) || visible.has(name))

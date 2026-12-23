@@ -62,3 +62,28 @@ it("enforces the documented command, envelope, error and preference types", () =
   }
   expect(disposeChecks).toBeDefined()
 })
+it("covers every emitted telemetry reason code in TelemetryReason without casts", () => {
+  const codes: readonly TelemetryReason[] = [
+    "schema.invalid", "schema.unsupported-version", "context.invalid", "context.mismatch",
+    "manifest.invalid", "capabilities.invalid", "pattern.unknown", "pattern.version-mismatch",
+    "control.unknown", "control.invalid", "constraint.violated", "section.unknown",
+    "variant.not-allowed", "variant.unsupported", "hybrid.cycle", "identity.incompatible",
+    "font.unavailable", "contrast.insufficient",
+    "migration.required", "migration.unavailable", "migration.ambiguous", "migration.loss-unconfirmed",
+    "preset.unknown", "preset.version-mismatch", "preset.pattern-version-mismatch", "preset.invalid",
+    "publication.unauthorized", "publication.conflict", "publication.invalid", "publication.unchanged",
+    "publication.context-mismatch", "draft.conflict", "draft.not-found", "draft.exists", "revision.not-found",
+    "editor.invalid-command", "editor.action-disabled", "editor.confirmation-required",
+    "editor.confirmation-stale", "editor.confirmation-expired", "editor.confirmation-reused",
+    "editor.session-expired", "editor.load-failed", "editor.preferences-invalid",
+    "editor.config-invalid", "editor.nothing-to-undo", "editor.nothing-to-redo",
+    "editor.unsaved-changes", "editor.infrastructure-failed",
+    "logout", "revocation", "shutdown",
+  ]
+  // Every code emitted by a command must be assignable to TelemetryReason.
+  const sample: TelemetryReason = codes[0]!
+  expect(sample).toBe("schema.invalid")
+  // @ts-expect-error arbitrary free text is not a telemetry reason
+  const invalid: TelemetryReason = "some free text"
+  expect(invalid).toBeDefined()
+})

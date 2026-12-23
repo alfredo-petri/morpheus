@@ -436,6 +436,8 @@ export function extractValidUserLayer(raw, lockedOptions) {
         return {};
     const values = {};
     for (const key of USER_EDITABLE_KEYS) {
+        if (lockedOptions.includes(key))
+            continue;
         if (result.values[key] !== undefined)
             values[key] = result.values[key];
     }
@@ -480,18 +482,29 @@ export function validateUserPatch(patch, context) {
             return { ok: false, reason: current.error.reason };
         return { ok: false, ...(current.error.option ? { option: current.error.option } : {}), reason: current.error.reason };
     }
-    // Build the complete normalized user layer: current resolved values, then the patch.
+    // Build the normalized user layer for the unlocked keys: current resolved values, the
+    // session's user layer and then the patch. Locked keys belong to host/organization layers
+    // and are never synthesized into the user layer or handed to persistUser.
+    const lockedKeys = new Set(locked);
     const baseUser = {};
-    for (const key of USER_EDITABLE_KEYS)
+    for (const key of USER_EDITABLE_KEYS) {
+        if (lockedKeys.has(key))
+            continue;
         baseUser[key] = current.value.values[key];
+    }
     if (isRecord(context.user)) {
         for (const key of USER_EDITABLE_KEYS) {
+            if (lockedKeys.has(key))
+                continue;
             if (Object.hasOwn(context.user, key))
                 baseUser[key] = context.user[key];
         }
     }
-    for (const [key, value] of Object.entries(clean))
+    for (const [key, value] of Object.entries(clean)) {
+        if (lockedKeys.has(key))
+            continue;
         baseUser[key] = value;
+    }
     const normalizedUser = baseUser;
     const accepted = resolveEditorPreferences({
         host: context.host,

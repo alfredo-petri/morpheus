@@ -28,6 +28,15 @@ function resolutionFailure(command, status, messages) {
         isError: true,
     };
 }
+/** A host session lookup failure is treated like a denial and never echoes the original message. */
+async function resolveSession(options, lookup) {
+    try {
+        return await options.session(lookup);
+    }
+    catch {
+        return { status: "denied" };
+    }
+}
 /** Visible canonical names for discovery; shared catalog logic, never reads storage. */
 function visibleNames(catalog) {
     return new Set(catalog.entries.filter(entry => entry.variants.some(variant => variant.available)).map(entry => entry.name));
@@ -57,7 +66,7 @@ export async function registerDesignTools(server, options) {
                 ...(extra?.authInfo === undefined ? {} : { authInfo: extra.authInfo }),
                 ...(extra?.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
             };
-            const resolution = await options.session(lookup);
+            const resolution = await resolveSession(options, lookup);
             if (resolution.status !== "valid")
                 return resolutionFailure(canonical, resolution.status, fallbackMessages);
             const parsed = envelopeFromArgs(args);
@@ -81,7 +90,7 @@ export async function registerDesignTools(server, options) {
                 ...(request.authInfo === undefined ? {} : { authInfo: request.authInfo }),
                 ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
             };
-            const resolution = await options.session(lookup);
+            const resolution = await resolveSession(options, lookup);
             if (resolution.status !== "valid")
                 return toolNames.filter(name => !CANONICAL.has(name));
             const visible = visibleNames(resolution.session.toolCatalog());
