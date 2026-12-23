@@ -640,6 +640,14 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
 
 describe("C12: skill source, generated module and real Skills extension", () => {
   const root = join(import.meta.dirname, "..")
+  it("documents confirmation approval, unexpected-result sessions, state before reload and opaque actor in the skill", () => {
+    const source = readFileSync(join(root, "src/mcp/skills/morpheus-design/SKILL.md"), "utf8")
+    expect(source).toMatch(/show[^\n]*summary[^\n]*approval/i)
+    expect(source).toMatch(/unexpected-result[^\n]*new session/i)
+    expect(source).toMatch(/design_state[^\n]*before[^\n]*design_reload/i)
+    expect(source).toMatch(/actor[^\n]*opaque identifier[^\n]*never[^\n]*(name|e-mail)/i)
+    expect(readFileSync(join(root, "docs/design-mcp.md"), "utf8")).toMatch(/actor[^\n]*opaque identifier[^\n]*(name|e-mail)/i)
+  })
   it("keeps designSkill content identical to SKILL.md and the copied dist asset", () => {
     const source = readFileSync(join(root, "src/mcp/skills/morpheus-design/SKILL.md"), "utf8")
     expect(designSkill.name).toBe("morpheus-design")
