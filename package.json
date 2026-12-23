@@ -1,6 +1,6 @@
 {
   "name": "@alfredo-petri/morpheus",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter and read-only MCP documentation server",
   "license": "MIT",
   "private": true,

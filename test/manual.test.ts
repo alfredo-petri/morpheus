@@ -3,6 +3,8 @@ import { marked, type Tokens } from "marked"
 import { expect, it } from "vitest"
 import { ERROR_CODES, MIGRATION_ERROR_CODES, PRESET_ERROR_CODES, resolveDesign } from "../src/core/index.ts"
 import { PUBLICATION_ACTIONS, PUBLICATION_ERROR_CODES } from "../src/publication/index.ts"
+import { DESIGN_COMMANDS, EDITOR_ERROR_CODES, type EditorPreferenceKey } from "../src/editor/index.ts"
+import { DESIGN_TOOL_NAMES } from "../src/mcp/index.ts"
 import { toCssVariables } from "../src/css/index.ts"
 import { input, profiles } from "./fixtures.ts"
 
@@ -109,4 +111,30 @@ it("documents empty-schema recovery including triggers, constraints, types and t
   expect(guide).toContain("pg_type")
   expect(guide).toContain("design_outbox_sequence_seq")
   expect(guide).not.toContain("DROP SCHEMA morpheus CASCADE")
+})
+
+it("documents the headless editor guide, tables and example verbatim and runs it (C20)", async () => {
+  const code = section("docs/editor.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/editor.ts"))
+  await expect(import("../examples/editor.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(editor.md)")
+  expect(firstColumn(section("docs/editor.md", "Error codes")).sort()).toEqual([...EDITOR_ERROR_CODES].sort())
+  expect(firstColumn(section("docs/editor.md", "Commands")).sort()).toEqual(DESIGN_COMMANDS.map(definition => definition.name).sort())
+  const preferenceKeys: EditorPreferenceKey[] = [
+    "locale", "theme", "motion", "editorDensity", "editorPanel", "previewWidths", "previewTheme",
+    "previewMotion", "previewDefaultWidth", "previewCompare", "historyDepth", "undoAfterSave", "leaveWithUnsaved",
+  ]
+  expect(firstColumn(section("docs/editor.md", "Preferences")).filter(value => preferenceKeys.includes(value as EditorPreferenceKey)).sort()).toEqual(preferenceKeys.sort())
+})
+
+it("documents the design MCP guide, tool table, skill and example verbatim and runs it (C20)", async () => {
+  const code = section("docs/design-mcp.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/design-mcp.ts"))
+  await expect(import("../examples/design-mcp.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(design-mcp.md)")
+  expect(firstColumn(section("docs/design-mcp.md", "Tool list")).sort()).toEqual([...DESIGN_TOOL_NAMES].sort())
+  expect(read("docs/design-mcp.md")).toContain("dist/skills/morpheus-design/SKILL.md")
+  expect(read("docs/design-mcp.md")).toContain("SkillCatalog.reload()")
 })

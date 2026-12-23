@@ -11,7 +11,7 @@
 | Alterar o núcleo de design | [Spec 002](../specs/002-design-core.md) | Aprovada (D-002) e implementada: resolução, tokens, padrões e adapter CSS |
 | Projetar publicação, presets ou migração | [Spec 003](../specs/003-design-publication.md) | Aprovada; M2a na 0.3.0, M2b na 0.4.0: Parte 0 da 0.2.0, portas de publicação, concorrência e isolamento |
 | Alterar comparação, `effective`, `restoredFrom` ou páginas da porta | [Spec 004](../specs/004-design-follow-ups.md) | Vigente: emenda à 003 com as decisões da issue #4 (D-024) e os seguimentos da #6; aprovada e publicada na 0.5.0 (`fb805f5`) |
-| Projetar editor, prévia, adapters React, Astro e Tailwind ou MCP de design | [Spec 005](../specs/005-editor-adapters.md) | M3a (0.7.0) aprovada pelo proprietário em 2026-12-22 e em implementação; M3b (0.8.0) e M3c (0.9.0) aguardam a próxima revisão |
+| Projetar editor, prévia, adapters React, Astro e Tailwind ou MCP de design | [Spec 005](../specs/005-editor-adapters.md) | M3a (0.7.0) e M3b (0.8.0) implementadas; M3c (0.9.0) aguarda a próxima revisão |
 | Orientar consumidores | [Manual](../docs/INDEX.md) | Uso, contrato público e migração para a 0.6.0 |
 | Conferir compatibilidade | [Histórico](../CHANGELOG.md) | Versões entregues |
 | Entender o produto | [README](../README.md) | Escopo atual e início rápido |

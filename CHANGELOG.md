@@ -1,5 +1,11 @@
 # Releases
 
+## 0.8.0 — 2026-12-23
+
+### Minor Changes
+
+- Add the 0.8.0 headless editor and design MCP contract (spec 005 M3b): `./editor` exports `designOptions`, `DESIGN_COMMANDS`, `createEditorSession`, `resolveEditorPreferences`, `editorMessages`, `formatDesignError` and `EDITOR_ERROR_CODES` with frozen snapshots, layered preferences, session/FIFO lifecycle, local history, persisted commands, conflicts, reload, presets, restore, session-only migrations, confirmation tokens (session and HMAC with `ConfirmationStore`), typed infrastructure failures without exception messages, and the new `editor.infrastructure-failed` code. `./mcp` exports `registerDesignTools`, `designToolDefinitions`, `DESIGN_TOOL_CATALOG`, `DESIGN_TOOL_NAMES`, `designSkill` and `DesignToolRegistrationError`, with generated `src/mcp/skill.generated.ts` and the distributed `dist/skills/morpheus-design/SKILL.md` asset, validated against `@modelcontextprotocol/server` 2.6.0 and 2.5.0. Add the English `editor.md` and `design-mcp.md` guides and executable examples; existing core, CSS, publication, PostgreSQL and rendering contracts are preserved.
+
 ## 0.7.0 — 2026-12-22
 
 ### Minor Changes

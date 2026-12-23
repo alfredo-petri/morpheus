@@ -21,6 +21,8 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
   "examples/publication.ts": "DesignRevisionPublished example-org/public #3",
   "examples/postgres.ts": "published revision 1 on PostgreSQL; 1 event delivered",
   "examples/rendering.ts": "rendering example: #0001ff -> #0001ff",
+  "examples/editor.ts": "editor example: published revision 1 with confirmation",
+  "examples/design-mcp.ts": "design-mcp example: 18 tools, skill morpheus-design",
 }
 
 /** Compiled files behind every `exports` entry; they must be in the tagged tree and the installation. */

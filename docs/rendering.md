@@ -1,11 +1,11 @@
 # Rendering adapters: CSS, Tailwind, React and Astro
 
-Available since v0.7.0. This guide covers the host-facing rendering layer: converting brand hex colors, generating a host-scoped stylesheet from a resolution, deriving surface attributes, mapping section variants to static Tailwind classes, and applying a resolution in React or Astro without a theme or motion flash. The editor, preview, MCP design tools and React editor components remain planned for later releases.
+Available since v0.7.0. This guide covers the host-facing rendering layer: converting brand hex colors, generating a host-scoped stylesheet from a resolution, deriving surface attributes, mapping section variants to static Tailwind classes, and applying a resolution in React or Astro without a theme or motion flash. The headless editor session and MCP design tools shipped since v0.8.0 ([editor guide](editor.md), [design MCP](design-mcp.md)); the React editor components and preview remain planned for v0.9.0.
 
 ## Installation
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.7.0'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.0'
 ```
 
 The package still has five production packages. `react` and `react-dom` are optional peers in `^18.2.0 || ^19.0.0`; use `./react` with React 18 or 19 installed by the host, and install `@types/react` and `@types/react-dom` in TypeScript hosts. `./core`, `./css` and `./tailwind` do not depend on React; `./astro` is for Astro frontmatter in Node. The public browser budget is verified in `pnpm test:bundle`: `./css` ≤ 4 kB, `./tailwind` ≤ 0.5 kB, `./react` ≤ 1.5 kB and the public total ≤ 6 kB gzip, with `zod` external and reported separately.
