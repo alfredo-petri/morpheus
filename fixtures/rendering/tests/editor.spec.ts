@@ -233,6 +233,35 @@ test("preview targets working and published, structural POST, widths and system 
   })
 })
 
+test("the confirmation dialog traps focus, ignores the backdrop, blocks undo shortcuts and returns focus (round 1 items 4 and 8)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host)
+    await page.getByRole("group", { name: "Preview effects" }).getByLabel("Off").click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.controls?.previewEffects)).toBe("off")
+    await page.getByRole("button", { name: "Save" }).click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().dirty)).toBe(false)
+    const publish = page.getByRole("button", { name: "Publish" })
+    await publish.focus()
+    await publish.click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toBeVisible()
+    // Clicking the backdrop must not focus behind the dialog nor close it.
+    await page.locator(".me-dialog-backdrop").click({ position: { x: 4, y: 4 } })
+    await expect(dialog).toBeVisible()
+    expect(await page.evaluate(() => document.activeElement?.closest('[role="dialog"], dialog') !== null)).toBe(true)
+    await page.keyboard.press("Control+z")
+    expect(await page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.controls?.previewEffects)).toBe("off")
+    for (const key of ["Tab", "Tab", "Shift+Tab", "Tab"]) {
+      await page.keyboard.press(key)
+      expect(await page.evaluate(() => document.activeElement?.closest('[role="dialog"], dialog') !== null)).toBe(true)
+    }
+    await page.keyboard.press("Escape")
+    await expect(dialog).toBeHidden()
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe("Publish")
+  })
+})
+
 test("a published initial target receives no structural POST and returning to working shows the current state (round 1 item 11)", async ({ browser }) => {
   await withHost(browser, {}, async ({ host, page, signIn }) => {
     await signIn()

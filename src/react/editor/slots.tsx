@@ -30,9 +30,9 @@ export function EditorButton(props: EditorSlotProps) {
 
 /** Native accessible dialog slot; the overlay, focus trap and focus return live in DesignEditor. */
 export function EditorDialog(props: EditorSlotProps) {
-  if (!props.open) return null
   const titleId = useId()
   const descId = useId()
+  if (!props.open) return null
   return (
     <dialog open aria-modal="true" aria-labelledby={props.label ? titleId : undefined} aria-describedby={props.description ? descId : undefined}>
       {props.label ? <h2 id={titleId}>{props.label}</h2> : null}

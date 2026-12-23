@@ -11,7 +11,7 @@ import {
   createEditorSession, type EditorSession, type EditorSessionPorts, type HostManifestLabels,
 } from "@alfredo-petri/morpheus/editor"
 import type { EditorPreviewBinding, PreviewUpdate } from "@alfredo-petri/morpheus/preview"
-import { DesignEditor, PreviewFrame, choosePreviewTarget, validateEditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
+import { DesignEditor, EditorDialog, PreviewFrame, choosePreviewTarget, validateEditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
 import { capabilities, context, profiles, withActive } from "./fixtures.ts"
 
 const EDITOR = "https://editor.example.com:5173"
@@ -467,6 +467,70 @@ describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(session.state().dirty).toBe(true)
     expect(session.state().config?.activePattern).toBe("editorial")
+  })
+})
+
+describe("dialog slots, focus trap and shortcuts (round 1 items 2, 4 and 8)", () => {
+  it("keeps hook order in EditorDialog when open toggles false, true and false", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    const view = render(createElement(EditorDialog, { open: false, label: "Title", description: "Description" }))
+    expect(view.container.querySelector("dialog")).toBeNull()
+    view.rerender(createElement(EditorDialog, { open: true, label: "Title", description: "Description" }))
+    expect(view.container.querySelector("dialog")).toBeTruthy()
+    view.rerender(createElement(EditorDialog, { open: false, label: "Title", description: "Description" }))
+    expect(view.container.querySelector("dialog")).toBeNull()
+    expect(consoleError).not.toHaveBeenCalled()
+  })
+
+  it("traps focus in the dialog from any focus, ignores the backdrop and closes with Escape returning focus", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true, tools: { sensitive: { publish: true } } })
+    const view = await renderEditor(session)
+    const publish = button(view.container, "Publish")
+    act(() => { publish.focus() })
+    fireEvent.click(publish)
+    const dialog = await screen.findByRole("dialog")
+    const backdrop = view.container.querySelector<HTMLElement>(".me-dialog-backdrop")!
+    fireEvent.pointerDown(backdrop)
+    fireEvent.mouseDown(backdrop)
+    fireEvent.click(backdrop)
+    expect(screen.queryByRole("dialog")).not.toBeNull()
+    expect(view.container.querySelector("[inert]")).toBeTruthy()
+    const active = document.activeElement as HTMLElement | null
+    active?.blur()
+    expect(dialog.contains(document.activeElement)).toBe(false)
+    fireEvent.keyDown(document.body, { key: "Tab" })
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
+    fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true })
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" })
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(document.activeElement).toBe(publish)
+  })
+
+  it("does not undo or redo behind an open dialog with Ctrl/Cmd+Z", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true, tools: { sensitive: { publish: true } } })
+    const view = await renderEditor(session)
+    const motion = screen.getByRole("group", { name: "Motion" })
+    fireEvent.click(within(motion).getByLabelText("None"))
+    await waitFor(() => expect(session.state().config?.preferences.editorial?.controls?.motion).toBe("none"))
+    fireEvent.click(button(view.container, "Save"))
+    await waitFor(() => expect(session.state().dirty).toBe(false))
+    expect(session.state().canUndo).toBe(true)
+    fireEvent.click(button(view.container, "Publish"))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toBeTruthy()
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : document.body
+    fireEvent.keyDown(focused, { key: "z", ctrlKey: true })
+    await act(async () => { await Promise.resolve() })
+    expect(session.state().config?.preferences.editorial?.controls?.motion).toBe("none")
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    const save = button(view.container, "Save")
+    act(() => { save.focus() })
+    fireEvent.keyDown(save, { key: "z", ctrlKey: true })
+    await waitFor(() => expect(session.state().config?.preferences.editorial?.controls?.motion).not.toBe("none"))
   })
 })
 

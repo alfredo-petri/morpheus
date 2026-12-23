@@ -1,7 +1,7 @@
 import {
   useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from "react"
-import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react"
+import type { ReactElement } from "react"
 import type { DesignConfig, DesignChange, Identity } from "../../core/types.ts"
 import { diffDesign } from "../../core/diff.ts"
 import { fromSrgbHex, toSrgbHex } from "../../core/color.ts"
@@ -178,6 +178,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const actionBarRef = useRef<HTMLDivElement | null>(null)
   const chromeRef = useRef<HTMLDivElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const dialogOpenerRef = useRef<HTMLElement | null>(null)
   const lastFocusRef = useRef<HTMLElement | null>(null)
@@ -391,11 +392,85 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     }).catch(() => setPreviewError({ code: "preview.timeout" }))
   }, [structural])
 
+  // The editor content behind a modal dialog is inert and hidden from assistive technology.
+  useBrowserLayoutEffect(() => {
+    const content = contentRef.current
+    if (!content) return
+    if (dialog) {
+      content.setAttribute("inert", "")
+      content.setAttribute("aria-hidden", "true")
+    } else {
+      content.removeAttribute("inert")
+      content.removeAttribute("aria-hidden")
+    }
+    return () => {
+      content.removeAttribute("inert")
+      content.removeAttribute("aria-hidden")
+    }
+  }, [dialog])
+
+  // Modal dialog: trap Tab/Shift+Tab from any focus point and close with Escape anywhere in the document.
   useBrowserLayoutEffect(() => {
     if (!dialog) return
     const scope = dialogRef.current
     focusFirst(scope)
-    return () => {}
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        event.stopPropagation()
+        void closeDialog(dialog.kind, "cancel")
+        return
+      }
+      if (event.key !== "Tab") return
+      const items = focusableInside(scope)
+      if (items.length === 0) {
+        event.preventDefault()
+        scope?.focus()
+        return
+      }
+      const first = items[0]!
+      const last = items[items.length - 1]!
+      const active = scope?.ownerDocument.activeElement
+      if (!scope?.contains(active ?? null)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    const outsidePointer = (event: Event) => {
+      const current = dialogRef.current
+      if (!current) return
+      const target = event.target
+      if (target instanceof Node && !current.contains(target)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    const keepFocusInside = (event: FocusEvent) => {
+      if (dialogStateRef.current === null) return
+      const current = dialogRef.current
+      if (!current) return
+      const target = event.relatedTarget
+      if (target instanceof Node && current.contains(target)) return
+      const active = current.ownerDocument.activeElement
+      if (active instanceof Node && current.contains(active) && active !== current) return
+      focusFirst(current)
+    }
+    document.addEventListener("keydown", onKey, true)
+    document.addEventListener("pointerdown", outsidePointer, true)
+    document.addEventListener("mousedown", outsidePointer, true)
+    document.addEventListener("focusout", keepFocusInside, true)
+    return () => {
+      document.removeEventListener("keydown", onKey, true)
+      document.removeEventListener("pointerdown", outsidePointer, true)
+      document.removeEventListener("mousedown", outsidePointer, true)
+      document.removeEventListener("focusout", keepFocusInside, true)
+    }
   }, [dialog])
 
   // Restore focus to the element that opened the dialog when it closes.
@@ -822,33 +897,6 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     </div>
   ) : null
 
-  const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault()
-      event.stopPropagation()
-      if (dialog) void closeDialog(dialog.kind, "cancel")
-      return
-    }
-    if (event.key === "Tab") {
-      const items = focusableInside(dialogRef.current)
-      if (items.length === 0) {
-        event.preventDefault()
-        dialogRef.current?.focus()
-        return
-      }
-      const first = items[0]!
-      const last = items[items.length - 1]!
-      const active = dialogRef.current?.ownerDocument.activeElement
-      if (event.shiftKey && (active === first || !dialogRef.current?.contains(active ?? null))) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-  }
-
   const displayError = error ?? optionsError
   const errorText = displayError
     ? (displayError.errors && displayError.errors.length > 0
@@ -868,8 +916,13 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const previewTargetChoice = binding ? choosePreviewTarget(binding, previewMode, currentPathRef.current) : null
 
   const dialogComponent = dialog ? (
-    <div className="me-dialog-backdrop">
-      <div ref={dialogRef} tabIndex={-1} onKeyDown={onDialogKeyDown}>
+    <div
+      className="me-dialog-backdrop"
+      onPointerDown={event => { if (event.target === event.currentTarget) event.preventDefault() }}
+      onMouseDown={event => { if (event.target === event.currentTarget) event.preventDefault() }}
+      onClick={event => { if (event.target === event.currentTarget) event.stopPropagation() }}
+    >
+      <div ref={dialogRef} tabIndex={-1}>
         <DialogSlot
           label={dialogTitle}
           description={dialogDescription}
@@ -905,6 +958,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         if (event.target instanceof HTMLElement) lastFocusRef.current = event.target
       }}
       onKeyDown={event => {
+        if (dialogStateRef.current !== null) return
         if (!(event.ctrlKey || event.metaKey) || event.altKey) return
         if (isTextEntry(event.target)) return
         const key = event.key.toLowerCase()
@@ -915,7 +969,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       }}
     >
       <style dangerouslySetInnerHTML={{ __html: css }} />
-      <header>
+      <div ref={contentRef}>
+        <header>
         {chrome ? (
           <div ref={chromeRef} className="me-chrome">
             {chrome({ requestLeave: requestLeaveApi, published: published ?? null })}
@@ -1244,6 +1299,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             onHost={handleHost}
           />
         </aside>
+      </div>
       </div>
 
       {dialogComponent}

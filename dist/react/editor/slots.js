@@ -16,10 +16,10 @@ export function EditorButton(props) {
 }
 /** Native accessible dialog slot; the overlay, focus trap and focus return live in DesignEditor. */
 export function EditorDialog(props) {
-    if (!props.open)
-        return null;
     const titleId = useId();
     const descId = useId();
+    if (!props.open)
+        return null;
     return (_jsxs("dialog", { open: true, "aria-modal": "true", "aria-labelledby": props.label ? titleId : undefined, "aria-describedby": props.description ? descId : undefined, children: [props.label ? _jsx("h2", { id: titleId, children: props.label }) : null, props.description ? _jsx("p", { id: descId, children: props.description }) : null, props.children] }));
 }
 /** Native radio group slot: a disabled option stays focusable with its reason in `aria-describedby`. */

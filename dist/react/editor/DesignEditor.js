@@ -114,6 +114,7 @@ export function DesignEditor(props) {
     const rootRef = useRef(null);
     const actionBarRef = useRef(null);
     const chromeRef = useRef(null);
+    const contentRef = useRef(null);
     const dialogRef = useRef(null);
     const dialogOpenerRef = useRef(null);
     const lastFocusRef = useRef(null);
@@ -333,12 +334,95 @@ export function DesignEditor(props) {
                 setPreviewError(null);
         }).catch(() => setPreviewError({ code: "preview.timeout" }));
     }, [structural]);
+    // The editor content behind a modal dialog is inert and hidden from assistive technology.
+    useBrowserLayoutEffect(() => {
+        const content = contentRef.current;
+        if (!content)
+            return;
+        if (dialog) {
+            content.setAttribute("inert", "");
+            content.setAttribute("aria-hidden", "true");
+        }
+        else {
+            content.removeAttribute("inert");
+            content.removeAttribute("aria-hidden");
+        }
+        return () => {
+            content.removeAttribute("inert");
+            content.removeAttribute("aria-hidden");
+        };
+    }, [dialog]);
+    // Modal dialog: trap Tab/Shift+Tab from any focus point and close with Escape anywhere in the document.
     useBrowserLayoutEffect(() => {
         if (!dialog)
             return;
         const scope = dialogRef.current;
         focusFirst(scope);
-        return () => { };
+        const onKey = (event) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                void closeDialog(dialog.kind, "cancel");
+                return;
+            }
+            if (event.key !== "Tab")
+                return;
+            const items = focusableInside(scope);
+            if (items.length === 0) {
+                event.preventDefault();
+                scope?.focus();
+                return;
+            }
+            const first = items[0];
+            const last = items[items.length - 1];
+            const active = scope?.ownerDocument.activeElement;
+            if (!scope?.contains(active ?? null)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            }
+            else if (event.shiftKey && active === first) {
+                event.preventDefault();
+                last.focus();
+            }
+            else if (!event.shiftKey && active === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        };
+        const outsidePointer = (event) => {
+            const current = dialogRef.current;
+            if (!current)
+                return;
+            const target = event.target;
+            if (target instanceof Node && !current.contains(target)) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        };
+        const keepFocusInside = (event) => {
+            if (dialogStateRef.current === null)
+                return;
+            const current = dialogRef.current;
+            if (!current)
+                return;
+            const target = event.relatedTarget;
+            if (target instanceof Node && current.contains(target))
+                return;
+            const active = current.ownerDocument.activeElement;
+            if (active instanceof Node && current.contains(active) && active !== current)
+                return;
+            focusFirst(current);
+        };
+        document.addEventListener("keydown", onKey, true);
+        document.addEventListener("pointerdown", outsidePointer, true);
+        document.addEventListener("mousedown", outsidePointer, true);
+        document.addEventListener("focusout", keepFocusInside, true);
+        return () => {
+            document.removeEventListener("keydown", onKey, true);
+            document.removeEventListener("pointerdown", outsidePointer, true);
+            document.removeEventListener("mousedown", outsidePointer, true);
+            document.removeEventListener("focusout", keepFocusInside, true);
+        };
     }, [dialog]);
     // Restore focus to the element that opened the dialog when it closes.
     const wasDialogRef = useRef(false);
@@ -676,34 +760,6 @@ export function DesignEditor(props) {
                 ? t("ui.leave.description")
                 : undefined;
     const dialogChildren = dialog ? (_jsxs("div", { className: "me-stack", children: [summary ? (_jsxs("dl", { children: [_jsx("dt", { children: t("ui.summary.command") }), _jsx("dd", { children: commandLabel(messages, summary.command) }), _jsx("dt", { children: t("ui.summary.draftVersion") }), _jsx("dd", { children: summary.draftVersion ?? "—" }), _jsx("dt", { children: t("ui.summary.head") }), _jsx("dd", { children: summary.head ?? "—" }), summary.changes ? (_jsxs(_Fragment, { children: [_jsx("dt", { children: t("ui.summary.changes") }), _jsx("dd", { children: summary.changes.length === 0 ? t("ui.summary.noChanges") : (_jsx("ul", { children: renderChangeList(messages, summary.changes).map((line, index) => _jsx("li", { children: line }, index)) })) })] })) : null, summary.changesError ? (_jsxs(_Fragment, { children: [_jsx("dt", { children: t("ui.summary.changesError") }), _jsx("dd", { children: errorMessage(messages, summary.changesError.code) })] })) : null, summary.losses ? (_jsxs(_Fragment, { children: [_jsx("dt", { children: t("ui.summary.losses") }), _jsx("dd", { children: _jsx("ul", { children: summary.losses.map((loss, index) => (_jsx("li", { children: `${patternLabel(messages, preferences.labels, loss.pattern)} · ${loss.pattern}/${loss.profile} ${loss.kind} ${loss.id} = ${String(loss.value)}` }, index))) }) })] })) : null] })) : null, dialog.kind === "leave" && dialog.state.changes.length > 0 ? (_jsx("ul", { children: renderChangeList(messages, dialog.state.changes).map((line, index) => _jsx("li", { children: line }, index)) })) : null, _jsxs("div", { className: "me-actions", children: [_jsx(ButtonSlot, { label: t("ui.confirm"), onAction: () => void closeDialog(dialog.kind, "confirm"), children: t("ui.confirm") }), _jsx(ButtonSlot, { label: t("ui.cancel"), onAction: () => void closeDialog(dialog.kind, "cancel"), children: t("ui.cancel") })] })] })) : null;
-    const onDialogKeyDown = (event) => {
-        if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            if (dialog)
-                void closeDialog(dialog.kind, "cancel");
-            return;
-        }
-        if (event.key === "Tab") {
-            const items = focusableInside(dialogRef.current);
-            if (items.length === 0) {
-                event.preventDefault();
-                dialogRef.current?.focus();
-                return;
-            }
-            const first = items[0];
-            const last = items[items.length - 1];
-            const active = dialogRef.current?.ownerDocument.activeElement;
-            if (event.shiftKey && (active === first || !dialogRef.current?.contains(active ?? null))) {
-                event.preventDefault();
-                last.focus();
-            }
-            else if (!event.shiftKey && active === last) {
-                event.preventDefault();
-                first.focus();
-            }
-        }
-    };
     const displayError = error ?? optionsError;
     const errorText = displayError
         ? (displayError.errors && displayError.errors.length > 0
@@ -721,7 +777,10 @@ export function DesignEditor(props) {
         { value: "published", label: t("ui.published") },
     ];
     const previewTargetChoice = binding ? choosePreviewTarget(binding, previewMode, currentPathRef.current) : null;
-    const dialogComponent = dialog ? (_jsx("div", { className: "me-dialog-backdrop", children: _jsx("div", { ref: dialogRef, tabIndex: -1, onKeyDown: onDialogKeyDown, children: _jsx(DialogSlot, { label: dialogTitle, description: dialogDescription, open: true, onOpenChange: open => { if (!open && dialogStateRef.current)
+    const dialogComponent = dialog ? (_jsx("div", { className: "me-dialog-backdrop", onPointerDown: event => { if (event.target === event.currentTarget)
+            event.preventDefault(); }, onMouseDown: event => { if (event.target === event.currentTarget)
+            event.preventDefault(); }, onClick: event => { if (event.target === event.currentTarget)
+            event.stopPropagation(); }, children: _jsx("div", { ref: dialogRef, tabIndex: -1, children: _jsx(DialogSlot, { label: dialogTitle, description: dialogDescription, open: true, onOpenChange: open => { if (!open && dialogStateRef.current)
                     void closeDialog(dialogStateRef.current.kind, "cancel"); }, children: dialogChildren }) }) })) : null;
     if (!validation.ok) {
         const invalidMessages = session.preferences().messages;
@@ -731,6 +790,8 @@ export function DesignEditor(props) {
             if (event.target instanceof HTMLElement)
                 lastFocusRef.current = event.target;
         }, onKeyDown: event => {
+            if (dialogStateRef.current !== null)
+                return;
             if (!(event.ctrlKey || event.metaKey) || event.altKey)
                 return;
             if (isTextEntry(event.target))
@@ -743,66 +804,66 @@ export function DesignEditor(props) {
                 void runCommand("design.redo", {});
             else
                 void runCommand("design.undo", {});
-        }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-inline", children: [_jsx("span", { className: state.dirty ? "me-dirty" : undefined, children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { children: `${t("ui.origin")}: ${t(`ui.origin.${state.origin}`)}` }), _jsx("span", { children: `${t("ui.revision")}: ${published?.revision ?? "—"}` })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runCommand("design.reset", {}); }, children: t("editor.reset") }), _jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runCommand("design.publish", {}); }, children: t("editor.publish") }), _jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewError ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewError.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewError.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack", children: [_jsxs("section", { "aria-labelledby": `${scopeClass}-identity`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-identity`, children: t("ui.identity") }), identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-hex`, children: t("ui.brandHex") }), _jsx("input", { id: `${scopeClass}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${scopeClass}-hex-error` : undefined, onChange: event => setHexDraft(event.currentTarget.value), onBlur: () => { void commitHex(); }, onKeyDown: event => {
-                                                            if (event.key === "Enter") {
-                                                                event.preventDefault();
-                                                                void commitHex();
-                                                            }
-                                                        } }), hexError ? _jsx("span", { id: `${scopeClass}-hex-error`, role: "alert", className: "me-reason", children: hexError }) : null] }), _jsx(RangeControl, { label: t("ui.brandLightness"), value: identity.brand.l, min: 0, max: 1, step: 0.001, unit: "", onCommit: value => commitIdentity({ brand: { ...identity.brand, l: value } }) }), _jsx(RangeControl, { label: t("ui.brandChroma"), value: identity.brand.c, min: 0, max: 0.37, step: 0.001, unit: "", onCommit: value => commitIdentity({ brand: { ...identity.brand, c: value } }) }), _jsx(RangeControl, { label: t("ui.brandHue"), value: identity.brand.h, min: 0, max: 359, step: 1, unit: "\u00B0", onCommit: value => commitIdentity({ brand: { ...identity.brand, h: value } }) })] })) : null, identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.identity") }), _jsx(SelectSlot, { label: t("ui.contrast"), value: identity.contrast, options: [{ value: "standard", label: t("ui.contrast.standard") }, { value: "high", label: t("ui.contrast.high") }], onValueChange: value => { if (value === "standard" || value === "high")
-                                                    void commitIdentity({ contrast: value }); } }), _jsx(SelectSlot, { label: t("ui.fonts"), value: identity.fonts, options: fontOptions, onValueChange: value => { void commitIdentity({ fonts: value }); } }), _jsx(RangeControl, { label: t("ui.space"), value: identity.space, min: 0, max: 16, step: 1, unit: "px", onCommit: value => commitIdentity({ space: value }) }), _jsx(RangeControl, { label: t("ui.radius"), value: identity.radius, min: 0, max: 32, step: 1, unit: "px", onCommit: value => commitIdentity({ radius: value }) }), _jsx(RangeControl, { label: t("ui.motion"), value: identity.motion, min: 0, max: 1000, step: 10, unit: "ms", onCommit: value => commitIdentity({ motion: value }) })] })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-pattern`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-pattern`, children: t("ui.pattern") }), state.config ? (_jsx(SelectSlot, { label: t("ui.pattern"), value: state.config.activePattern, options: patternOptions, onValueChange: pattern => {
-                                            const version = stateRef.current.config?.patterns[pattern];
-                                            if (version === undefined)
-                                                return;
-                                            void runCommand("design.setPattern", { pattern, version });
-                                        } })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-controls`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-controls`, children: t("ui.controls") }), controlGroups, _jsxs("div", { className: "me-stack", children: [_jsx("h3", { children: t("ui.suspended") }), suspendedView] })] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-sections`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-sections`, children: t("ui.sections") }), options ? Object.entries(options.sections).map(([id, section]) => {
-                                        const encode = (pattern, variant) => JSON.stringify({ pattern: pattern ?? null, variant });
-                                        const optionsList = section.values.map(option => ({
-                                            value: encode(option.pattern, option.variant),
-                                            label: `${option.pattern ? `${patternLabel(messages, preferences.labels, option.pattern)} · ` : ""}${variantLabel(messages, preferences.labels, option.variant, option.pattern)}`,
-                                            disabled: !option.allowed,
-                                            reason: option.allowed ? undefined : optionReason(messages, locale, option),
-                                        }));
-                                        return (_jsx(RadioSlot, { label: sectionLabel(messages, id), value: encode(section.pattern, section.effective), options: optionsList, onValueChange: encoded => {
-                                                let parsed;
-                                                try {
-                                                    parsed = JSON.parse(encoded);
-                                                }
-                                                catch {
-                                                    return;
-                                                }
-                                                const chosen = section.values.find(option => (option.pattern ?? null) === parsed.pattern && option.variant === parsed.variant);
-                                                if (!chosen || !chosen.allowed)
-                                                    return;
-                                                void runCommand("design.setSection", { section: id, variant: chosen.variant, ...(chosen.pattern ? { pattern: chosen.pattern } : {}) });
-                                            } }, id));
-                                    }) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-presets`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-presets`, children: t("ui.presets") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-preset-id`, children: t("ui.presetId") }), _jsx("input", { id: `${scopeClass}-preset-id`, type: "text", value: presetId, onChange: event => setPresetId(event.currentTarget.value) })] }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-preset-version`, children: t("ui.presetVersion") }), _jsx("input", { id: `${scopeClass}-preset-version`, type: "text", value: presetVersion, onChange: event => setPresetVersion(event.currentTarget.value) })] }), _jsx(SelectSlot, { label: t("ui.presetMode"), value: presetMode, options: [{ value: "merge", label: t("ui.mode.merge") }, { value: "replace", label: t("ui.mode.replace") }], onValueChange: value => { if (value === "merge" || value === "replace")
-                                            setPresetMode(value); } }), _jsx(ButtonSlot, { label: t("editor.applyPreset"), onAction: () => { void handleApplyPreset(); }, disabled: presetId === "" || presetVersion === "", children: t("editor.applyPreset") })] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-revisions`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-revisions`, children: t("ui.revisions") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-revision-number`, children: t("ui.revisionNumber") }), _jsx("input", { id: `${scopeClass}-revision-number`, type: "text", value: revisionNumber, onChange: event => setRevisionNumber(event.currentTarget.value) })] }), _jsxs("label", { children: [_jsx("input", { type: "checkbox", checked: revisionReplace, onChange: event => setRevisionReplace(event.currentTarget.checked) }), _jsx("span", { children: t("ui.revisionReplace") })] }), _jsx(ButtonSlot, { label: t("editor.restore"), onAction: () => { void handleRestore(); }, children: t("editor.restore") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-revision-limit`, children: t("ui.revisions.limit") }), _jsx("input", { id: `${scopeClass}-revision-limit`, type: "number", min: 1, max: 200, value: revisionLimit, onChange: event => setRevisionLimit(event.currentTarget.value) })] }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-revision-before`, children: t("ui.revisions.before") }), _jsx("input", { id: `${scopeClass}-revision-before`, type: "number", min: 1, value: revisionBefore, onChange: event => setRevisionBefore(event.currentTarget.value) })] }), _jsx(ButtonSlot, { label: t("editor.revisions"), onAction: () => { void handleRevisions(); }, children: t("editor.revisions") }), revisions ? (_jsx("ul", { children: revisions.map(item => (_jsx("li", { children: `#${item.number} · ${item.publishedAt} · ${item.actor}${item.restoredFrom === null ? "" : ` · ${item.restoredFrom}`}` }, item.number))) })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-compare`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-compare`, children: t("editor.compare") }), _jsx(ButtonSlot, { label: t("ui.compare.run"), onAction: () => { void handleCompare(); }, children: t("editor.compare") }), comparison ? (_jsxs(_Fragment, { children: [_jsx("h3", { children: t("ui.preview.compare") }), comparison.length === 0 ? _jsx("p", { children: t("ui.summary.noChanges") }) : (_jsx("ul", { children: renderChangeList(messages, comparison).map((line, index) => _jsx("li", { children: line }, index)) }))] })) : null, unsavedChanges.length > 0 ? (_jsxs(_Fragment, { children: [_jsx("h3", { children: t("ui.preview.changes") }), _jsx("ul", { children: renderChangeList(messages, unsavedChanges).map((line, index) => _jsx("li", { children: line }, index)) })] })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-preferences`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-preferences`, children: t("ui.preferences") }), optionSelect("locale", "pref.locale", preferences.availableLocales, preferences.locale, locked("locale"), value => { void handleUpdatePreference("locale", value); }), optionSelect("theme", "pref.theme", ["light", "dark", "system", "inherit"], preferences.values.theme, locked("theme"), value => { void handleUpdatePreference("theme", value); }), optionSelect("motion", "pref.motion", ["full", "reduced", "system"], preferences.values.motion, locked("motion"), value => { void handleUpdatePreference("motion", value); }), optionSelect("editorDensity", "pref.editorDensity", ["comfortable", "compact"], preferences.values.editorDensity, locked("editorDensity"), value => { void handleUpdatePreference("editorDensity", value); }), optionSelect("editorPanel", "pref.editorPanel", ["start", "end"], preferences.values.editorPanel, locked("editorPanel"), value => { void handleUpdatePreference("editorPanel", value); }), optionSelect("previewTheme", "pref.previewTheme", ["editor", "light", "dark", "system"], preferences.values.previewTheme, locked("previewTheme"), value => { void handleUpdatePreference("previewTheme", value); }), optionSelect("previewMotion", "pref.previewMotion", ["editor", "full", "reduced"], preferences.values.previewMotion, locked("previewMotion"), value => { void handleUpdatePreference("previewMotion", value); }), optionSelect("previewCompare", "pref.previewCompare", ["working", "published"], preferences.values.previewCompare, locked("previewCompare"), value => { void handleUpdatePreference("previewCompare", value); }), optionSelect("undoAfterSave", "pref.undoAfterSave", ["keep", "clear"], preferences.values.undoAfterSave, locked("undoAfterSave"), value => { void handleUpdatePreference("undoAfterSave", value); }), optionSelect("leaveWithUnsaved", "pref.leaveWithUnsaved", ["confirm", "always-confirm"], preferences.values.leaveWithUnsaved, locked("leaveWithUnsaved"), value => { void handleUpdatePreference("leaveWithUnsaved", value); }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-preview-width`, children: t("pref.previewDefaultWidth") }), _jsx("input", { id: `${scopeClass}-preview-width`, type: "number", min: 280, max: 2560, step: 1, value: preferences.values.previewDefaultWidth, "aria-disabled": locked("previewDefaultWidth") ? "true" : undefined, readOnly: locked("previewDefaultWidth"), "aria-describedby": locked("previewDefaultWidth") ? `${scopeClass}-preview-width-desc` : undefined, onChange: event => {
-                                                    if (locked("previewDefaultWidth"))
+        }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("div", { ref: contentRef, children: [_jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-inline", children: [_jsx("span", { className: state.dirty ? "me-dirty" : undefined, children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { children: `${t("ui.origin")}: ${t(`ui.origin.${state.origin}`)}` }), _jsx("span", { children: `${t("ui.revision")}: ${published?.revision ?? "—"}` })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runCommand("design.reset", {}); }, children: t("editor.reset") }), _jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runCommand("design.publish", {}); }, children: t("editor.publish") }), _jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewError ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewError.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewError.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack", children: [_jsxs("section", { "aria-labelledby": `${scopeClass}-identity`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-identity`, children: t("ui.identity") }), identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-hex`, children: t("ui.brandHex") }), _jsx("input", { id: `${scopeClass}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${scopeClass}-hex-error` : undefined, onChange: event => setHexDraft(event.currentTarget.value), onBlur: () => { void commitHex(); }, onKeyDown: event => {
+                                                                    if (event.key === "Enter") {
+                                                                        event.preventDefault();
+                                                                        void commitHex();
+                                                                    }
+                                                                } }), hexError ? _jsx("span", { id: `${scopeClass}-hex-error`, role: "alert", className: "me-reason", children: hexError }) : null] }), _jsx(RangeControl, { label: t("ui.brandLightness"), value: identity.brand.l, min: 0, max: 1, step: 0.001, unit: "", onCommit: value => commitIdentity({ brand: { ...identity.brand, l: value } }) }), _jsx(RangeControl, { label: t("ui.brandChroma"), value: identity.brand.c, min: 0, max: 0.37, step: 0.001, unit: "", onCommit: value => commitIdentity({ brand: { ...identity.brand, c: value } }) }), _jsx(RangeControl, { label: t("ui.brandHue"), value: identity.brand.h, min: 0, max: 359, step: 1, unit: "\u00B0", onCommit: value => commitIdentity({ brand: { ...identity.brand, h: value } }) })] })) : null, identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.identity") }), _jsx(SelectSlot, { label: t("ui.contrast"), value: identity.contrast, options: [{ value: "standard", label: t("ui.contrast.standard") }, { value: "high", label: t("ui.contrast.high") }], onValueChange: value => { if (value === "standard" || value === "high")
+                                                            void commitIdentity({ contrast: value }); } }), _jsx(SelectSlot, { label: t("ui.fonts"), value: identity.fonts, options: fontOptions, onValueChange: value => { void commitIdentity({ fonts: value }); } }), _jsx(RangeControl, { label: t("ui.space"), value: identity.space, min: 0, max: 16, step: 1, unit: "px", onCommit: value => commitIdentity({ space: value }) }), _jsx(RangeControl, { label: t("ui.radius"), value: identity.radius, min: 0, max: 32, step: 1, unit: "px", onCommit: value => commitIdentity({ radius: value }) }), _jsx(RangeControl, { label: t("ui.motion"), value: identity.motion, min: 0, max: 1000, step: 10, unit: "ms", onCommit: value => commitIdentity({ motion: value }) })] })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-pattern`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-pattern`, children: t("ui.pattern") }), state.config ? (_jsx(SelectSlot, { label: t("ui.pattern"), value: state.config.activePattern, options: patternOptions, onValueChange: pattern => {
+                                                    const version = stateRef.current.config?.patterns[pattern];
+                                                    if (version === undefined)
                                                         return;
-                                                    const parsed = Number(event.currentTarget.value);
-                                                    void handleUpdatePreference("previewDefaultWidth", parsed);
-                                                } }), locked("previewDefaultWidth") ? _jsx("span", { id: `${scopeClass}-preview-width-desc`, className: "me-reason", children: t("ui.locked") }) : null] }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-history-depth`, children: t("pref.historyDepth") }), _jsx("input", { id: `${scopeClass}-history-depth`, type: "number", min: 1, max: 200, step: 1, value: preferences.values.historyDepth, "aria-disabled": locked("historyDepth") ? "true" : undefined, readOnly: locked("historyDepth"), "aria-describedby": locked("historyDepth") ? `${scopeClass}-history-depth-desc` : undefined, onChange: event => {
-                                                    if (locked("historyDepth"))
-                                                        return;
-                                                    const parsed = Number(event.currentTarget.value);
-                                                    void handleUpdatePreference("historyDepth", parsed);
-                                                } }), locked("historyDepth") ? _jsx("span", { id: `${scopeClass}-history-depth-desc`, className: "me-reason", children: t("ui.locked") }) : null] }), _jsxs("div", { className: "me-stack", children: [_jsx("h3", { children: t("ui.preferences.diagnostics") }), preferences.diagnostics.length === 0 ? _jsx("p", { className: "me-hint", children: t("ui.preferences.diagnostics.empty") }) : (_jsx("ul", { children: preferences.diagnostics.map((diagnostic, index) => (_jsx("li", { children: `${messageFor(messages, `diagnostic.${diagnostic.code}`)} · ${t(`pref.layer.${diagnostic.layer}`)}${diagnostic.option ? ` · ${t(`pref.${diagnostic.option}`)}` : ""}` }, index))) }))] })] })] }), _jsxs("aside", { className: "me-stack me-preview", "aria-labelledby": `${scopeClass}-preview`, children: [_jsx("h2", { id: `${scopeClass}-preview`, children: t("editor.preview") }), _jsx(RadioSlot, { label: t("ui.previewTarget"), value: previewMode, options: modesOptions, onValueChange: value => { void switchPreviewMode(value); } }), previewTargetChoice === null ? _jsx("p", { className: "me-hint", children: t("ui.preview.compare.unavailable") }) : null, _jsx(PreviewFrame, { options: {
-                                    binding: binding,
-                                    title: t("editor.preview"),
-                                    widths: preferences.values.previewWidths,
-                                    initialWidth: preferences.values.previewDefaultWidth,
-                                    ...(onWidthChange ? { onWidthChange } : {}),
-                                    callbacks: {
-                                        onReady: () => { void handlePreviewReady(); },
-                                        onError: value => setPreviewError(value),
-                                        onFocusEditor: () => {
-                                            const chromeRoot = chromeRef.current;
-                                            const chromeFocusable = focusableInside(chromeRoot);
-                                            if (chromeFocusable.length > 0)
-                                                chromeFocusable[0].focus();
-                                            else
-                                                focusFirst(actionBarRef.current);
-                                        },
-                                    },
-                                }, working: workingRef.current, onHost: handleHost })] })] }), dialogComponent] }));
+                                                    void runCommand("design.setPattern", { pattern, version });
+                                                } })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-controls`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-controls`, children: t("ui.controls") }), controlGroups, _jsxs("div", { className: "me-stack", children: [_jsx("h3", { children: t("ui.suspended") }), suspendedView] })] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-sections`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-sections`, children: t("ui.sections") }), options ? Object.entries(options.sections).map(([id, section]) => {
+                                                const encode = (pattern, variant) => JSON.stringify({ pattern: pattern ?? null, variant });
+                                                const optionsList = section.values.map(option => ({
+                                                    value: encode(option.pattern, option.variant),
+                                                    label: `${option.pattern ? `${patternLabel(messages, preferences.labels, option.pattern)} · ` : ""}${variantLabel(messages, preferences.labels, option.variant, option.pattern)}`,
+                                                    disabled: !option.allowed,
+                                                    reason: option.allowed ? undefined : optionReason(messages, locale, option),
+                                                }));
+                                                return (_jsx(RadioSlot, { label: sectionLabel(messages, id), value: encode(section.pattern, section.effective), options: optionsList, onValueChange: encoded => {
+                                                        let parsed;
+                                                        try {
+                                                            parsed = JSON.parse(encoded);
+                                                        }
+                                                        catch {
+                                                            return;
+                                                        }
+                                                        const chosen = section.values.find(option => (option.pattern ?? null) === parsed.pattern && option.variant === parsed.variant);
+                                                        if (!chosen || !chosen.allowed)
+                                                            return;
+                                                        void runCommand("design.setSection", { section: id, variant: chosen.variant, ...(chosen.pattern ? { pattern: chosen.pattern } : {}) });
+                                                    } }, id));
+                                            }) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-presets`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-presets`, children: t("ui.presets") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-preset-id`, children: t("ui.presetId") }), _jsx("input", { id: `${scopeClass}-preset-id`, type: "text", value: presetId, onChange: event => setPresetId(event.currentTarget.value) })] }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-preset-version`, children: t("ui.presetVersion") }), _jsx("input", { id: `${scopeClass}-preset-version`, type: "text", value: presetVersion, onChange: event => setPresetVersion(event.currentTarget.value) })] }), _jsx(SelectSlot, { label: t("ui.presetMode"), value: presetMode, options: [{ value: "merge", label: t("ui.mode.merge") }, { value: "replace", label: t("ui.mode.replace") }], onValueChange: value => { if (value === "merge" || value === "replace")
+                                                    setPresetMode(value); } }), _jsx(ButtonSlot, { label: t("editor.applyPreset"), onAction: () => { void handleApplyPreset(); }, disabled: presetId === "" || presetVersion === "", children: t("editor.applyPreset") })] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-revisions`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-revisions`, children: t("ui.revisions") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-revision-number`, children: t("ui.revisionNumber") }), _jsx("input", { id: `${scopeClass}-revision-number`, type: "text", value: revisionNumber, onChange: event => setRevisionNumber(event.currentTarget.value) })] }), _jsxs("label", { children: [_jsx("input", { type: "checkbox", checked: revisionReplace, onChange: event => setRevisionReplace(event.currentTarget.checked) }), _jsx("span", { children: t("ui.revisionReplace") })] }), _jsx(ButtonSlot, { label: t("editor.restore"), onAction: () => { void handleRestore(); }, children: t("editor.restore") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-revision-limit`, children: t("ui.revisions.limit") }), _jsx("input", { id: `${scopeClass}-revision-limit`, type: "number", min: 1, max: 200, value: revisionLimit, onChange: event => setRevisionLimit(event.currentTarget.value) })] }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-revision-before`, children: t("ui.revisions.before") }), _jsx("input", { id: `${scopeClass}-revision-before`, type: "number", min: 1, value: revisionBefore, onChange: event => setRevisionBefore(event.currentTarget.value) })] }), _jsx(ButtonSlot, { label: t("editor.revisions"), onAction: () => { void handleRevisions(); }, children: t("editor.revisions") }), revisions ? (_jsx("ul", { children: revisions.map(item => (_jsx("li", { children: `#${item.number} · ${item.publishedAt} · ${item.actor}${item.restoredFrom === null ? "" : ` · ${item.restoredFrom}`}` }, item.number))) })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-compare`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-compare`, children: t("editor.compare") }), _jsx(ButtonSlot, { label: t("ui.compare.run"), onAction: () => { void handleCompare(); }, children: t("editor.compare") }), comparison ? (_jsxs(_Fragment, { children: [_jsx("h3", { children: t("ui.preview.compare") }), comparison.length === 0 ? _jsx("p", { children: t("ui.summary.noChanges") }) : (_jsx("ul", { children: renderChangeList(messages, comparison).map((line, index) => _jsx("li", { children: line }, index)) }))] })) : null, unsavedChanges.length > 0 ? (_jsxs(_Fragment, { children: [_jsx("h3", { children: t("ui.preview.changes") }), _jsx("ul", { children: renderChangeList(messages, unsavedChanges).map((line, index) => _jsx("li", { children: line }, index)) })] })) : null] }), _jsxs("section", { "aria-labelledby": `${scopeClass}-preferences`, className: "me-stack", children: [_jsx("h2", { id: `${scopeClass}-preferences`, children: t("ui.preferences") }), optionSelect("locale", "pref.locale", preferences.availableLocales, preferences.locale, locked("locale"), value => { void handleUpdatePreference("locale", value); }), optionSelect("theme", "pref.theme", ["light", "dark", "system", "inherit"], preferences.values.theme, locked("theme"), value => { void handleUpdatePreference("theme", value); }), optionSelect("motion", "pref.motion", ["full", "reduced", "system"], preferences.values.motion, locked("motion"), value => { void handleUpdatePreference("motion", value); }), optionSelect("editorDensity", "pref.editorDensity", ["comfortable", "compact"], preferences.values.editorDensity, locked("editorDensity"), value => { void handleUpdatePreference("editorDensity", value); }), optionSelect("editorPanel", "pref.editorPanel", ["start", "end"], preferences.values.editorPanel, locked("editorPanel"), value => { void handleUpdatePreference("editorPanel", value); }), optionSelect("previewTheme", "pref.previewTheme", ["editor", "light", "dark", "system"], preferences.values.previewTheme, locked("previewTheme"), value => { void handleUpdatePreference("previewTheme", value); }), optionSelect("previewMotion", "pref.previewMotion", ["editor", "full", "reduced"], preferences.values.previewMotion, locked("previewMotion"), value => { void handleUpdatePreference("previewMotion", value); }), optionSelect("previewCompare", "pref.previewCompare", ["working", "published"], preferences.values.previewCompare, locked("previewCompare"), value => { void handleUpdatePreference("previewCompare", value); }), optionSelect("undoAfterSave", "pref.undoAfterSave", ["keep", "clear"], preferences.values.undoAfterSave, locked("undoAfterSave"), value => { void handleUpdatePreference("undoAfterSave", value); }), optionSelect("leaveWithUnsaved", "pref.leaveWithUnsaved", ["confirm", "always-confirm"], preferences.values.leaveWithUnsaved, locked("leaveWithUnsaved"), value => { void handleUpdatePreference("leaveWithUnsaved", value); }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-preview-width`, children: t("pref.previewDefaultWidth") }), _jsx("input", { id: `${scopeClass}-preview-width`, type: "number", min: 280, max: 2560, step: 1, value: preferences.values.previewDefaultWidth, "aria-disabled": locked("previewDefaultWidth") ? "true" : undefined, readOnly: locked("previewDefaultWidth"), "aria-describedby": locked("previewDefaultWidth") ? `${scopeClass}-preview-width-desc` : undefined, onChange: event => {
+                                                            if (locked("previewDefaultWidth"))
+                                                                return;
+                                                            const parsed = Number(event.currentTarget.value);
+                                                            void handleUpdatePreference("previewDefaultWidth", parsed);
+                                                        } }), locked("previewDefaultWidth") ? _jsx("span", { id: `${scopeClass}-preview-width-desc`, className: "me-reason", children: t("ui.locked") }) : null] }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${scopeClass}-history-depth`, children: t("pref.historyDepth") }), _jsx("input", { id: `${scopeClass}-history-depth`, type: "number", min: 1, max: 200, step: 1, value: preferences.values.historyDepth, "aria-disabled": locked("historyDepth") ? "true" : undefined, readOnly: locked("historyDepth"), "aria-describedby": locked("historyDepth") ? `${scopeClass}-history-depth-desc` : undefined, onChange: event => {
+                                                            if (locked("historyDepth"))
+                                                                return;
+                                                            const parsed = Number(event.currentTarget.value);
+                                                            void handleUpdatePreference("historyDepth", parsed);
+                                                        } }), locked("historyDepth") ? _jsx("span", { id: `${scopeClass}-history-depth-desc`, className: "me-reason", children: t("ui.locked") }) : null] }), _jsxs("div", { className: "me-stack", children: [_jsx("h3", { children: t("ui.preferences.diagnostics") }), preferences.diagnostics.length === 0 ? _jsx("p", { className: "me-hint", children: t("ui.preferences.diagnostics.empty") }) : (_jsx("ul", { children: preferences.diagnostics.map((diagnostic, index) => (_jsx("li", { children: `${messageFor(messages, `diagnostic.${diagnostic.code}`)} · ${t(`pref.layer.${diagnostic.layer}`)}${diagnostic.option ? ` · ${t(`pref.${diagnostic.option}`)}` : ""}` }, index))) }))] })] })] }), _jsxs("aside", { className: "me-stack me-preview", "aria-labelledby": `${scopeClass}-preview`, children: [_jsx("h2", { id: `${scopeClass}-preview`, children: t("editor.preview") }), _jsx(RadioSlot, { label: t("ui.previewTarget"), value: previewMode, options: modesOptions, onValueChange: value => { void switchPreviewMode(value); } }), previewTargetChoice === null ? _jsx("p", { className: "me-hint", children: t("ui.preview.compare.unavailable") }) : null, _jsx(PreviewFrame, { options: {
+                                            binding: binding,
+                                            title: t("editor.preview"),
+                                            widths: preferences.values.previewWidths,
+                                            initialWidth: preferences.values.previewDefaultWidth,
+                                            ...(onWidthChange ? { onWidthChange } : {}),
+                                            callbacks: {
+                                                onReady: () => { void handlePreviewReady(); },
+                                                onError: value => setPreviewError(value),
+                                                onFocusEditor: () => {
+                                                    const chromeRoot = chromeRef.current;
+                                                    const chromeFocusable = focusableInside(chromeRoot);
+                                                    if (chromeFocusable.length > 0)
+                                                        chromeFocusable[0].focus();
+                                                    else
+                                                        focusFirst(actionBarRef.current);
+                                                },
+                                            },
+                                        }, working: workingRef.current, onHost: handleHost })] })] })] }), dialogComponent] }));
 }
