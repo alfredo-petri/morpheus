@@ -50,7 +50,13 @@ function colors(config: DesignConfig) {
 const editorRoot = (page: Page) => page.locator('[class^="morpheus-editor-"]').first()
 
 async function openEditor(page: Page, host: Host, query = "lang=en&theme=light") {
-  await page.goto(`${host.editorOrigin}/editor-app?${query}`)
+  // Replace the standalone preview-page entry so Browser Back inside the iframe never leaves the editor
+  // top-level history; WebKit otherwise traverses the previous top-level navigation first.
+  const target = `${host.editorOrigin}/editor-app?${query}`
+  await Promise.all([
+    page.waitForURL(url => url.pathname === "/editor-app"),
+    page.evaluate(url => { window.location.replace(url) }, target).catch(() => undefined),
+  ])
   await page.waitForFunction(() => "__editorHarness" in window)
   await expect(page.locator("h1")).toContainText(/Design editor|Editor de design/)
   await expect(page.locator("iframe")).toBeAttached()
@@ -168,6 +174,8 @@ test("editor keyboard flow, blocked values with reasons, one command per gesture
     expect(reachedPattern).toBe(true)
     await page.keyboard.press("ArrowUp")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("editorial")
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("list")
+    await page.waitForTimeout(300)
     // Ctrl+Z outside a text field undoes the change.
     await page.getByRole("button", { name: "Save" }).focus()
     await page.keyboard.press("Control+z")
