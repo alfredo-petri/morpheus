@@ -285,9 +285,9 @@ const DEFAULT_VALUES: EditorPreferenceValues = {
 
 /**
  * Pure preference resolver: guarantees first, then host, organization and user. Invalid
- * organization and user layers are discarded whole with a diagnostic, except for locked user keys,
- * which are ignored one by one; an invalid host layer rejects the resolution. No DOM, storage or
- * matchMedia.
+ * organization and user layers are discarded whole with a diagnostic, except for locked keys in
+ * either layer, which are ignored one by one with a diagnostic; an invalid host layer rejects the
+ * resolution. No DOM, storage or matchMedia.
  */
 export function resolveEditorPreferences(input: ResolvePreferencesInput): PreferencesResult {
   const hostRaw = input.host

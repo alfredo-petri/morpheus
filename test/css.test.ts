@@ -56,6 +56,23 @@ describe("variable maps", () => {
     expect(Object.keys(product.light.full).filter(name => name.startsWith("--morpheus-control-"))).toEqual([])
   })
 
+  it("emits only the five known color roles and ignores extra tokens.color fields", () => {
+    const resolved = structuredClone(editorial) as unknown as {
+      tokens: { color: { light: Record<string, unknown>; dark: Record<string, unknown> } }
+    }
+    for (const theme of [resolved.tokens.color.light, resolved.tokens.color.dark]) {
+      theme.highlight = { $type: "color", $value: { colorSpace: "oklch", components: [0.7, 0.1, 40], alpha: 1, hex: "#b45309" } }
+      theme.note = "host metadata"
+    }
+    const sets = toCssVariables(resolved as unknown as DesignResolution)
+    for (const map of [sets.light.full, sets.light.reduced, sets.dark.full, sets.dark.reduced]) {
+      expect(Object.keys(map).filter(name => name.startsWith("--morpheus-color-")).sort()).toEqual([
+        "--morpheus-color-background", "--morpheus-color-brand", "--morpheus-color-focus",
+        "--morpheus-color-on-brand", "--morpheus-color-text",
+      ])
+    }
+  })
+
   it("emits a negative range control the manifest allows", () => {
     const manifest = deepFreeze({
       patterns: referenceManifest.patterns.map(pattern => pattern.id !== "editorial" ? pattern : {

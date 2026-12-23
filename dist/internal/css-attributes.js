@@ -1,6 +1,6 @@
 import { controlProperty } from "../core/own.js";
 function fail() {
-    throw TypeError();
+    throw TypeError("attributes");
 }
 /**
  * Surface attributes derived from a resolution: active pattern and one

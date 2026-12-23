@@ -2,7 +2,7 @@ import { controlProperty } from "../core/own.ts"
 import type { DesignResolution } from "../core/types.ts"
 
 function fail(): never {
-  throw TypeError()
+  throw TypeError("attributes")
 }
 
 /**

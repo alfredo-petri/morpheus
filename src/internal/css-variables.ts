@@ -14,10 +14,10 @@ export interface StyleTarget {
   removeProperty(name: string): unknown
 }
 
-const GENERIC = "serif sans-serif monospace cursive fantasy system-ui math emoji fangsong ui-serif ui-sans-serif ui-monospace ui-rounded".split(" ")
+const GENERIC = /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|math|emoji|fangsong|ui-(?:serif|sans-serif|monospace|rounded))$/
 
 const fontList = (families: readonly string[]) =>
-  families.map(name => (GENERIC.includes(name) ? name : `"${name}"`)).join(", ")
+  families.map(name => (GENERIC.test(name) ? name : `"${name}"`)).join(", ")
 
 /** Variables for one theme and motion preference (browser runtime, no Zod or contrast work). */
 export function cssVariablesFor(
@@ -27,18 +27,17 @@ export function cssVariablesFor(
 ): CssVariables {
   const { tokens } = resolution
   const colors = tokens.color[theme]
-  const raw = (token: { readonly $value: { readonly value: number } }): number => token.$value.value
   const variables: Record<string, string> = {
     "--morpheus-font-heading": fontList(tokens.font.heading.$value),
     "--morpheus-font-body": fontList(tokens.font.body.$value),
-    "--morpheus-radius": `${raw(tokens.radius)}px`,
+    "--morpheus-radius": `${tokens.radius.$value.value}px`,
   }
-  for (const [role, token] of Object.entries(colors)) {
-    variables[`--morpheus-color-${role.replace(/[A-Z]/g, "-$&").toLowerCase()}`] = token.$value.hex
+  for (const role of ["background", "text", "brand", "onBrand", "focus"] as const) {
+    variables[`--morpheus-color-${role.replace(/[A-Z]/g, "-$&").toLowerCase()}`] = colors[role].$value.hex
   }
-  if (motion !== null) variables["--morpheus-duration"] = motion === "reduced" ? "0ms" : `${raw(tokens.duration)}ms`
+  if (motion !== null) variables["--morpheus-duration"] = motion === "reduced" ? "0ms" : `${tokens.duration.$value.value}ms`
   for (const step in tokens.space) {
-    variables[`--morpheus-space-${step}`] = `${raw(tokens.space[step as keyof typeof tokens.space]!)}px`
+    variables[`--morpheus-space-${step}`] = `${tokens.space[step as keyof typeof tokens.space]!.$value.value}px`
   }
   for (const id in resolution.controls) {
     const control = resolution.controls[id]!

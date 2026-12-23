@@ -2,8 +2,8 @@ import * as React from "react"
 import type { HTMLAttributes, ReactNode, RefObject } from "react"
 import type { DesignResolution, ResolvedSection } from "../core/types.ts"
 import { surfaceAttributes } from "../internal/css-attributes.ts"
-import { applyCssVariables, cssVariablesFor } from "../internal/css-variables.ts"
-import type { CssVariables, StyleTarget } from "../internal/css-variables.ts"
+import { cssVariablesFor } from "../internal/css-variables.ts"
+import type { CssVariables } from "../internal/css-variables.ts"
 
 export type MorpheusTheme = "light" | "dark" | "system" | "inherit"
 export type MorpheusMotion = "full" | "reduced" | "system"
@@ -31,6 +31,19 @@ const useLayout = typeof window === "undefined" ? React.useEffect : React.useLay
 const matchMedia = (query: string): MediaQueryList | null | undefined =>
   (globalThis.matchMedia ?? globalThis.window?.matchMedia)?.(query)
 
+/** Browsers get media values synchronously; SSR and the first markup write no full duration. */
+function useMedia(query: string): boolean | undefined {
+  const media = matchMedia(query)
+  return React.useSyncExternalStore(
+    (change) => {
+      media?.addEventListener("change", change)
+      return () => media?.removeEventListener("change", change)
+    },
+    () => media?.matches,
+    () => undefined,
+  )
+}
+
 /**
  * Public surface runtime: applies the theme/motion variable map and the surface attributes to
  * one host element, removes stale ones on each change and unmounts clean, and exposes the
@@ -45,6 +58,25 @@ export function MorpheusSurface({
   ...rest
 }: MorpheusSurfaceProps): ReactNode {
   const ref = React.useRef<HTMLElement | null>(null)
+  const systemDark = useMedia(DARK)
+  const reduced = useMedia(REDUCED)
+  const inherited = React.useSyncExternalStore(
+    (change) => {
+      const element = ref.current
+      if (theme !== "inherit" || !element) return () => {}
+      const observer = new MutationObserver(change)
+      observer.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true })
+      change()
+      return () => observer.disconnect()
+    },
+    () => theme === "inherit" && ref.current?.parentElement?.closest(".dark") != null,
+    () => false,
+  )
+  const dark = theme === "dark" || (theme === "system" ? systemDark : inherited)
+  const effectiveTheme: "light" | "dark" = dark ? "dark" : "light"
+  const effectiveMotion: "full" | "reduced" | null = motion === "reduced" || reduced
+    ? "reduced"
+    : reduced === false ? "full" : null
   const applied = React.useRef<{
     e: HTMLElement | null
     v: CssVariables
@@ -53,52 +85,28 @@ export function MorpheusSurface({
 
   const clear = (state: typeof applied.current) => {
     if (!state.e) return
-    applyCssVariables(state.e.style as unknown as StyleTarget, {}, state.v)
+    for (const name in state.v) state.e.style.removeProperty(name)
     for (const name in state.a) state.e.removeAttribute(name)
   }
 
-  const apply = () => {
+  // No layout cleanup clears variables: that would expose empty variables to children's layout
+  // effects. Stale names are removed while applying the next map; passive cleanup runs after
+  // child layout cleanups on unmount.
+  useLayout(() => {
     const element = ref.current
     if (!element) return
     const state = applied.current
     if (state.e && state.e !== element) clear(state)
-    const systemDark = matchMedia(DARK)?.matches
-    const reduced = matchMedia(REDUCED)?.matches
-    const dark = theme === "dark" || (theme === "system" ? systemDark : theme === "inherit" && element.parentElement?.closest(".dark") != null)
-    const effectiveTheme = dark ? "dark" : "light"
-    const effectiveMotion = motion === "reduced" || reduced ? "reduced" : reduced === false ? "full" : null
     const next = cssVariablesFor(resolution, effectiveTheme, effectiveMotion)
     const attrs = surfaceAttributes(resolution)
-    applyCssVariables(element.style as unknown as StyleTarget, next, state.v)
+    for (const name in state.v) if (!(name in next)) element.style.removeProperty(name)
+    for (const name in next) element.style.setProperty(name, next[name as `--morpheus-${string}`]!)
     state.v = next
     for (const name in state.a) element.removeAttribute(name)
     for (const name in attrs) element.setAttribute(name, attrs[name as `data-morpheus-${string}`]!)
     state.a = attrs
     state.e = element
-  }
-
-  // No layout cleanup clears variables: that would expose empty variables to children's layout
-  // effects. Listeners clean up here; the passive cleanup removes variables after child cleanups.
-  useLayout(() => {
-    const element = ref.current
-    if (!element) return
-    apply()
-    const dark = matchMedia(DARK)
-    const reduced = matchMedia(REDUCED)
-    dark?.addEventListener("change", apply)
-    reduced?.addEventListener("change", apply)
-    let observer: MutationObserver | undefined
-    if (theme === "inherit") {
-      observer = new MutationObserver(apply)
-      observer.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true })
-    }
-    apply()
-    return () => {
-      dark?.removeEventListener("change", apply)
-      reduced?.removeEventListener("change", apply)
-      observer?.disconnect()
-    }
-  }, [resolution, theme, motion, as])
+  }, [resolution, effectiveTheme, effectiveMotion, as])
   React.useEffect(() => () => clear(applied.current), [])
 
   return React.createElement(Context.Provider, { value: { resolution, theme, motion } },

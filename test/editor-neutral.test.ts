@@ -23,7 +23,6 @@ describe("neutral preference signals", () => {
     session.subscribe(() => { heard++ })
     for (const result of [
       await session.updateSystemReducedMotion(false),
-      await session.updateInheritedTheme(null),
       await session.updateInheritedTheme("dark"),
       await session.updatePreferences({ locale: "pt-BR", historyDepth: 7 }),
     ]) {
@@ -37,5 +36,56 @@ describe("neutral preference signals", () => {
     expect(session.preferences().diagnostics).toBe(before.diagnostics)
     expect(session.state()).toBe(beforeState)
     expect(heard).toBe(0)
+  })
+})
+
+describe("non-neutral preference updates", () => {
+  it("restores obsolete width and locale fallback diagnostics with notification and removes them when corrected", async () => {
+    for (const width of [500, 1280]) {
+      const { session } = await makeEditor({
+        repository: await seedDraft(),
+        preferences: preferences({ host: { previewWidths: [360, 1024], locale: "en" } }),
+        initialConfig: undefined,
+      })
+      let heard = 0
+      session.subscribe(() => { heard++ })
+      const invalid = await session.updatePreferences({ previewDefaultWidth: width })
+      expect(invalid.ok).toBe(true)
+      if (!invalid.ok) throw new Error(JSON.stringify(invalid))
+      expect(invalid.diagnostics).toContainEqual({
+        code: "obsolete-preferences", layer: "user", option: "previewDefaultWidth", reason: { issue: "outside-preview-widths" },
+      })
+      expect(invalid.diagnostics).toBe(session.preferences().diagnostics)
+      expect(heard).toBe(1)
+      const fixed = await session.updatePreferences({ previewDefaultWidth: 360 })
+      expect(fixed.ok).toBe(true)
+      if (!fixed.ok) throw new Error(JSON.stringify(fixed))
+      expect(fixed.diagnostics).toEqual([])
+      expect(session.preferences().diagnostics).toEqual([])
+      expect(heard).toBe(2)
+    }
+    {
+      const { session } = await makeEditor({
+        repository: await seedDraft(),
+        preferences: preferences({ host: { locale: "en" } }),
+      })
+      let heard = 0
+      session.subscribe(() => { heard++ })
+      const missing = await session.updatePreferences({ locale: "de" })
+      expect(missing.ok).toBe(true)
+      if (!missing.ok) throw new Error(JSON.stringify(missing))
+      expect(missing.diagnostics).toContainEqual({
+        code: "locale-fallback", layer: "user", option: "locale", reason: { issue: "missing-catalog" },
+      })
+      expect(missing.value.locale).toBe("en")
+      expect(missing.diagnostics).toBe(session.preferences().diagnostics)
+      expect(heard).toBe(1)
+      const fixed = await session.updatePreferences({ locale: "en" })
+      expect(fixed.ok).toBe(true)
+      if (!fixed.ok) throw new Error(JSON.stringify(fixed))
+      expect(fixed.diagnostics).toEqual([])
+      expect(session.preferences().diagnostics).toEqual([])
+      expect(heard).toBe(2)
+    }
   })
 })

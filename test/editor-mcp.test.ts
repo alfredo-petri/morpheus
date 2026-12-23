@@ -670,7 +670,8 @@ describe("C12: skill source, generated module and real Skills extension", () => 
   const root = join(import.meta.dirname, "..")
   it("documents confirmation approval, unexpected-result sessions, state before reload and opaque actor in the skill", () => {
     const source = readFileSync(join(root, "src/mcp/skills/morpheus-design/SKILL.md"), "utf8")
-    expect(source).toMatch(/show[^\n]*summary[^\n]*approval/i)
+    expect(source).toMatch(/replace preset[^\n]*replace restore[^\n]*lossy migration[^\n]*publish[^\n]*show[^\n]*summary[^\n]*approval/i)
+    expect(source).toMatch(/confirmation summary and approval rule/i)
     expect(source).toMatch(/unexpected-result[^\n]*new session/i)
     expect(source).toMatch(/design_state[^\n]*before[^\n]*design_reload/i)
     expect(source).toMatch(/actor[^\n]*opaque identifier[^\n]*never[^\n]*(name|e-mail)/i)

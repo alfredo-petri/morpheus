@@ -2,7 +2,7 @@ import { deepFreeze } from "./own.ts"
 import type { DesignManifest } from "./types.ts"
 
 /** Reference definitions of the three Morpheus patterns. Register them explicitly in `resolveDesign`. */
-export const referenceManifest = deepFreeze({
+export const referenceManifest: DesignManifest = deepFreeze<DesignManifest>({
   patterns: [
     {
       kind: "concrete",
@@ -51,4 +51,4 @@ export const referenceManifest = deepFreeze({
       },
     },
   ],
-} as const satisfies DesignManifest)
+})

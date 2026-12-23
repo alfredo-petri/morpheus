@@ -1,23 +1,22 @@
 import { controlProperty } from "../core/own.js";
-const GENERIC = "serif sans-serif monospace cursive fantasy system-ui math emoji fangsong ui-serif ui-sans-serif ui-monospace ui-rounded".split(" ");
-const fontList = (families) => families.map(name => (GENERIC.includes(name) ? name : `"${name}"`)).join(", ");
+const GENERIC = /^(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|math|emoji|fangsong|ui-(?:serif|sans-serif|monospace|rounded))$/;
+const fontList = (families) => families.map(name => (GENERIC.test(name) ? name : `"${name}"`)).join(", ");
 /** Variables for one theme and motion preference (browser runtime, no Zod or contrast work). */
 export function cssVariablesFor(resolution, theme, motion) {
     const { tokens } = resolution;
     const colors = tokens.color[theme];
-    const raw = (token) => token.$value.value;
     const variables = {
         "--morpheus-font-heading": fontList(tokens.font.heading.$value),
         "--morpheus-font-body": fontList(tokens.font.body.$value),
-        "--morpheus-radius": `${raw(tokens.radius)}px`,
+        "--morpheus-radius": `${tokens.radius.$value.value}px`,
     };
-    for (const [role, token] of Object.entries(colors)) {
-        variables[`--morpheus-color-${role.replace(/[A-Z]/g, "-$&").toLowerCase()}`] = token.$value.hex;
+    for (const role of ["background", "text", "brand", "onBrand", "focus"]) {
+        variables[`--morpheus-color-${role.replace(/[A-Z]/g, "-$&").toLowerCase()}`] = colors[role].$value.hex;
     }
     if (motion !== null)
-        variables["--morpheus-duration"] = motion === "reduced" ? "0ms" : `${raw(tokens.duration)}ms`;
+        variables["--morpheus-duration"] = motion === "reduced" ? "0ms" : `${tokens.duration.$value.value}ms`;
     for (const step in tokens.space) {
-        variables[`--morpheus-space-${step}`] = `${raw(tokens.space[step])}px`;
+        variables[`--morpheus-space-${step}`] = `${tokens.space[step].$value.value}px`;
     }
     for (const id in resolution.controls) {
         const control = resolution.controls[id];

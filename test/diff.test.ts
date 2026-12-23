@@ -7,6 +7,22 @@ it("C6: returns no change for equal configurations", () => {
   expect(diffDesign(profiles, structuredClone(profiles))).toEqual({ ok: true, value: [] })
 })
 
+it("ignores object keys with explicit undefined values when diffing", () => {
+  const base = () => structuredClone(profiles)
+  const withSectionsUndefined = { ...base(), preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 72 }, sections: undefined } } }
+  const withPatternUndefined = { ...base(), preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 72 }, sections: { notes: { variant: "list", pattern: undefined } } } } }
+  const withSection = { ...base(), preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 72 }, sections: { notes: { variant: "list" } } } } }
+  expect(diffDesign(withSectionsUndefined, profiles)).toEqual({ ok: true, value: [] })
+  expect(diffDesign(profiles, withSectionsUndefined)).toEqual({ ok: true, value: [] })
+  expect(diffDesign(withPatternUndefined, withSection)).toEqual({ ok: true, value: [] })
+  expect(diffDesign(withSection, withPatternUndefined)).toEqual({ ok: true, value: [] })
+  const changed = { ...base(), preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 72 }, sections: { notes: { variant: "list", pattern: "product" } } } } }
+  expect(diffDesign(withPatternUndefined, changed)).toEqual({
+    ok: true,
+    value: [{ path: ["preferences", "editorial", "sections", "notes", "pattern"], kind: "added", after: "product", effective: true }],
+  })
+})
+
 it("C6: lists changes in a stable order and marks those that affect the active pattern", () => {
   const after = deepFreeze({
     ...profiles,

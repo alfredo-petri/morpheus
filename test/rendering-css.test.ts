@@ -232,6 +232,35 @@ describe("toCssText selectors (C1)", () => {
     expect(toCssText(sets, { surface: ACME_PUBLIC, dark: "&.dark" })).toContain(`${ACME_PUBLIC}.dark {`)
   })
 
+  it("accepts a prefix glued to & when the surface root does not start with a type", () => {
+    const sets = toCssVariables(editorial)
+    const surface = ".site"
+    for (const [dark, expected] of [
+      [".dark&", ".dark.site"],
+      ["[data-theme=\"dark\"]&", "[data-theme=\"dark\"].site"],
+      [":where(.dark)&", ":where(.dark).site"],
+      [":not(.light)&", ":not(.light).site"],
+      ["main&", "main.site"],
+    ] as const) {
+      const css = toCssText(sets, { surface, dark })
+      expect(css).toContain(`${expected} {`)
+    }
+  })
+
+  it("still refuses a prefix glued to & or a type after & when the surface root starts with a type", () => {
+    const sets = toCssVariables(editorial)
+    for (const surface of ["main.surface", "main > .site"]) {
+      for (const dark of [".dark&", "[data-theme=\"dark\"]&", ":where(.dark)&", ":not(.light)&", "main&", "&section"]) {
+        expect(() => toCssText(sets, { surface, dark }), `${surface} / ${dark}`).toThrow(TypeError)
+      }
+      expect(() => toCssText(sets, { surface, dark: ":where(.dark) &" })).not.toThrow()
+      expect(() => toCssText(sets, { surface, dark: "&[data-color-scheme=\"dark\"]" })).not.toThrow()
+    }
+    for (const dark of ["&section", "[data-x]main", "main[data-x]section"]) {
+      expect(() => toCssText(sets, { surface: ".site", dark }), dark).toThrow(TypeError)
+    }
+  })
+
   it("composes explicit reduced motion selectors in the surface scope and keeps the media floor", () => {
     const sets = toCssVariables(editorial)
     const scope = {
@@ -380,10 +409,6 @@ describe("toCssText selectors (C1)", () => {
     "[data-x='y']",
     "&[title=\"y\"]",
     "&section",
-    "main&",
-    "[data-x]&",
-    ".class&",
-    "main > section&",
   ])("refuses dark selector %j", dark => {
     expect(() => toCssText(toCssVariables(editorial), { surface: ACME_PUBLIC, dark })).toThrow(TypeError)
   })
@@ -500,6 +525,10 @@ describe("surfaceAttributes (C2)", () => {
     expect(resolved.controls).toHaveProperty("fooBar")
     expect(resolved.controls).toHaveProperty("foo_bar")
     expect(() => surfaceAttributes(resolved)).toThrow(TypeError)
+    let failure: unknown
+    try { surfaceAttributes(resolved) } catch (error) { failure = error }
+    expect(failure).toBeInstanceOf(TypeError)
+    expect((failure as Error).message.length).toBeGreaterThan(0)
   })
 
   it.each(["foo_", "x-", "foo__bar", "fooBar-"])(
