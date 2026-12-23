@@ -486,8 +486,8 @@ assert.equal(typeof editor.validateEditorPreviewBinding, "function")
 assert.equal(typeof editor.RangeControl, "function")
 const binding = {
   editorOrigin: "https://editor.example.com:5173", previewOrigin: "https://preview.example.com:4443",
-  previewPaths: ["/preview"], routeTargets: { "GET /preview": { kind: "draft" }, "POST /preview": { kind: "draft" } },
-  csrf: { field: "csrf", token: "t".repeat(32) }, initial: { path: "/preview", target: { kind: "draft" } },
+  previewPaths: ["/preview"], routeTargets: { "GET /preview": { kind: "draft" as const }, "POST /preview": { kind: "draft" as const } },
+  csrf: { field: "csrf", token: "t".repeat(32) }, initial: { path: "/preview", target: { kind: "draft" as const } },
 }
 assert.equal(editor.validateEditorPreviewBinding(binding).ok, true)
 const html = renderToStaticMarkup(createElement(editor.PreviewFrame, { options: { binding, title: "Preview", widths: [360], initialWidth: 360 } }))
