@@ -8,8 +8,8 @@ export const coverage = {
   include: ["src/**/*.ts", "tools/**/*.ts"],
   exclude: [
     "dist/**", "**/*.test.ts", "test/**", "examples/**", "**/fixtures/**",
-    // CLI and stdio entry scripts run in a child process or by command; V8 cannot observe them.
-    "tools/docs-mcp/server.ts", "tools/release/check.ts", "tools/release/rehearse.ts", "tools/postgres/run.ts",
+    // CLI and stdio entry scripts not imported by tests run in a child process or by command; V8 cannot observe them.
+    "tools/docs-mcp/server.ts", "tools/release/check.ts", "tools/release/rehearse.ts",
   ],
   reporter: ["text-summary", "json-summary", "html"],
   reportsDirectory: "coverage",
