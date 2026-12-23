@@ -40,6 +40,7 @@ it("C7: confines imports per entry point in sources and dist/", () => {
     ["src/tailwind", ".ts", /^\.\.?\//, specifier => specifier.startsWith("../core/types")],
     ["src/react", ".ts", /^(\.\.?\/|react$|react\/jsx-runtime$)/],
     ["src/astro", ".ts", /^\.\.\/css\//],
+    ["src/editor", ".ts", /^(\.\.?\/|zod$)/],
     ["dist/core", ".js", /^(\.\.?\/|zod$)/],
     ["dist/css", ".js", /^(\.\.?\/|zod$)/],
     ["dist/publication", ".js", /^(\.\.?\/|zod$)/],
@@ -48,6 +49,7 @@ it("C7: confines imports per entry point in sources and dist/", () => {
     ["dist/tailwind", ".js", /^$/, specifier => false],
     ["dist/react", ".js", /^(\.\.?\/|react$|react\/jsx-runtime$)/],
     ["dist/astro", ".js", /^\.\.\/css\//],
+    ["dist/editor", ".js", /^(\.\.?\/|zod$)/],
   ]
   for (const [folder, extension, allowed, extra] of rules) {
     for (const file of files(folder, extension)) {
@@ -70,10 +72,10 @@ it("C7: confines imports per entry point in sources and dist/", () => {
     }
   }
   const packageJson: { exports: Record<string, unknown> } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-  for (const missing of ["./editor", "./mcp", "./preview", "./react/editor"]) {
+  for (const missing of ["./mcp", "./preview", "./react/editor"]) {
     expect(packageJson.exports).not.toHaveProperty(missing)
   }
-  for (const unwanted of ["src/editor", "src/mcp", "src/preview", "src/react/editor"]) {
+  for (const unwanted of ["src/mcp", "src/preview", "src/react/editor"]) {
     expect(existsSync(join(root, unwanted)), unwanted).toBe(false)
   }
   const texts = files("dist", ".js").map(file => file.text)

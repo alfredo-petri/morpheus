@@ -42,6 +42,8 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/react/index.d.ts",
   "dist/astro/index.js",
   "dist/astro/index.d.ts",
+  "dist/editor/index.js",
+  "dist/editor/index.d.ts",
 ]
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */
