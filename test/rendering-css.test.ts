@@ -34,6 +34,16 @@ const GLOBEX_ADMIN = '[data-morpheus-org="globex"][data-morpheus-surface="admin"
 
 const editorial = resolution("editorial")
 
+function declarations(vars: Readonly<Record<string, string>>, indent: string): string {
+  return Object.entries(vars)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([name, value]) => `${indent}  ${name}: ${value};`)
+    .join("\n")
+}
+function rule(selector: string, vars: Readonly<Record<string, string>>, indent: string): string {
+  return `${indent}${selector} {\n${declarations(vars, indent)}\n${indent}}`
+}
+
 describe("toCssText values (T15 round trip)", () => {
   it("accepts exactly what toCssVariables emits, including quoted font variants and negative controls", () => {
     const manifest: DesignManifest = deepFreeze({
@@ -165,6 +175,24 @@ describe("toCssText selectors (C1)", () => {
     expect(toCssText(sets, { surface: ACME_PUBLIC, dark: ":where(.dark) &" })).toBe(css)
   })
 
+  it("emits the exact reduced-motion blocks in light and dark, including the explicit selector composition", () => {
+    const sets = toCssVariables(editorial)
+    const css = toCssText(sets, {
+      surface: ACME_PUBLIC,
+      dark: ":where(.dark) &",
+      reducedMotion: { selector: '[data-morpheus-motion="reduced"]' },
+    })
+    const composed = `:is(${ACME_PUBLIC}[data-morpheus-motion="reduced"], [data-morpheus-motion="reduced"] ${ACME_PUBLIC})`
+    expect(css).toContain(rule(composed, sets.light.reduced, ""))
+    expect(css).toContain(rule(`:where(.dark) ${composed}`, sets.dark.reduced, ""))
+    const floor = [
+      rule(ACME_PUBLIC, sets.light.reduced, "  "),
+      rule(`:where(.dark) ${ACME_PUBLIC}`, sets.dark.reduced, "  "),
+    ].join("\n")
+    expect(css.endsWith(`@media (prefers-reduced-motion: reduce) {\n${floor}\n}`)).toBe(true)
+    expect(css.match(/@media \(prefers-reduced-motion: reduce\)/g)).toHaveLength(1)
+  })
+
   it("supports attribute dark selectors, structured media dark and media-only dark", () => {
     const sets = toCssVariables(editorial)
     const attr = toCssText(sets, { surface: ACME_PUBLIC, dark: '&[data-color-scheme="dark"]' })
@@ -231,6 +259,8 @@ describe("toCssText selectors (C1)", () => {
     ":where(.site) .surface[data-surface=\"page\"]",
     "section:is(.a, .b) > .c",
     "section:where(.a, .b)",
+    "section:where(.a .b)",
+    "section:is(.a > .b)",
     "div:not(.x)",
     "[role=\"region\"][aria-label=\"Main content\"]",
     ".layer #main",
@@ -277,6 +307,8 @@ describe("toCssText selectors (C1)", () => {
     "[data-]",
     "section >",
     "> section",
+    "section:not(.a, .b)",
+    "section:not(.a .b)",
   ])("refuses surface selector %j", selector => {
     expect(() => toCssText(toCssVariables(editorial), { surface: selector, dark: ":where(.dark) &" })).toThrow(TypeError)
   })
@@ -345,7 +377,14 @@ describe("toCssText selectors (C1)", () => {
     [{ selector: "[data-morpheus-motion=\"reduced\"]\\" }],
     [{ selector: "<x" }],
     [{ selector: ":where(.a, .b)" }],
+    [{ selector: ":where(.a .b)" }],
+    [{ selector: ":where(.a > .b)" }],
     [{ selector: ":is(.a, .b)" }],
+    [{ selector: ":is(.a .b)" }],
+    [{ selector: ":is(.a + .b)" }],
+    [{ selector: ":not(.a, .b)" }],
+    [{ selector: ":not(.a .b)" }],
+    [{ selector: ":not(.a > .b)" }],
     [{ selector: ":where(.a, .b)", media: true }],
     [{ selector: ".a", extra: true }],
   ])("refuses reduced motion scope %j", reducedMotion => {
