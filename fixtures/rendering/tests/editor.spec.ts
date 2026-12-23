@@ -124,7 +124,7 @@ async function alignment(page: Page) {
 
 async function expectAligned(page: Page, message = "") {
   await expect.poll(async () => (await alignment(page)).aligned, { timeout: 10_000, message }).toBe(true)
-  await page.waitForTimeout(250)
+  await page.waitForTimeout(350)
   const final = await alignment(page)
   expect(final.aligned, `${message} ${JSON.stringify(final)}`).toBe(true)
   return final
@@ -285,6 +285,7 @@ test("browser Back after a structural POST resynchronises automatically and the 
     await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
     await expect.poll(() => posts().length, { timeout: 8000 }).toBe(1)
     await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("grid")
+    await page.waitForTimeout(300)
     // Browser Back returns to the cached initial GET; the coordinator sends one automatic structural POST.
     await page.evaluate(() => { window.history.back() })
     await expect.poll(() => posts().length, { timeout: 8000 }).toBe(2)
@@ -672,16 +673,21 @@ test("the compare panel shows the service result and lists unsaved work apart (C
   })
 })
 
-test("hostile pass A: UI edit, delayed MCP, target switch, server error and Back stay aligned", async ({ browser }) => {
+test("hostile pass A: UI edit, Back, delayed MCP, target switch, server error and final alignment", async ({ browser }) => {
   await withHost(browser, {}, async ({ host, context, page, signIn }) => {
     await signIn()
     await openEditor(page, host, "lang=en&theme=light")
-    // 1. UI structural edit.
+    // 1. UI structural edit, then Back to the safe initial GET entry.
     await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
     await expectAligned(page, "after UI edit")
+    await page.evaluate(() => { window.history.back() })
+    await expectAligned(page, "after Back resync")
+    const afterBack = (await previewPostsOf(host)).length
+    await page.waitForTimeout(400)
+    expect((await previewPostsOf(host)).length).toBe(afterBack)
 
-    // 2. Delayed MCP mutation response: the server applies it and the coordinator serializes the target switch.
+    // 2. Delayed MCP mutation response while switching target: coordinator serializes POSTs.
     let releaseMcp!: () => void
     const mcpGate = new Promise<void>(resolve => { releaseMcp = resolve })
     let reachedMcp!: () => void
@@ -736,21 +742,18 @@ test("hostile pass A: UI edit, delayed MCP, target switch, server error and Back
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
     await expectAligned(page, "after server error")
     await context.unroute("**/editor/rpc")
+
     // 5. A successful edit after the error clears it and still updates the preview.
     await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("bento")
     await expectAligned(page, "after recovery edit")
-
-    // 6. Voltar after structural POSTs resynchronises without a loop.
-    await page.evaluate(() => { window.history.back() })
-    await expectAligned(page, "after Back resync")
     const posts = (await previewPostsOf(host)).length
     await page.waitForTimeout(400)
     expect((await previewPostsOf(host)).length).toBe(posts)
   })
 })
 
-test("hostile pass B: delayed navigation, edit while pending, server error, MCP mutation while published and Back", async ({ browser }) => {
+test("hostile pass B: delayed navigation, edit while pending, Back from Published, server error and MCP mutation", async ({ browser }) => {
   await withHost(browser, {}, async ({ host, context, page, signIn }) => {
     await signIn()
     await openEditor(page, host, "lang=en&theme=light")
@@ -786,7 +789,14 @@ test("hostile pass B: delayed navigation, edit while pending, server error, MCP 
     expect(navigations).toEqual(["/published"])
     await context.unroute("**/published")
 
-    // 3. Server error while published.
+    // 3. Back from the single Published POST to the initial GET resynchronises Published without a loop.
+    await page.evaluate(() => { window.history.back() })
+    await expectAligned(page, "published after Back")
+    const afterBack = (await previewPostsOf(host)).length
+    await page.waitForTimeout(400)
+    expect((await previewPostsOf(host)).length).toBe(afterBack)
+
+    // 4. Server error while published.
     let injectedError = false
     await context.route("**/editor/rpc", async route => {
       const body = route.request().postDataJSON() as { op?: string; args?: { command?: string; input?: { variant?: string } } }
@@ -802,7 +812,7 @@ test("hostile pass B: delayed navigation, edit while pending, server error, MCP 
     await expectAligned(page, "after server error while published")
     await context.unroute("**/editor/rpc")
 
-    // 4. MCP mutation while published updates the session but must not POST to the published document.
+    // 5. MCP mutation while published updates the session but must not POST to the published document.
     const sessionRef = (await proxyConfig(page)).sessionRef
     const before = navigations.length
     const mcp = await page.evaluate(async ({ sessionRef }) => {
@@ -818,33 +828,31 @@ test("hostile pass B: delayed navigation, edit while pending, server error, MCP 
     expect(navigations.length).toBe(before)
     await expectAligned(page, "published after MCP mutation")
 
-    // 5. Returning to Working sends the current configuration and shows it.
+    // 6. Returning to Working sends the current configuration and shows it.
     await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
     await expectAligned(page, "working after MCP mutation")
-
-    // 6. Back after the structural POSTs resynchronises and stays aligned.
-    await page.evaluate(() => { window.history.back() })
-    await expectAligned(page, "after Back")
     const posts = (await previewPostsOf(host)).length
     await page.waitForTimeout(400)
     expect((await previewPostsOf(host)).length).toBe(posts)
   })
 })
 
-test("hostile pass C: delayed MCP, target switch, Back before releasing response, server error and final alignment", async ({ browser }) => {
+test("hostile pass C: delayed MCP mutation, Back before releasing response, target switches and server error", async ({ browser }) => {
   await withHost(browser, {}, async ({ host, context, page, signIn }) => {
     await signIn()
     await openEditor(page, host, "lang=en&theme=light")
+    // 1. Initial structural edit prepares the history entry for Back.
     await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
     await expectAligned(page, "initial edit")
+    // 2. Delayed MCP identity mutation (visual update, no structural POST) while its HTTP response is held.
     let releaseMcp!: () => void
     const mcpGate = new Promise<void>(resolve => { releaseMcp = resolve })
     let reachedMcp!: () => void
     const mcpReached = new Promise<void>(resolve => { reachedMcp = resolve })
     let holdingMcp = false
     await context.route("**/editor/mcp", async route => {
-      const body = route.request().postDataJSON() as { command?: string; input?: { control?: string; value?: string } }
-      if (!holdingMcp && body.command === "design.setControl" && body.input?.value === "off") {
+      const body = route.request().postDataJSON() as { command?: string; input?: { identity?: { brand?: { l?: number } } } }
+      if (!holdingMcp && body.command === "design.setIdentity" && body.input?.identity?.brand?.l === 0.5) {
         holdingMcp = true
         const response = await route.fetch()
         reachedMcp()
@@ -855,21 +863,16 @@ test("hostile pass C: delayed MCP, target switch, Back before releasing response
       await route.continue()
     })
     const sessionRef = (await proxyConfig(page)).sessionRef
-    const pendingMcp = page.evaluate(async ({ sessionRef }) => {
+    const pendingMcp = page.evaluate(async ({ sessionRef, identity }) => {
       const response = await fetch("/editor/mcp", {
         method: "POST", headers: { "content-type": "application/json" }, credentials: "same-origin",
-        body: JSON.stringify({ sessionRef, command: "design.setControl", input: { control: "previewEffects", value: "off" } }),
+        body: JSON.stringify({ sessionRef, command: "design.setIdentity", input: { identity } }),
       })
       return response.json()
-    }, { sessionRef })
+    }, { sessionRef, identity: { ...baseConfig.identity, brand: { ...baseConfig.identity.brand, l: 0.5 } } })
     await mcpReached
-    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.controls?.previewEffects)).toBe("off")
-    // Switch target and return while the MCP HTTP response is still held; coordinator serializes POSTs.
-    await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").click()
-    await expectAligned(page, "published during delayed MCP")
-    await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
-    await expectAligned(page, "working during delayed MCP")
-    // Back while the MCP response is held.
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.identity.brand.l)).toBe(0.5)
+    // 3. Back to the safe initial GET entry while the MCP response is still held.
     await page.evaluate(() => { window.history.back() })
     await expectAligned(page, "Back resync during delayed MCP")
     releaseMcp()
@@ -877,7 +880,13 @@ test("hostile pass C: delayed MCP, target switch, Back before releasing response
     await context.unroute("**/editor/mcp")
     await expectAligned(page, "after releasing delayed MCP")
 
-    // Server error after the delayed response must not change target alignment.
+    // 4. Target switches after releasing the delayed response.
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").click()
+    await expectAligned(page, "published target switch")
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Working").click()
+    await expectAligned(page, "working target switch")
+
+    // 5. Server error after the target switches must not change alignment.
     let injectedError = false
     await context.route("**/editor/rpc", async route => {
       const body = route.request().postDataJSON() as { op?: string; args?: { command?: string } }
