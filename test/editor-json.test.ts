@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { DesignConfig, PresetRegistry } from "../src/core/index.ts"
 import { createInMemoryDesignRepository } from "../src/publication/index.ts"
-import type { DesignRepository, PublicationResult } from "../src/publication/index.ts"
+import type { DesignRepository, WriteResult } from "../src/publication/index.ts"
 import { capabilities, context, deepFreeze, profiles } from "./fixtures.ts"
 import { makeEditor, samplePresets, seedDraft } from "./editor-helpers.ts"
 
@@ -12,7 +12,7 @@ function roundTrip<T>(value: T): T {
 function jsonRepository(base: DesignRepository = createInMemoryDesignRepository()): DesignRepository {
   const withConfig = <T extends { readonly config: DesignConfig }>(value: T | null): T | null =>
     value ? { ...value, config: roundTrip(value.config) } : null
-  const result = <T extends { readonly config: DesignConfig }>(answer: PublicationResult<T>): PublicationResult<T> =>
+  const result = <T extends { readonly config: DesignConfig }>(answer: WriteResult<T>): WriteResult<T> =>
     answer.ok ? { ok: true, value: { ...answer.value, config: roundTrip(answer.value.config) } } : answer
   return {
     ...base,
