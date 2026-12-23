@@ -164,4 +164,3 @@ export function formatReport(report: BundleReport): string {
 export function assertBundleBudget(report: BundleReport): void {
   if (!report.ok) throw new Error(`Bundle budget failed:\n${formatReport(report)}`)
 }
-
