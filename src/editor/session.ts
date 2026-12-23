@@ -812,13 +812,16 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
     return enqueue(name, expired, () => runLeave(request, closes))
   }
 
-  /** Resolves the next preferences; the current snapshot is kept when nothing changes. */
+  /** Resolves the next preferences; the current snapshot and diagnostics are kept when nothing else changes. */
   function nextPreferences(next: Partial<Omit<PreferenceState, "resolved">>): Completion<PreferencesResult> {
     const merged = { ...preferences, ...next }
     const { user, systemReducedMotion, inheritedTheme } = merged
     const result = resolveEditorPreferences({ ...opened.preferenceSources, user, systemReducedMotion, inheritedTheme })
     if (!result.ok) return { value: result }
-    const resolved = sameData(result.value, preferences.resolved) ? preferences.resolved : result.value
+    const withoutDiagnostics = ({ diagnostics: _diagnostics, ...rest }: ResolvedEditorPreferences) => rest
+    const resolved = sameData(withoutDiagnostics(result.value), withoutDiagnostics(preferences.resolved))
+      ? preferences.resolved
+      : result.value
     return { value: deepFreeze({ ok: true, value: resolved, diagnostics: resolved.diagnostics }), change: { preferences: { ...merged, resolved } } }
   }
 
