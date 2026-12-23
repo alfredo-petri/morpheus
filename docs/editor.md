@@ -166,7 +166,7 @@ Older stored schema or pattern versions and configurations incompatible with cur
 
 Every command follows one path:
 
-1. Refusals that need neither the policy nor storage: input, envelope, disabled variants and unsaved changes.
+1. Refusals that need neither the policy nor storage: input, envelope, disabled variants, unsaved changes and, for `design.save` and `design.publish`, an invalid or missing `editor.config-invalid` configuration. `design.save` and `design.publish` return `editor.config-invalid` before consulting the policy (for `design.publish` that check also precedes `editor.action-disabled`).
 2. The policy is asked for each declared action in order and the first denial stops the command, before any read.
 3. The command reads and computes, without any effect.
 4. The policy is asked again for all declared actions at once, immediately before anything is returned (challenges and refusals that follow a read included), before a token is consumed and before a write.

@@ -196,3 +196,8 @@ it("separates the empty-schema recount from the DROP statements", () => {
   expect(drops).not.toContain("SELECT")
   expect(guide).toMatch(/separate (step|block|statement)/)
 })
+
+it("documents that save and publish return configuration errors before consulting the policy", () => {
+  const commands = section("docs/editor.md", "Commands").map(token => token.raw).join("")
+  expect(commands).toMatch(/`design\.save` and `design\.publish`[^\n]*`editor\.config-invalid`[^\n]*before consulting the policy/i)
+})
