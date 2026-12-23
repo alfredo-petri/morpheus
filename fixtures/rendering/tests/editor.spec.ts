@@ -140,6 +140,11 @@ async function previewPostsOf(host: Host) {
   return host.previewRequests().filter(request => request.method === "POST")
 }
 
+async function frameBack(page: Page) {
+  const frame = frameOf(page)
+  await frame.evaluate(() => { setTimeout(() => window.history.back(), 0) }).catch(() => undefined)
+}
+
 
 test("editor keyboard flow, blocked values with reasons, one command per gesture and focus return (C14, C17)", async ({ browser }) => {
   await withHost(browser, {}, async ({ host, page, signIn }) => {
@@ -295,7 +300,7 @@ test("browser Back after a structural POST resynchronises automatically and the 
     await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("grid")
     await page.waitForTimeout(300)
     // Browser Back returns to the cached initial GET; the coordinator sends one automatic structural POST.
-    await page.evaluate(() => { window.history.back() })
+    await frameBack(page)
     await expect.poll(() => posts().length, { timeout: 8000 }).toBe(2)
     await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("grid")
     await page.waitForTimeout(400)
@@ -689,7 +694,7 @@ test("hostile pass A: UI edit, Back, delayed MCP, target switch, server error an
     await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
     await expectAligned(page, "after UI edit")
-    await page.evaluate(() => { window.history.back() })
+    await frameBack(page)
     await expectAligned(page, "after Back resync")
     const afterBack = (await previewPostsOf(host)).length
     await page.waitForTimeout(400)
@@ -798,7 +803,7 @@ test("hostile pass B: delayed navigation, edit while pending, Back from Publishe
     await context.unroute("**/published")
 
     // 3. Back from the single Published POST to the initial GET resynchronises Published without a loop.
-    await page.evaluate(() => { window.history.back() })
+    await frameBack(page)
     await expectAligned(page, "published after Back")
     const afterBack = (await previewPostsOf(host)).length
     await page.waitForTimeout(400)
@@ -881,7 +886,7 @@ test("hostile pass C: delayed MCP mutation, Back before releasing response, targ
     await mcpReached
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.identity.brand.l)).toBe(0.5)
     // 3. Back to the safe initial GET entry while the MCP response is still held.
-    await page.evaluate(() => { window.history.back() })
+    await frameBack(page)
     await expectAligned(page, "Back resync during delayed MCP")
     releaseMcp()
     expect((await pendingMcp).result.ok).toBe(true)
