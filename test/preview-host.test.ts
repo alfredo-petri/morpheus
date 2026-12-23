@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createPreviewHost } from "../src/preview/client.ts"
+import { createPreviewHost, type PreviewHostOptions } from "../src/preview/client.ts"
 import { validateEditorPreviewBinding } from "../src/internal/preview-binding.ts"
 import type { EditorPreviewBinding } from "../src/preview/index.ts"
 import { profiles, withActive } from "./fixtures.ts"
@@ -56,7 +56,7 @@ describe("editor preview binding (C15, C17)", () => {
   })
 
   it("refuses unusable frames, getters and timeouts", () => {
-    const options = { document, window, getWorkingConfig: () => null, getWorkingLocale: () => "en", getWorkingTheme: () => "dark", getWorkingMotion: () => "full" } as const
+    const options: PreviewHostOptions = { document, window, getWorkingConfig: () => null, getWorkingLocale: () => "en", getWorkingTheme: () => "dark", getWorkingMotion: () => "full" }
     const frame = { name: "preview", postMessage: () => {}, contentWindow: null }
     // A name such as _top would submit the working configuration outside the iframe.
     for (const name of ["", "_top", "_blank", "_self"]) expect(() => createPreviewHost({ ...frame, name }, binding, options)).toThrow(TypeError)

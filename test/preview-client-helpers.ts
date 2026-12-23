@@ -51,12 +51,16 @@ export interface HostOptions {
   readonly config?: () => unknown
 }
 
+const iframes: HTMLIFrameElement[] = []
+
 /** A `PreviewHost` in the editor document over an iframe whose window records what it receives. */
 export function previewHost(options: HostOptions = {}) {
   const iframe = document.createElement("iframe")
   const name = `morpheus-preview-${Math.random().toString(36).slice(2)}`
   iframe.setAttribute("name", name)
-  document.body.append(iframe)
+  // Not attached, because happy-dom would try to load it: the document only has to list it.
+  iframes.push(iframe)
+  vi.spyOn(document, "querySelectorAll").mockImplementation(selector => (selector === "iframe" ? iframes : []) as never)
   const contentWindow = { closed: false } as unknown as Window
   Object.defineProperty(iframe, "contentWindow", { get: () => contentWindow })
   const sent: { message: { type: string; update?: PreviewUpdate }; origin: string }[] = []
