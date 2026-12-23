@@ -10,6 +10,7 @@ export const coverage = {
     "dist/**", "**/*.test.ts", "test/**", "examples/**", "**/fixtures/**",
     // CLI and stdio entry scripts not imported by tests run in a child process or by command; V8 cannot observe them.
     "tools/docs-mcp/server.ts", "tools/release/check.ts", "tools/release/rehearse.ts",
+    "tools/build/copy-assets.ts", "tools/bundle/run.ts", "tools/react/matrix.ts",
   ],
   reporter: ["text-summary", "json-summary", "html"],
   reportsDirectory: "coverage",
