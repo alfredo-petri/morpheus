@@ -28,6 +28,7 @@ export default defineConfig({
       "@alfredo-petri/morpheus/react": fileURLToPath(new URL("src/react/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/astro": fileURLToPath(new URL("src/astro/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/editor": fileURLToPath(new URL("src/editor/index.ts", import.meta.url)),
+      "@alfredo-petri/morpheus/mcp": fileURLToPath(new URL("src/mcp/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/publication/conformance": fileURLToPath(new URL("src/publication/conformance.ts", import.meta.url)),
       "@alfredo-petri/morpheus/publication": fileURLToPath(new URL("src/publication/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/postgres": fileURLToPath(new URL("src/postgres/index.ts", import.meta.url)),

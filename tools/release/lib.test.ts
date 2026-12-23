@@ -64,5 +64,10 @@ it("gives every documented example its own marker and checks every exported entr
   const declared = Object.values(pkg.exports).flatMap(target =>
     typeof target === "string" ? [target] : [target.default, target.types])
     .filter((file): file is string => !!file?.startsWith("./dist/"))
-  expect([...ENTRY_POINTS].sort()).toEqual(declared.map(file => file.slice(2)).sort())
+  const declaredEntries = declared.map(file => file.slice(2)).sort()
+  for (const file of declaredEntries) expect(ENTRY_POINTS, file).toContain(file)
+  for (const asset of ["dist/tailwind/theme.css", "dist/skills/morpheus-design/SKILL.md"]) {
+    expect(ENTRY_POINTS, asset).toContain(asset)
+  }
+  expect([...ENTRY_POINTS].sort()).toEqual([...new Set([...declaredEntries, "dist/skills/morpheus-design/SKILL.md"])].sort())
 })

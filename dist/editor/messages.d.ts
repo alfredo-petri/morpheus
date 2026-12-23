@@ -104,6 +104,7 @@ declare const en: {
     readonly "editor.revisions": "Revisions";
     readonly "editor.preview": "Preview";
     readonly "editor.leave": "Leave";
+    readonly "result.ok": "Done.";
     readonly "focus-editor": "Focus the editor controls";
 };
 export type EditorMessages = Readonly<Record<keyof typeof en, string>>;

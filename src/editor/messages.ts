@@ -106,6 +106,7 @@ const en = {
   "editor.revisions": "Revisions",
   "editor.preview": "Preview",
   "editor.leave": "Leave",
+  "result.ok": "Done.",
   "focus-editor": "Focus the editor controls",
 } as const
 
@@ -213,6 +214,7 @@ const ptBR: EditorMessages = {
   "editor.revisions": "Revisões",
   "editor.preview": "Prévia",
   "editor.leave": "Sair",
+  "result.ok": "Concluído.",
   "focus-editor": "Focar os controles do editor",
 }
 

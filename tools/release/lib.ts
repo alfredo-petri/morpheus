@@ -44,6 +44,9 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/astro/index.d.ts",
   "dist/editor/index.js",
   "dist/editor/index.d.ts",
+  "dist/mcp/index.js",
+  "dist/mcp/index.d.ts",
+  "dist/skills/morpheus-design/SKILL.md",
 ]
 
 /** Source of a documented example for the rehearsal of `tag` in the repository `remote`. */

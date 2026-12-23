@@ -103,6 +103,7 @@ const en = {
     "editor.revisions": "Revisions",
     "editor.preview": "Preview",
     "editor.leave": "Leave",
+    "result.ok": "Done.",
     "focus-editor": "Focus the editor controls",
 };
 const ptBR = {
@@ -209,6 +210,7 @@ const ptBR = {
     "editor.revisions": "Revisões",
     "editor.preview": "Prévia",
     "editor.leave": "Sair",
+    "result.ok": "Concluído.",
     "focus-editor": "Focar os controles do editor",
 };
 export const editorMessages = deepFreeze({ en, "pt-BR": ptBR });

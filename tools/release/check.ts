@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { copyAssets } from "../build/copy-assets.ts"
+import { parseSkillFrontmatter, renderSkillModule, SKILL_MODULE, SKILL_SOURCE } from "../build/generate-skill.ts"
 import { ENTRY_POINTS } from "./lib.ts"
 
 const root = join(import.meta.dirname, "../..")
@@ -20,7 +21,7 @@ try {
   run(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.build.json", "--outDir", out])
   copyAssets(out)
   const built = readdirSync(out, { recursive: true, encoding: "utf8" })
-    .filter(file => file.endsWith(".js") || file.endsWith(".d.ts") || file.endsWith(".css"))
+    .filter(file => file.endsWith(".js") || file.endsWith(".d.ts") || file.endsWith(".css") || file.endsWith(".md"))
     .map(file => join("dist", relative(out, join(out, file))).replaceAll("\\", "/"))
     .sort()
   if (JSON.stringify(built) !== JSON.stringify(tracked)) failures.push(`dist/ files differ from a clean build:\n  tracked ${tracked.join(", ")}\n  built ${built.join(", ")}`)
@@ -30,6 +31,20 @@ try {
   }
   for (const entry of ENTRY_POINTS) {
     if (!tracked.includes(entry)) failures.push(`${entry} is not committed`)
+  }
+  // The embedded skill module is generated from SKILL.md; both tracked copies must match it.
+  const skillSource = readFileSync(join(root, SKILL_SOURCE), "utf8")
+  let expectedModule: string | undefined
+  try {
+    expectedModule = renderSkillModule(skillSource, parseSkillFrontmatter(skillSource))
+  } catch (error) {
+    failures.push(`SKILL.md is invalid: ${(error as Error).message}`)
+  }
+  if (expectedModule !== undefined) {
+    const committedModule = run("git", ["show", `HEAD:${SKILL_MODULE}`])
+    if (committedModule !== expectedModule) failures.push(`${SKILL_MODULE} in HEAD differs from the module generated from SKILL.md`)
+    const committedDistSkill = run("git", ["show", "HEAD:dist/skills/morpheus-design/SKILL.md"])
+    if (committedDistSkill !== skillSource) failures.push("dist/skills/morpheus-design/SKILL.md in HEAD differs from SKILL.md")
   }
 } finally {
   rmSync(out, { recursive: true, force: true })

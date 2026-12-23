@@ -47,13 +47,17 @@
     "./editor": {
       "types": "./dist/editor/index.d.ts",
       "default": "./dist/editor/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/index.d.ts",
+      "default": "./dist/mcp/index.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node tools/build/copy-assets.ts",
+    "build": "node tools/build/generate-skill.ts && tsc -p tsconfig.build.json && node tools/build/copy-assets.ts",
     "changeset": "changeset",
     "docs:mcp": "node tools/docs-mcp/server.ts",
     "release:check": "node tools/release/check.ts",
