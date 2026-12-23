@@ -104,7 +104,7 @@ function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1): stri
       const character = current()
       if (character === undefined) break
       if (character === "&") {
-        if (simple) fail()
+        if (simple || count > 0) fail()
         seenAmpersands++
         position++
       } else if (character === "." || character === "#") {
@@ -116,7 +116,7 @@ function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1): stri
       } else if (character === ":") {
         parsePseudo()
       } else if (TYPE_START.test(character)) {
-        if (simple) fail()
+        if (simple || count > 0) fail()
         parseType()
       } else {
         break

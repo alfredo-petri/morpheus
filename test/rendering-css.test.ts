@@ -209,6 +209,14 @@ describe("toCssText selectors (C1)", () => {
     expect(mediaOnly).toContain(`${ACME_PUBLIC} {`)
   })
 
+  it("accepts dark selectors whose ampersand starts a compound with classes or attributes", () => {
+    const sets = toCssVariables(editorial)
+    for (const dark of ["&.dark", "&[data-color-scheme=\"dark\"]", ":where(.dark) &"]) {
+      expect(() => toCssText(sets, { surface: ACME_PUBLIC, dark })).not.toThrow()
+    }
+    expect(toCssText(sets, { surface: ACME_PUBLIC, dark: "&.dark" })).toContain(`${ACME_PUBLIC}.dark {`)
+  })
+
   it("composes explicit reduced motion selectors in the surface scope and keeps the media floor", () => {
     const sets = toCssVariables(editorial)
     const scope = {
@@ -262,6 +270,7 @@ describe("toCssText selectors (C1)", () => {
     "section:where(.a .b)",
     "section:is(.a > .b)",
     "div:not(.x)",
+    ".x[data-morpheus-org=\"acme\"]",
     "[role=\"region\"][aria-label=\"Main content\"]",
     ".layer #main",
   ])("accepts selector %s", selector => {
@@ -309,6 +318,9 @@ describe("toCssText selectors (C1)", () => {
     "> section",
     "section:not(.a, .b)",
     "section:not(.a .b)",
+    "[data-x]main",
+    "main[data-x]section",
+    "div&",
   ])("refuses surface selector %j", selector => {
     expect(() => toCssText(toCssVariables(editorial), { surface: selector, dark: ":where(.dark) &" })).toThrow(TypeError)
   })
@@ -352,6 +364,11 @@ describe("toCssText selectors (C1)", () => {
     "[class=\"x\"]",
     "[data-x='y']",
     "&[title=\"y\"]",
+    "&section",
+    "main&",
+    "[data-x]&",
+    ".class&",
+    "main > section&",
   ])("refuses dark selector %j", dark => {
     expect(() => toCssText(toCssVariables(editorial), { surface: ACME_PUBLIC, dark })).toThrow(TypeError)
   })

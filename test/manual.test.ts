@@ -138,3 +138,13 @@ it("documents the design MCP guide, tool table, skill and example verbatim and r
   expect(read("docs/design-mcp.md")).toContain("dist/skills/morpheus-design/SKILL.md")
   expect(read("docs/design-mcp.md")).toContain("SkillCatalog.reload()")
 })
+
+it("documents the selector compound rules and the zero specificity of :where(... &)", () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  expect(rendering).toMatch(/type selector[^\n]*start of a compound/i)
+  expect(rendering).toMatch(/&[^\n]*(first|start) of a compound|ambersand[^\n]*(first|start)/i)
+  expect(rendering).toContain("zero specificity")
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).toContain("especificidade zero")
+  expect(spec).toMatch(/compound\s*=\s*"&"\s*\(/)
+})
