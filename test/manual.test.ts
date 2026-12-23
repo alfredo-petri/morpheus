@@ -150,6 +150,27 @@ it("documents the preview guide, tables and example verbatim and runs it (C20)",
   expect(firstColumn(section("docs/preview.md", "Policy actions")).sort()).toEqual([...PREVIEW_ACTIONS].sort())
 })
 
+it("documents the visual editor guide, lists every export, example and the browser proxy (C14, C17, C18, C20)", async () => {
+  const code = section("docs/editor-ui.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/editor-ui.ts"))
+  await expect(import("../examples/editor-ui.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(editor-ui.md)")
+  expect(read("docs/editor.md")).toContain("(editor-ui.md)")
+  expect(read("docs/preview.md")).toContain("(editor-ui.md)")
+  const guide = read("docs/editor-ui.md")
+  for (const exported of ["DesignEditor", "PreviewFrame", "validateEditorPreviewBinding", "EditorButton", "EditorDialog", "EditorRadioGroup", "EditorSelect"]) {
+    expect(guide).toContain(exported)
+  }
+  expect(guide).toContain("onValueChange(value)")
+  expect(guide).toContain("editor.session-expired")
+  expect(guide).toContain("WCAG 2.2")
+  expect(guide).toContain("color-scheme: light dark")
+  const pkg: { exports: Record<string, unknown> } = JSON.parse(read("package.json"))
+  expect(pkg.exports).toHaveProperty("./react/editor")
+  expect(read("README.md")).toContain("./react/editor")
+})
+
 it("documents the 0.9.0 literal reference manifest and the preview snapshot failure detail", () => {
   const rendering = readFileSync("docs/rendering.md", "utf8")
   expect(rendering).toContain("referenceManifestLiteral")

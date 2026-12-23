@@ -5,6 +5,8 @@ import { gzipSync } from "node:zlib"
 import { build } from "esbuild"
 
 export const BUDGETS = { css: 4000, tailwind: 500, react: 1700, total: 6000 } as const
+/** Proposed ceiling for the administrative visual editor entry, measured apart from the public budget (Q23). */
+export const PROPOSED_ADMIN_CEILINGS = { "react/editor": 30000 } as const
 
 export interface EntryMeasurement {
   readonly name: string
@@ -19,7 +21,7 @@ export interface EntryMeasurement {
 
 export interface BundleReport {
   readonly entries: readonly EntryMeasurement[]
-  readonly others: readonly { readonly name: string; readonly rawBytes: number; readonly gzipBytes: number }[]
+  readonly others: readonly { readonly name: string; readonly rawBytes: number; readonly gzipBytes: number; readonly proposedCeilingGzipBytes?: number; readonly withinProposedCeiling?: boolean }[]
   readonly totalGzipBytes: number
   readonly totalLimitGzipBytes: number
   readonly baselineTotalGzipBytes: number
@@ -116,12 +118,17 @@ export async function measurePackage(packageDir: string): Promise<BundleReport> 
     ["preview", "preview/index.js", ["zod"]],
     ["preview/server", "preview/server.js", ["zod"]],
     ["preview/client", "preview/client.js", ["zod"]],
+    ["react/editor", "react/editor/index.js", ["zod", "react", "react/jsx-runtime"]],
   ]
-  const others: { name: string; rawBytes: number; gzipBytes: number }[] = []
+  const others: { name: string; rawBytes: number; gzipBytes: number; proposedCeilingGzipBytes?: number; withinProposedCeiling?: boolean }[] = []
   for (const [name, path, external] of otherSpecs) {
     if (!existsSync(entry(path))) continue
     const measured = await measureEntry(entry(path), external, resolveDir)
-    others.push({ name, rawBytes: measured.rawBytes, gzipBytes: measured.gzipBytes })
+    const ceiling = PROPOSED_ADMIN_CEILINGS[name as keyof typeof PROPOSED_ADMIN_CEILINGS]
+    others.push({
+      name, rawBytes: measured.rawBytes, gzipBytes: measured.gzipBytes,
+      ...(ceiling === undefined ? {} : { proposedCeilingGzipBytes: ceiling, withinProposedCeiling: measured.gzipBytes <= ceiling }),
+    })
   }
   const publicWithZod = await measureStdin(
     'export * from "./css/index.js"; export * from "./tailwind/index.js"; export * from "./react/index.js";',
@@ -135,6 +142,11 @@ export async function measurePackage(packageDir: string): Promise<BundleReport> 
   }
   if (totalGzipBytes > BUDGETS.total) failures.push(`public JS total ${totalGzipBytes} B exceeds ${BUDGETS.total} B`)
   if (reactZodReachable) failures.push("the ./react runtime reaches Zod")
+  for (const measured of others) {
+    if (measured.proposedCeilingGzipBytes !== undefined && measured.withinProposedCeiling === false) {
+      failures.push(`${measured.name} bundle ${measured.gzipBytes} B exceeds the proposed ceiling ${measured.proposedCeilingGzipBytes} B`)
+    }
+  }
   return {
     entries,
     others,
@@ -160,7 +172,11 @@ export function formatReport(report: BundleReport): string {
   }
   lines.push(`- public total: ${report.totalGzipBytes} B / ${report.totalLimitGzipBytes} B; baseline ${report.baselineTotalGzipBytes} B; delta ${report.deltaTotalGzipBytes} B`)
   lines.push(`- public with zod (reported separately): ${report.publicWithZodGzipBytes} B`)
-  for (const other of report.others) lines.push(`- ${other.name} (server/admin, reported separately): ${other.gzipBytes} B (raw ${other.rawBytes} B)`)
+  for (const other of report.others) {
+    const ceiling = other.proposedCeilingGzipBytes === undefined ? ""
+      : `, proposed ceiling ${other.proposedCeilingGzipBytes} B: ${other.withinProposedCeiling ? "ok" : "OVER"}`
+    lines.push(`- ${other.name} (server/admin, reported separately): ${other.gzipBytes} B (raw ${other.rawBytes} B)${ceiling}`)
+  }
   for (const failure of report.failures) lines.push(`FAIL: ${failure}`)
   return lines.join("\n")
 }

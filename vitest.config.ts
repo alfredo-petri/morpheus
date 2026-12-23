@@ -26,6 +26,7 @@ export default defineConfig({
       "@alfredo-petri/morpheus/core": fileURLToPath(new URL("src/core/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/css": fileURLToPath(new URL("src/css/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/tailwind": fileURLToPath(new URL("src/tailwind/index.ts", import.meta.url)),
+      "@alfredo-petri/morpheus/react/editor": fileURLToPath(new URL("src/react/editor/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/react": fileURLToPath(new URL("src/react/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/astro": fileURLToPath(new URL("src/astro/index.ts", import.meta.url)),
       "@alfredo-petri/morpheus/editor": fileURLToPath(new URL("src/editor/index.ts", import.meta.url)),

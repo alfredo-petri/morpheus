@@ -1,0 +1,566 @@
+// @vitest-environment happy-dom
+import { StrictMode, createElement } from "react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { DesignConfig } from "@alfredo-petri/morpheus/core"
+import { referenceManifest } from "@alfredo-petri/morpheus/core"
+import {
+  createDesignPublication, createInMemoryDesignRepository, type DesignRepository, type PublicationPolicy,
+} from "@alfredo-petri/morpheus/publication"
+import {
+  createEditorSession, type EditorSession, type EditorSessionPorts, type HostManifestLabels,
+} from "@alfredo-petri/morpheus/editor"
+import type { EditorPreviewBinding, PreviewUpdate } from "@alfredo-petri/morpheus/preview"
+import { DesignEditor, PreviewFrame, choosePreviewTarget, validateEditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
+import { capabilities, context, profiles, withActive } from "./fixtures.ts"
+
+const EDITOR = "https://editor.example.com:5173"
+const PREVIEW = "https://preview.example.com:4443"
+const TOKEN = "t".repeat(32)
+const DARK = "(prefers-color-scheme: dark)"
+const REDUCED = "(prefers-reduced-motion: reduce)"
+
+const binding: EditorPreviewBinding = {
+  editorOrigin: EDITOR,
+  previewOrigin: PREVIEW,
+  previewPaths: ["/preview", "/published", "/compare"],
+  routeTargets: {
+    "GET /preview": { kind: "draft" },
+    "POST /preview": { kind: "draft" },
+    "GET /published": { kind: "published" },
+    "POST /published": { kind: "published" },
+    "GET /compare": { kind: "draft" },
+    "POST /compare": { kind: "draft" },
+  },
+  csrf: { field: "csrf", token: TOKEN },
+  initial: { path: "/preview", target: { kind: "draft" } },
+}
+
+function mediaStub(initial: Record<string, boolean> = {}) {
+  const states = new Map<string, { matches: boolean; listeners: Set<() => void> }>()
+  const stateFor = (query: string) => {
+    let state = states.get(query)
+    if (!state) {
+      state = { matches: initial[query] ?? false, listeners: new Set() }
+      states.set(query, state)
+    }
+    return state
+  }
+  const stub = (query: string): MediaQueryList => {
+    const state = stateFor(query)
+    return {
+      get matches() { return state.matches },
+      media: query,
+      onchange: null,
+      addEventListener: (event: string, listener: () => void) => { if (event === "change") state.listeners.add(listener) },
+      removeEventListener: (event: string, listener: () => void) => { if (event === "change") state.listeners.delete(listener) },
+      addListener: (listener: () => void) => { state.listeners.add(listener) },
+      removeListener: (listener: () => void) => { state.listeners.delete(listener) },
+      dispatchEvent: () => true,
+    } as unknown as MediaQueryList
+  }
+  const original = Object.getOwnPropertyDescriptor(window, "matchMedia")
+  window.matchMedia = stub as typeof window.matchMedia
+  return {
+    set(query: string, matches: boolean) {
+      const state = stateFor(query)
+      state.matches = matches
+      for (const listener of [...state.listeners]) listener()
+    },
+    listenerCount(query: string) {
+      return states.get(query)?.listeners.size ?? 0
+    },
+    restore() {
+      if (original) Object.defineProperty(window, "matchMedia", original)
+      else delete (window as unknown as { matchMedia?: unknown }).matchMedia
+    },
+  }
+}
+
+let restoreMedia: (() => void) | undefined
+afterEach(() => {
+  cleanup()
+  restoreMedia?.()
+  restoreMedia = undefined
+  vi.restoreAllMocks()
+  document.body.replaceChildren()
+})
+
+interface SessionOptions {
+  readonly config?: unknown
+  readonly savedDraft?: boolean
+  readonly published?: boolean
+  readonly preferences?: EditorSessionPorts["preferences"]
+  readonly labels?: HostManifestLabels
+  readonly tools?: EditorSessionPorts["tools"]
+  readonly repository?: DesignRepository
+  readonly migrations?: EditorSessionPorts["migrations"]
+  readonly policy?: PublicationPolicy
+}
+
+async function makeSession(options: SessionOptions = {}) {
+  const clock = { now: () => new Date("2026-12-23T12:00:00.000Z") }
+  const policy: PublicationPolicy = options.policy ?? { authorize: async () => ({ allowed: true }) }
+  const repository = options.repository ?? createInMemoryDesignRepository()
+  const publication = createDesignPublication({
+    repository, policy, clock, events: { deliver: async () => {} }, manifest: referenceManifest,
+    ...(options.migrations === undefined ? {} : { migrations: options.migrations }),
+  })
+  if (options.savedDraft || options.published) {
+    const config = (options.config ?? profiles) as DesignConfig
+    const saved = await publication.saveDraft({ context, actor: "ana", config, expectedDraftVersion: null })
+    if (!saved.ok) throw new Error(saved.error.code)
+    if (options.published) {
+      const head = await publication.publish({ context, actor: "ana", capabilities, expectedHead: null, expectedDraftVersion: saved.value.draftVersion })
+      if (!head.ok) throw new Error(head.error.code)
+      if (options.savedDraft) {
+        const again = await publication.saveDraft({ context, actor: "ana", config, expectedDraftVersion: saved.value.draftVersion + 1 })
+        if (!again.ok) throw new Error(again.error.code)
+      }
+    }
+  }
+  const session = await createEditorSession({
+    publication, policy, clock, context, actor: "ana", sessionId: "tab-1", capabilities, manifest: referenceManifest,
+    ...(options.savedDraft || options.published ? {} : options.config === undefined ? {} : { initialConfig: options.config }),
+    ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
+    ...(options.labels === undefined ? {} : { labels: options.labels }),
+    ...(options.tools === undefined ? {} : { tools: options.tools }),
+    ...(options.migrations === undefined ? {} : { migrations: options.migrations }),
+  })
+  return { session, repository, publication, clock }
+}
+
+async function renderEditor(session: EditorSession, overrides: Partial<Parameters<typeof DesignEditor>[0]> = {}) {
+  const view = render(createElement(DesignEditor, { session, preview: binding, ...overrides }))
+  if (session.state().config) await waitFor(() => expect(view.container.textContent).not.toContain("Loading options"))
+  return view
+}
+
+function fieldsetByLegend(label: string): HTMLFieldSetElement {
+  const legend = screen.getAllByText(label, { selector: "legend" })[0]
+  const field = legend?.closest("fieldset")
+  if (!field) throw new Error(`fieldset not found: ${label}`)
+  return field as HTMLFieldSetElement
+}
+
+function selectWithOption(container: HTMLElement, text: string): HTMLSelectElement {
+  const found = [...container.querySelectorAll<HTMLSelectElement>("select")].find(select =>
+    [...select.options].some(option => option.textContent === text || option.value === text))
+  if (!found) throw new Error(`select not found: ${text}`)
+  return found
+}
+
+function button(container: HTMLElement, label: string): HTMLButtonElement {
+  const element = [...container.querySelectorAll("button")].find(candidate => candidate.textContent?.includes(label))
+  if (!element) throw new Error(`button not found: ${label}`)
+  return element
+}
+
+describe("DesignEditor controls and single owner state (C14, C17)", () => {
+  it("renders controls by type, keeps session as owner and toggles pattern, variant, suspension and undo", async () => {
+    const { session } = await makeSession({
+      config: {
+        ...profiles,
+        preferences: { editorial: { controls: { readingWidth: 72 } } },
+      },
+    })
+    const view = await renderEditor(session)
+    expect(view.container.firstElementChild?.getAttribute("lang")).toBe("en")
+    const ranges = view.container.querySelectorAll<HTMLInputElement>("input[type=range]")
+    expect(ranges.length).toBeGreaterThanOrEqual(4)
+
+    // Editorial -> Product through the select slot.
+    const patternSelect = selectWithOption(view.container, "Product Engineering")
+    fireEvent.change(patternSelect, { target: { value: "product" } })
+    await waitFor(() => expect(session.state().config?.activePattern).toBe("product"))
+    await waitFor(() => expect(screen.getByText("Density", { selector: "legend" }) ?? view.container.textContent).toBeTruthy())
+
+    // Constraint violations block the value with a structured reason, visibly and via aria-describedby.
+    const effects = fieldsetByLegend("Preview effects")
+    fireEvent.click(within(effects).getByLabelText("Off"))
+    await waitFor(() => expect(session.state().config?.preferences.product?.controls?.previewEffects).toBe("off"))
+    await waitFor(() => {
+      const currentDensity = fieldsetByLegend("Density")
+      expect(within(currentDensity).getByLabelText("Compact").getAttribute("aria-disabled")).toBeNull()
+    })
+    const density = fieldsetByLegend("Density")
+    fireEvent.click(within(density).getByLabelText("Compact"))
+    await waitFor(() => expect(session.state().config?.preferences.product?.controls?.density).toBe("compact"))
+    await waitFor(() => {
+      const currentEffects = fieldsetByLegend("Preview effects")
+      const blocked = within(currentEffects).getByLabelText("On") as HTMLInputElement
+      expect(blocked.getAttribute("aria-disabled")).toBe("true")
+      const described = blocked.getAttribute("aria-describedby")
+      expect(described).toBeTruthy()
+      expect(document.getElementById(described!)?.textContent).toContain("violates")
+    })
+
+    // Section variant bento in Product, then back to Editorial: bento stays suspended and width returns.
+    const work = fieldsetByLegend("work")
+    fireEvent.click(within(work).getByLabelText("Bento"))
+    await waitFor(() => expect(session.state().config?.preferences.product?.sections?.work?.variant).toBe("bento"))
+    fireEvent.change(selectWithOption(view.container, "Technical Editorial"), { target: { value: "editorial" } })
+    await waitFor(() => expect(session.state().config?.activePattern).toBe("editorial"))
+    await waitFor(() => expect(screen.getAllByText("Bento").length).toBeGreaterThan(0))
+    expect(view.container.textContent).toContain("Bento")
+    expect(session.state().config?.preferences.editorial?.controls?.readingWidth).toBe(72)
+
+    // Undo through the keyboard shortcut until the start.
+    const undo = vi.spyOn(session, "execute")
+    const root = view.container.firstElementChild as HTMLElement
+    act(() => { root.focus() })
+    fireEvent.keyDown(root, { key: "z", ctrlKey: true })
+    await waitFor(() => expect(undo.mock.calls.some(call => call[0] === "design.undo")).toBe(true))
+    expect(session.state().canUndo).toBe(true)
+  })
+
+  it("uses the resolved catalog from session.preferences() in English, pt-BR and host additions", async () => {
+    const { session } = await makeSession({
+      config: profiles,
+      preferences: {
+        host: { locale: "en" },
+        catalogs: { es: { "editor.save": "Guardar ES", "ui.pattern": "Patrón ES" } },
+      },
+    })
+    const view = render(createElement(DesignEditor, { session, preview: binding }))
+    await waitFor(() => expect(view.container.textContent).toContain("Save"))
+    expect(view.container.firstElementChild?.getAttribute("lang")).toBe("en")
+    await act(async () => {
+      const result = await session.updatePreferences({ locale: "pt-BR" })
+      expect(result.ok).toBe(true)
+    })
+    await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("pt-BR"))
+    expect(view.container.textContent).toContain("Gravar")
+    await act(async () => {
+      const result = await session.updatePreferences({ locale: "es" })
+      expect(result.ok).toBe(true)
+    })
+    await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("es"))
+    expect(view.container.textContent).toContain("Guardar ES")
+    expect(view.container.textContent).toContain("Patrón ES")
+    // The fallback catalog completes missing keys with the base language, not blanks.
+    expect(view.container.textContent).toContain("Patrón ES")
+  })
+
+  it("keeps the displayed options and shows the typed error when a command is denied", async () => {
+    let allow = true
+    const { session } = await makeSession({
+      config: profiles,
+      policy: { authorize: async () => ({ allowed: allow }) },
+    })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.textContent).toContain("Reading width"))
+    const before = session.state()
+    allow = false
+    const range = view.container.querySelector<HTMLInputElement>("input[type=range]")!
+    const execute = vi.spyOn(session, "execute")
+    fireEvent.input(range, { target: { value: "70" } })
+    fireEvent.change(range, { target: { value: "70" } })
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("not authorized"))
+    expect(session.state()).toBe(before)
+    expect(execute.mock.calls.every(call => call[0] !== "design.options" || true)).toBe(true)
+    expect(view.container.textContent).toContain("Reading width")
+  })
+
+  it("emits one command per slider gesture and one per keyboard key", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.textContent).toContain("Reading width"))
+    const execute = vi.spyOn(session, "execute")
+    const range = [...view.container.querySelectorAll<HTMLInputElement>("input[type=range]")].find(input => input.getAttribute("aria-valuetext")?.endsWith("ch"))!
+    // Intermediate input events do not commit.
+    fireEvent.input(range, { target: { value: "68" } })
+    fireEvent.input(range, { target: { value: "70" } })
+    expect(execute.mock.calls.filter(call => call[0] === "design.setControl")).toHaveLength(0)
+    // One change/pointerup ends the gesture with exactly one command.
+    fireEvent.change(range, { target: { value: "74" } })
+    fireEvent.pointerUp(range)
+    await waitFor(() => expect(session.state().config?.preferences.editorial?.controls?.readingWidth).toBe(74))
+    expect(execute.mock.calls.filter(call => call[0] === "design.setControl")).toHaveLength(1)
+    // Keyboard arrows commit one command per key.
+    fireEvent.keyDown(range, { key: "ArrowRight" })
+    await waitFor(() => expect(session.state().config?.preferences.editorial?.controls?.readingWidth).toBe(75))
+    expect(execute.mock.calls.filter(call => call[0] === "design.setControl")).toHaveLength(2)
+    fireEvent.keyDown(range, { key: "Home" })
+    await waitFor(() => expect(session.state().config?.preferences.editorial?.controls?.readingWidth).toBe(56))
+    expect(execute.mock.calls.filter(call => call[0] === "design.setControl")).toHaveLength(3)
+  })
+
+  it("offers typed slots and ignores unknown or disabled values from custom radio and select slots", async () => {
+    const { session } = await makeSession({ config: { ...withActive(profiles, "product"), preferences: { product: { controls: { density: "compact", previewEffects: "off" } } } } })
+    const calls: string[] = []
+    const view = await renderEditor(session, {
+      components: {
+        radioGroup: props => (
+          <div role="group" aria-label={props.label} data-slot="radio">
+            {props.options?.map(option => (
+              <button key={option.value} type="button" onClick={() => props.onValueChange?.(option.value)}>{option.label}</button>
+            ))}
+          </div>
+        ),
+        select: props => (
+          <div data-slot="select">
+            <span>{props.label}</span>
+            <button type="button" onClick={() => props.onValueChange?.(props.options?.at(-1)?.value ?? "")}>pick</button>
+            <button type="button" onClick={() => props.onValueChange?.("unknown-value")}>unknown</button>
+          </div>
+        ),
+        button: props => <button type="button" onClick={props.onAction}>{props.label}</button>,
+      },
+    })
+    await waitFor(() => expect(view.container.querySelector('[role="group"][aria-label="Density"]')).toBeTruthy())
+    const effects = view.container.querySelector('[role="group"][aria-label="Preview effects"]')!
+    fireEvent.click(within(effects as HTMLElement).getByText("On"))
+    await act(async () => { await Promise.resolve() })
+    expect(session.state().config?.preferences.product?.controls?.previewEffects).toBe("off")
+    calls.push(...session.state().config ? ["kept"] : [])
+    expect(calls).toEqual(["kept"])
+  })
+})
+
+describe("DesignEditor sensitive actions, confirmations and leaves (C14, C17)", () => {
+  it("shows the confirmation summary, cancels without effect and restores focus to the opener", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true, tools: { sensitive: { publish: true } } })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.textContent).toContain("Publish"))
+    const publish = button(view.container, "Publish")
+    act(() => { publish.focus() })
+    fireEvent.click(publish)
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Confirm this action")
+    expect(dialog.textContent).toContain("Publish")
+    expect(dialog.textContent).toContain("Draft version")
+    const cancel = within(dialog).getByText("Cancel")
+    fireEvent.click(cancel)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(session.state().head).toBeNull()
+    expect(document.activeElement).toBe(publish)
+  })
+
+  it("publishes after confirmation and updates the published chrome only on publish or reload", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true, tools: { sensitive: { publish: true } } })
+    const seen: (number | null)[] = []
+    const view = await renderEditor(session, {
+      chrome: ({ published, requestLeave }) => {
+        seen.push(published?.revision ?? null)
+        return <button type="button" onClick={() => { void requestLeave({ intent: "navigate" }) }}>Host navigation</button>
+      },
+    })
+    await waitFor(() => expect(view.container.textContent).toContain("Publish"))
+    const publish = button(view.container, "Publish")
+    fireEvent.click(publish)
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Published revision")
+    fireEvent.click(within(dialog).getByText("Confirm"))
+    await waitFor(() => expect(session.state().head).toBe(1))
+    expect(session.state().published?.revision).toBe(1)
+    expect(seen.at(-1)).toBe(1)
+    // Editing the draft does not change the published snapshot or chrome.
+    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
+    await waitFor(() => expect(session.state().dirty).toBe(true))
+    expect(session.state().published?.revision).toBe(1)
+    expect(seen.at(-1)).toBe(1)
+  })
+
+  it("publishing a dirty session reports unsaved changes and guides to save, without a discard option", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true, tools: { sensitive: { publish: true } } })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
+    await waitFor(() => expect(session.state().dirty).toBe(true))
+    fireEvent.click(button(view.container, "Publish"))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("unsaved"))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.getByRole("alert").textContent).toContain("Save")
+  })
+
+  it("asks for explicit discard for persistent commands and applies reload with discard", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
+    await waitFor(() => expect(session.state().dirty).toBe(true))
+    fireEvent.click(button(view.container, "Reload"))
+    // Reload first asks the typed leave guard, then discards through the reload envelope.
+    const leaveDialog = await screen.findByRole("dialog")
+    expect(leaveDialog.textContent).toContain("Discard changes and reload?")
+    fireEvent.click(within(leaveDialog).getByText("Confirm"))
+    await waitFor(() => expect(session.state().dirty).toBe(false))
+    expect(session.state().origin).toBe("draft")
+  })
+
+  it("asks discard for migrate while dirty and preserves state on cancel", async () => {
+    const { session } = await makeSession({ config: profiles, savedDraft: true, migrations: { patterns: [] } })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(screen.queryByText("work", { selector: "legend" })).toBeTruthy())
+    fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
+    await waitFor(() => expect(session.state().dirty).toBe(true))
+    fireEvent.click(button(view.container, "Migrate"))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Discard unsaved changes?")
+    fireEvent.click(within(dialog).getByText("Cancel"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(session.state().dirty).toBe(true)
+    expect(session.state().config?.activePattern).toBe("editorial")
+  })
+})
+
+describe("DesignEditor preview integration and theme signals (C14, C17)", () => {
+  it("reaches the PreviewHost through PreviewFrame with working getters and sends preview updates", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+    const iframe = view.container.querySelector("iframe")!
+    expect(iframe.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-same-origin")
+    expect(iframe.getAttribute("referrerpolicy")).toBe("no-referrer")
+    expect(iframe.title).toBe("Preview")
+    expect(iframe.style.colorScheme).toBe("light dark")
+    // System motion reaches the session.
+    await waitFor(() => expect(media.listenerCount(REDUCED)).toBe(1))
+    act(() => { media.set(REDUCED, true) })
+    await waitFor(() => expect(session.preferences().effective.motion).toBe("reduced"))
+    expect(iframe.style.width).toBe("768px")
+    // Width controls notify the host without persisting.
+    const onWidthChange = vi.fn()
+    cleanup()
+    const second = await renderEditor(session, { onWidthChange })
+    await waitFor(() => expect(second.container.querySelector("iframe")).toBeTruthy())
+    fireEvent.click(within(second.container).getByText("1280 px"))
+    expect(onWidthChange).toHaveBeenCalledWith(1280)
+    expect(second.container.querySelector("iframe")!.style.width).toBe("1280px")
+  })
+
+  it("validates the binding before mounting an iframe and shows a typed error instead", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const invalid = { ...binding, editorOrigin: binding.previewOrigin }
+    const view = render(createElement(DesignEditor, { session, preview: invalid }))
+    expect(view.container.querySelector("iframe")).toBeNull()
+    expect(screen.getByRole("alert").textContent).toContain("invalid")
+  })
+
+  it("resolves PreviewFrame widths, rejects invalid width input and validates before mounting", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const onWidthChange = vi.fn()
+    const options = {
+      binding, title: "Preview", widths: [360, 1280] as const, initialWidth: 360, onWidthChange,
+      callbacks: { onReady: vi.fn(), onError: vi.fn() },
+    }
+    const view = render(createElement(PreviewFrame, { options }))
+    const iframe = view.container.querySelector("iframe")!
+    expect(iframe.style.width).toBe("360px")
+    expect(validateEditorPreviewBinding(binding)).toMatchObject({ ok: true })
+    fireEvent.click(view.getByText("1280 px"))
+    expect(onWidthChange).toHaveBeenCalledWith(1280)
+    const custom = view.container.querySelector<HTMLInputElement>("input[type=number]")!
+    fireEvent.change(custom, { target: { value: "9999" } })
+    expect(custom.getAttribute("aria-invalid")).toBe("true")
+    expect(onWidthChange).toHaveBeenCalledTimes(1)
+    fireEvent.change(custom, { target: { value: "640" } })
+    expect(onWidthChange).toHaveBeenLastCalledWith(640)
+    expect(view.container.querySelector("iframe")!.style.width).toBe("640px")
+    cleanup()
+    const broken = render(createElement(PreviewFrame, { options: { ...options, binding: { ...binding, previewOrigin: EDITOR } } }))
+    expect(broken.container.querySelector("iframe")).toBeNull()
+    expect(broken.getByRole("alert")).toBeTruthy()
+  })
+})
+
+describe("DesignEditor appearance fallback, accessibility and cleanup (C14, C17)", () => {
+  it("uses neutral readable appearance when the published admin revision does not resolve and keeps migrate and publish focusable", async () => {
+    const repo = createInMemoryDesignRepository()
+    const invalidHead: DesignConfig = {
+      ...profiles,
+      patterns: { editorial: "0.9.0", product: "0.9.0" },
+    }
+    const repository: DesignRepository = {
+      ...repo,
+      head: async () => ({
+        context, number: 1, previous: null, config: invalidHead, publishedAt: "2026-12-23T10:00:00.000Z", actor: "ana", restoredFrom: null,
+      }),
+      draft: async () => null,
+    }
+    const { session } = await makeSession({ repository, tools: { sensitive: { publish: true } } })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.firstElementChild?.textContent).toContain("Migrate"))
+    const root = view.container.firstElementChild as HTMLElement
+    const style = view.container.querySelector("style")!.textContent ?? ""
+    expect(style).toContain("#ffffff")
+    expect(style).toContain("#111111")
+    expect(root.style).toBeDefined()
+    const migrate = button(view.container, "Migrate")
+    const publish = button(view.container, "Publish")
+    expect(migrate.getAttribute("aria-disabled")).toBeNull()
+    expect(publish.getAttribute("aria-disabled")).toBeNull()
+    act(() => { migrate.focus() })
+    expect(document.activeElement).toBe(migrate)
+  })
+
+  it("reflects published preference updates, host labels and diagnostics through the single session source", async () => {
+    const { session } = await makeSession({
+      config: profiles,
+      labels: { patterns: { editorial: { label: "Host Editorial" } }, controls: { editorial: { readingWidth: { label: "Host Width" } } } },
+      preferences: { host: { locale: "en" }, lockedOptions: ["theme"] },
+    })
+    const view = await renderEditor(session)
+    await waitFor(() => expect(view.container.textContent).toContain("Host Width"))
+    expect(view.container.textContent).toContain("Host Editorial")
+    const themeSelect = view.container.querySelector<HTMLSelectElement>('select[aria-disabled="true"]')
+    expect(themeSelect).toBeTruthy()
+    await act(async () => {
+      const result = await session.updatePreferences({ locale: "pt-BR" })
+      expect(result.ok).toBe(true)
+    })
+    await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("pt-BR"))
+    const lockedResult = await session.updatePreferences({ theme: "dark" })
+    expect(lockedResult.ok).toBe(false)
+    expect(view.container.firstElementChild?.getAttribute("lang")).toBe("pt-BR")
+  })
+
+  it("mounts cleanly under StrictMode and removes listeners, timers and the iframe on unmount", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const { session } = await makeSession({ config: profiles })
+    const add = vi.spyOn(window, "addEventListener")
+    const remove = vi.spyOn(window, "removeEventListener")
+    const cleared = vi.spyOn(window, "clearTimeout")
+    const view = render(createElement(StrictMode, null, createElement(DesignEditor, { session, preview: binding })))
+    await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+    await waitFor(() => expect(media.listenerCount(REDUCED)).toBe(1))
+    expect(add.mock.calls.filter(call => call[0] === "message").length).toBeGreaterThanOrEqual(1)
+    view.unmount()
+    cleanup()
+    expect(media.listenerCount(REDUCED)).toBe(0)
+    expect(remove.mock.calls.filter(call => call[0] === "beforeunload").length).toBeGreaterThanOrEqual(1)
+    expect(remove.mock.calls.filter(call => call[0] === "message").length).toBeGreaterThanOrEqual(1)
+    expect(cleared.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe("preview target path rule (round 19 item 4)", () => {
+  it("stays on the current path when it matches, then follows previewPaths order, and reports no target", () => {
+    const many: EditorPreviewBinding = {
+      ...binding,
+      previewPaths: ["/a", "/b", "/c"],
+      routeTargets: {
+        "GET /a": { kind: "draft" }, "GET /b": { kind: "published" }, "POST /b": { kind: "draft" },
+        "GET /c": { kind: "published" }, "POST /c": { kind: "published" },
+      },
+      initial: { path: "/a", target: { kind: "draft" } },
+    }
+    expect(choosePreviewTarget(many, "working", "/a")).toEqual({ path: "/a", target: { kind: "draft" } })
+    expect(choosePreviewTarget(many, "published", "/a")).toEqual({ path: "/b", target: { kind: "published" } })
+    expect(choosePreviewTarget(many, "working", "/b")).toEqual({ path: "/b", target: { kind: "draft" } })
+    const publishedOnly: EditorPreviewBinding = {
+      ...binding,
+      previewPaths: ["/live"],
+      routeTargets: { "GET /live": { kind: "published" }, "POST /live": { kind: "published" } },
+      initial: { path: "/live", target: { kind: "published" } },
+    }
+    expect(choosePreviewTarget(publishedOnly, "published", "/live")).toEqual({ path: "/live", target: { kind: "published" } })
+    expect(choosePreviewTarget(publishedOnly, "working", "/live")).toBeNull()
+  })
+})

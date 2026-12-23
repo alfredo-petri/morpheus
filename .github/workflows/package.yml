@@ -34,13 +34,13 @@ jobs:
       - run: pnpm type-check
       - run: pnpm test
       - run: pnpm test:bundle
-      - name: React 18 and 19 component matrix
+      - name: React 18 and 19 component matrix including ./react/editor
         run: pnpm test:react
       - name: Conformance, concurrency and isolation on PostgreSQL 18
         run: pnpm test:postgres
       - name: Build matches the committed dist/ and the version is pending or prepared
         run: pnpm release:check origin/main
-      - name: Install by Git tag in a clean 0.8.1 consumer without React, check ./mcp, designSkill, SDK 2.6.0/2.5.0, every example and reinstall from its lockfile
+      - name: Install by Git tag in a clean consumer without React plus React 18/19 consumers, check ./mcp, ./react/editor, designSkill, SDK 2.6.0/2.5.0, every example and reinstall from its lockfile
         run: pnpm release:rehearse
 
   browser:
@@ -62,7 +62,7 @@ jobs:
       - name: Type-check the rendering fixture
         working-directory: fixtures/rendering
         run: pnpm exec tsc -p .
-      - name: Rendering fixture in Chromium (Tailwind, Astro, React, axe WCAG 2.2)
+      - name: Rendering fixture in Chromium (Tailwind, Astro, React, visual editor, preview, keyboard, axe WCAG 2.2)
         working-directory: fixtures/rendering
         run: pnpm test
 
@@ -87,7 +87,7 @@ jobs:
       - name: Type-check the rendering fixture
         working-directory: fixtures/rendering
         run: pnpm exec tsc -p .
-      - name: Rendering fixture in every supported browser
+      - name: Rendering fixture and visual editor in every supported browser
         working-directory: fixtures/rendering
         run: pnpm test:all-browsers
 

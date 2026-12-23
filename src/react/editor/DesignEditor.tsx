@@ -1,0 +1,1238 @@
+import {
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+} from "react"
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react"
+import type { DesignConfig, DesignChange, Identity } from "../../core/types.ts"
+import { diffDesign } from "../../core/diff.ts"
+import { fromSrgbHex, toSrgbHex } from "../../core/color.ts"
+import { formatDesignError } from "../../editor/messages.ts"
+import type {
+  CommandEnvelope,
+  CommandError,
+  ConfirmationSummary,
+  DesignOptions,
+  EditorCommand,
+  EditorError,
+  EditorMessages,
+  EditorSession,
+  EditorState,
+  ExecuteResult,
+  HostManifestLabels,
+  LeaveRequest,
+  LeaveResult,
+  PublishedSnapshot,
+  ResolvedEditorPreferences,
+} from "../../editor/index.ts"
+import type { EditorPreviewBinding, PreviewError } from "../../preview/index.ts"
+import type { PreviewHost } from "../../preview/client.ts"
+import { validateEditorPreviewBinding } from "../../internal/preview-binding.ts"
+import { choosePreviewTarget, modeForTarget, type PreviewMode } from "./preview-paths.ts"
+import { previewUpdateFor } from "./preview-update.ts"
+import { PreviewFrame } from "./PreviewFrame.tsx"
+import { RangeControl } from "./RangeControl.tsx"
+import {
+  EditorButton, EditorDialog, EditorRadioGroup, EditorSelect, nativeEditorComponents,
+} from "./slots.tsx"
+import { editorCss, editorScopeFor } from "./styles.ts"
+import {
+  controlLabel, enumLabel, errorMessage, labeledError, messageFor, patternLabel, policyReason,
+  sectionLabel, variantLabel,
+} from "./messages.ts"
+import type { EditorSlotOption, EditorSlotProps, DesignEditorComponents, DesignEditorProps, PreviewWorkingGetters } from "./types.ts"
+
+type Snapshot = {
+  readonly state: EditorState
+  readonly preferences: ResolvedEditorPreferences
+}
+
+type DialogState =
+  | {
+    readonly kind: "confirm"
+    readonly command: EditorCommand
+    readonly input: unknown
+    readonly envelope: CommandEnvelope | undefined
+    readonly token: string
+    readonly summary: ConfirmationSummary
+  }
+  | {
+    readonly kind: "discard"
+    readonly command: "design.reload" | "design.applyPreset" | "design.restore" | "design.migrate"
+    readonly input: unknown
+    readonly envelope: CommandEnvelope | undefined
+  }
+  | {
+    readonly kind: "leave"
+    readonly request: LeaveRequest
+    readonly token: string
+    readonly state: { readonly intent: LeaveRequest["intent"]; readonly dirty: boolean; readonly draftVersion: number | null; readonly changes: readonly DesignChange[] }
+  }
+
+interface UIError {
+  readonly code: string
+  readonly reason?: Readonly<Record<string, unknown>>
+  readonly errors?: readonly { readonly code: string; readonly path?: readonly (string | number)[]; readonly reason?: Readonly<Record<string, unknown>> }[]
+}
+
+const DISCARD_COMMANDS = new Set<string>(["design.reload", "design.applyPreset", "design.restore", "design.migrate"])
+const ACTION_KEY: Readonly<Record<string, string>> = {
+  "design.options": "editor.options",
+  "design.state": "editor.state",
+  "design.setIdentity": "ui.identity",
+  "design.setPattern": "ui.pattern",
+  "design.setControl": "ui.controls",
+  "design.setSection": "ui.sections",
+  "design.reset": "editor.reset",
+  "design.undo": "editor.undo",
+  "design.redo": "editor.redo",
+  "design.reload": "editor.reload",
+  "design.save": "editor.save",
+  "design.applyPreset": "editor.applyPreset",
+  "design.publish": "editor.publish",
+  "design.restore": "editor.restore",
+  "design.migrate": "editor.migrate",
+  "design.compare": "editor.compare",
+  "design.revisions": "editor.revisions",
+  "design.revision": "editor.revisions",
+}
+const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex=\"-1\"])"
+const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
+
+function commandLabel(messages: EditorMessages, command: string): string {
+  return messageFor(messages, ACTION_KEY[command] ?? "editor.title", "editor.title")
+}
+
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  if (target.tagName === "TEXTAREA") return true
+  if (target.tagName === "INPUT") {
+    const type = (target as HTMLInputElement).type
+    return !["button", "checkbox", "radio", "range", "submit", "reset", "file", "color"].includes(type)
+  }
+  return false
+}
+
+function structuralSignature(config: DesignConfig | null): string {
+  if (!config) return ""
+  const prefs: Record<string, unknown> = {}
+  for (const [pattern, profile] of Object.entries(config.preferences)) {
+    const controls = profile.controls
+      ? Object.fromEntries(Object.entries(profile.controls).filter(([, value]) => typeof value === "string"))
+      : undefined
+    prefs[pattern] = {
+      ...(controls && Object.keys(controls).length > 0 ? { controls } : {}),
+      ...(profile.sections ? { sections: profile.sections } : {}),
+    }
+  }
+  return JSON.stringify({ activePattern: config.activePattern, patterns: config.patterns, preferences: prefs })
+}
+
+function focusFirst(root: Element | null): void {
+  if (!root) return
+  const candidates = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)]
+  const target = candidates.find(element => !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true")
+  if (target) target.focus()
+  else if (root instanceof HTMLElement) root.focus()
+}
+
+function focusableInside(root: Element | null): HTMLElement[] {
+  if (!root) return []
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    .filter(element => !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true")
+}
+
+function renderChangeList(messages: EditorMessages, changes: readonly DesignChange[]): string[] {
+  return changes.map(change => {
+    const kind = messageFor(messages, `ui.kind.${change.kind}`, "ui.kind.changed")
+    const effective = messageFor(messages, change.effective ? "ui.effective" : "ui.ineffective")
+    return `${change.path.join(".")} (${kind}; ${effective})`
+  })
+}
+
+function optionReason(messages: EditorMessages, locale: string, option: { readonly code?: string; readonly reason?: Readonly<Record<string, unknown>> }): string {
+  const code = option.code ?? "editor.config-invalid"
+  const base = errorMessage(messages, code)
+  if (code === "contrast.insufficient" || code === "identity.incompatible") {
+    return labeledError(code as EditorError, messages, locale, option.reason)
+  }
+  return base
+}
+
+function publishErrorText(messages: EditorMessages, locale: string, errors: readonly { readonly code: string; readonly path?: readonly (string | number)[]; readonly reason?: Readonly<Record<string, unknown>> }[]): string {
+  return errors.map(item => formatDesignError(item as never, messages, locale)).join(" ")
+}
+
+export function DesignEditor(props: DesignEditorProps): ReactElement {
+  const { session, preview, onWidthChange, chrome, components } = props
+  const validation = useMemo(() => validateEditorPreviewBinding(preview), [preview])
+  const binding = validation.ok ? validation.value : null
+  const [snapshot, setSnapshot] = useState<Snapshot>(() => ({ state: session.state(), preferences: session.preferences() }))
+  const state = snapshot.state
+  const preferences = snapshot.preferences
+  const messages = preferences.messages
+  const locale = preferences.locale
+  const t = useCallback((key: string, fallbackKey?: string) => messageFor(messages, key, fallbackKey), [messages])
+
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const actionBarRef = useRef<HTMLDivElement | null>(null)
+  const chromeRef = useRef<HTMLDivElement | null>(null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const dialogOpenerRef = useRef<HTMLElement | null>(null)
+  const lastFocusRef = useRef<HTMLElement | null>(null)
+  const dialogStateRef = useRef<DialogState | null>(null)
+  const leaveResolverRef = useRef<((result: LeaveResult) => void) | null>(null)
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const preferencesRef = useRef(preferences)
+  preferencesRef.current = preferences
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const hostRef = useRef<PreviewHost | null>(null)
+
+  const [dialog, setDialogState] = useState<DialogState | null>(null)
+  const setDialog = (next: DialogState | null) => {
+    dialogStateRef.current = next
+    setDialogState(next)
+  }
+  const [options, setOptions] = useState<DesignOptions | null>(null)
+  const [optionsError, setOptionsError] = useState<UIError | null>(null)
+  const [error, setError] = useState<UIError | null>(null)
+  const [statusKey, setStatusKey] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<PreviewError | null>(null)
+  const [comparison, setComparison] = useState<readonly DesignChange[] | null>(null)
+  const [revisions, setRevisions] = useState<readonly { readonly number: number; readonly publishedAt: string; readonly actor: string; readonly restoredFrom: number | null }[] | null>(null)
+  const [presetId, setPresetId] = useState("")
+  const [presetVersion, setPresetVersion] = useState("")
+  const [presetMode, setPresetMode] = useState<"merge" | "replace">("merge")
+  const [revisionNumber, setRevisionNumber] = useState("")
+  const [revisionReplace, setRevisionReplace] = useState(false)
+  const [revisionLimit, setRevisionLimit] = useState("10")
+  const [revisionBefore, setRevisionBefore] = useState("")
+  const [hexDraft, setHexDraft] = useState(() => (state.config ? toSrgbHex(state.config.identity.brand) : "#000000"))
+  const [hexError, setHexError] = useState<string | null>(null)
+  const [previewMode, setPreviewMode] = useState<PreviewMode>(() => (binding ? modeForTarget(binding.initial.target) : "working"))
+  const currentPathRef = useRef(binding?.initial.path ?? "/")
+  const firstReadyRef = useRef(false)
+  const autoModeDoneRef = useRef(false)
+  const previewedStructureRef = useRef<string | null>(null)
+  const previewUpdateRef = useRef<ReturnType<typeof previewUpdateFor>>(null)
+  const scopeClass = editorScopeFor(state.published?.resolution ?? null)
+
+  const [mediaReduced, setMediaReduced] = useState(false)
+  const mediaReducedRef = useRef(mediaReduced)
+  mediaReducedRef.current = mediaReduced
+
+  const effectiveTheme = preferences.effective.theme
+  const effectiveMotion = mediaReduced ? "reduced" : preferences.effective.motion
+  const effectivePreviewTheme = preferences.effective.previewTheme
+  const effectivePreviewMotion = mediaReduced || preferences.effective.previewMotion === "reduced" ? "reduced" : "full"
+
+  // Subscribe to the single owner of state; listener snapshots are frozen and stable.
+  useBrowserLayoutEffect(() => {
+    const sync = () => {
+      const next = { state: session.state(), preferences: session.preferences() }
+      setSnapshot(previous => previous.state === next.state && previous.preferences === next.preferences ? previous : next)
+    }
+    const unsubscribe = session.subscribe(value => {
+      setSnapshot(previous => previous.state === value.state && previous.preferences === value.preferences ? previous : { state: value.state, preferences: value.preferences })
+    })
+    sync()
+    return unsubscribe
+  }, [session])
+
+  // System motion preference is reported to the session from a layout effect (before paint) and from media changes.
+  useBrowserLayoutEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const handle = () => {
+      const reduced = query.matches
+      setMediaReduced(reduced)
+      void sessionRef.current.updateSystemReducedMotion(reduced).catch(() => undefined)
+    }
+    setMediaReduced(query.matches)
+    void sessionRef.current.updateSystemReducedMotion(query.matches).catch(() => undefined)
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", handle)
+      return () => query.removeEventListener("change", handle)
+    }
+    if (typeof query.addListener === "function") {
+      query.addListener(handle)
+      return () => query.removeListener(handle)
+    }
+    return undefined
+  }, [session])
+
+  // Options projection for the current configuration; a refusal keeps the last displayed options.
+  useEffect(() => {
+    if (!state.config) {
+      setOptions(null)
+      setOptionsError(null)
+      return
+    }
+    let live = true
+    void session.execute("design.options", {}).then(result => {
+      if (!live) return
+      if (result.ok && result.command === "design.options") {
+        setOptions(result.value)
+        setOptionsError(null)
+      } else if (!result.ok) {
+        setOptionsError(result.error as UIError)
+      }
+    }).catch(() => {
+      if (live) setOptionsError({ code: "editor.infrastructure-failed" })
+    })
+    return () => { live = false }
+  }, [session, state.config, state.localRevision])
+
+  useEffect(() => {
+    if (state.config) setHexDraft(toSrgbHex(state.config.identity.brand))
+    setHexError(null)
+  }, [state.config])
+
+  // Working getters read the single preference/state source at the moment of every operation.
+  const workingRef = useRef<PreviewWorkingGetters>({
+    getWorkingConfig: () => session.state().config,
+    getWorkingLocale: () => session.preferences().locale,
+    getWorkingTheme: () => session.preferences().effective.previewTheme,
+    getWorkingMotion: () => mediaReducedRef.current ? "reduced" : session.preferences().effective.previewMotion,
+  })
+  workingRef.current = {
+    getWorkingConfig: () => sessionRef.current.state().config,
+    getWorkingLocale: () => sessionRef.current.preferences().locale,
+    getWorkingTheme: () => sessionRef.current.preferences().effective.previewTheme,
+    getWorkingMotion: () => mediaReducedRef.current ? "reduced" : sessionRef.current.preferences().effective.previewMotion,
+  }
+
+  // Latest visual update of the preview (variables, range controls, preview theme/motion).
+  const previewUpdate = previewUpdateFor(state.resolution, effectivePreviewTheme, effectivePreviewMotion)
+  previewUpdateRef.current = previewUpdate
+  useEffect(() => {
+    const host = hostRef.current
+    if (host && previewUpdateRef.current) host.update(previewUpdateRef.current)
+  }, [state.resolution, effectivePreviewTheme, effectivePreviewMotion])
+
+  const structural = structuralSignature(state.config)
+  const handleHost = useCallback((host: PreviewHost | null) => {
+    hostRef.current = host
+    if (host && previewUpdateRef.current) host.update(previewUpdateRef.current)
+  }, [])
+
+  const handlePreviewReady = useCallback(async () => {
+    setPreviewError(null)
+    if (!firstReadyRef.current) {
+      firstReadyRef.current = true
+      const currentBinding = binding
+      if (currentBinding && !autoModeDoneRef.current) {
+        autoModeDoneRef.current = true
+        if (preferencesRef.current.values.previewCompare === "published" && currentBinding.initial.target.kind === "draft") {
+          const choice = choosePreviewTarget(currentBinding, "published", currentBinding.initial.path)
+          if (choice) {
+            const host = hostRef.current
+            if (host) {
+              try {
+                const result = await host.navigate({ path: choice.path })
+                if (result.ok) {
+                  setPreviewMode("published")
+                  currentPathRef.current = choice.path
+                } else if (!result.ok) setPreviewError(result.error)
+              } catch {
+                setPreviewError({ code: "preview.timeout", reason: { phase: "initial" } })
+              }
+            }
+          }
+        }
+      }
+      const current = stateRef.current
+      const shouldAutoSubmit = currentBinding !== null
+        && currentBinding.initial.target.kind === "draft"
+        && currentBinding.routeTargets[`POST ${currentBinding.initial.path}`]?.kind === "draft"
+        && (current.dirty || (current.origin === "empty" && current.config !== null))
+      previewedStructureRef.current = structuralSignature(current.config)
+      if (shouldAutoSubmit) {
+        const host = hostRef.current
+        if (host) {
+          try {
+            const result = await host.submitStructural()
+            if (!result.ok) setPreviewError(result.error)
+            else setStatusKey("ui.preview.ready")
+          } catch {
+            setPreviewError({ code: "preview.timeout" })
+          }
+        }
+      }
+      return
+    }
+    previewedStructureRef.current = structuralSignature(stateRef.current.config)
+  }, [binding])
+
+  // Structural changes (pattern, variants, choice controls) go by server-validated POST, never postMessage.
+  useEffect(() => {
+    if (!firstReadyRef.current) return
+    if (structural === previewedStructureRef.current) return
+    const host = hostRef.current
+    if (!host) return
+    previewedStructureRef.current = structural
+    void host.submitStructural().then(result => {
+      if (!result.ok) setPreviewError(result.error)
+      else setPreviewError(null)
+    }).catch(() => setPreviewError({ code: "preview.timeout" }))
+  }, [structural])
+
+  useBrowserLayoutEffect(() => {
+    if (!dialog) return
+    const scope = dialogRef.current
+    focusFirst(scope)
+    return () => {}
+  }, [dialog])
+
+  // Restore focus to the element that opened the dialog when it closes.
+  const wasDialogRef = useRef(false)
+  useBrowserLayoutEffect(() => {
+    if (dialog) {
+      wasDialogRef.current = true
+      return
+    }
+    if (wasDialogRef.current) {
+      wasDialogRef.current = false
+      const opener = dialogOpenerRef.current
+      dialogOpenerRef.current = null
+      if (opener && opener.isConnected) opener.focus()
+      else {
+        const fallback = lastFocusRef.current
+        if (fallback && fallback.isConnected) fallback.focus()
+      }
+    }
+  }, [dialog])
+
+  // beforeunload guard: the browser only shows its generic prompt.
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const guard = (event: BeforeUnloadEvent) => {
+      const current = stateRef.current
+      if (!current.dirty && preferencesRef.current.values.leaveWithUnsaved !== "always-confirm") return
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", guard)
+    return () => window.removeEventListener("beforeunload", guard)
+  }, [])
+
+  function openDialog(next: DialogState): void {
+    if (dialogOpenerRef.current === null || !dialogOpenerRef.current.isConnected) {
+      const active = typeof document !== "undefined" ? document.activeElement : null
+      if (active instanceof HTMLElement && rootRef.current?.contains(active)) dialogOpenerRef.current = active
+      else if (lastFocusRef.current && lastFocusRef.current.isConnected) dialogOpenerRef.current = lastFocusRef.current
+      else dialogOpenerRef.current = null
+    }
+    setDialog(next)
+  }
+
+  async function runCommand(command: EditorCommand, input: unknown, envelope?: CommandEnvelope): Promise<ExecuteResult | null> {
+    setError(null)
+    setStatusKey(null)
+    let result: ExecuteResult
+    try {
+      result = await sessionRef.current.execute(command, input, envelope)
+    } catch {
+      setError({ code: "editor.infrastructure-failed" })
+      return null
+    }
+    if (result.ok) {
+      setStatusKey("result.ok")
+      return result
+    }
+    const commandError = result.error as CommandError<EditorCommand> & { readonly confirmation?: string; readonly summary?: ConfirmationSummary }
+    if (commandError.code === "editor.confirmation-required" && commandError.confirmation && commandError.summary) {
+      openDialog({
+        kind: "confirm",
+        command,
+        input,
+        envelope: envelope === undefined ? undefined : { ...envelope },
+        token: commandError.confirmation,
+        summary: commandError.summary,
+      })
+      return result
+    }
+    if (commandError.code === "editor.unsaved-changes" && DISCARD_COMMANDS.has(command) && envelope?.discard !== true) {
+      openDialog({
+        kind: "discard",
+        command: command as "design.reload" | "design.applyPreset" | "design.restore" | "design.migrate",
+        input,
+        envelope: envelope === undefined ? undefined : { ...envelope },
+      })
+      return result
+    }
+    setError(commandError as UIError)
+    return result
+  }
+
+  function requestLeaveFlow(request: LeaveRequest): Promise<LeaveResult> {
+    return new Promise<LeaveResult>(resolve => {
+      void sessionRef.current.requestLeave(request).then(result => {
+        if (result.status === "confirmation-required") {
+          leaveResolverRef.current = resolve
+          openDialog({ kind: "leave", request, token: result.confirmation, state: result.state })
+          return
+        }
+        resolve(result)
+      }).catch(() => {
+        setError({ code: "editor.infrastructure-failed" })
+        resolve({ status: "expired", reason: { writeDelivered: false } })
+      })
+    })
+  }
+
+  const requestLeaveApi = useCallback((request: LeaveRequest) => requestLeaveFlow(request), [])
+
+  async function closeDialog(next: "confirm" | "discard" | "leave", action: "cancel" | "confirm"): Promise<void> {
+    const current = dialogStateRef.current
+    if (!current) return
+    setDialog(null)
+    if (action === "cancel") {
+      if (current.kind === "leave") {
+        const resolver = leaveResolverRef.current
+        leaveResolverRef.current = null
+        let result: LeaveResult = { status: "cancelled" }
+        try {
+          result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: "cancel" })
+        } catch {
+          result = { status: "cancelled" }
+        }
+        resolver?.(result)
+      }
+      return
+    }
+    if (current.kind === "discard") {
+      await runCommand(current.command, current.input, { ...(current.envelope ?? {}), discard: true })
+      return
+    }
+    if (current.kind === "confirm") {
+      await runCommand(current.command, current.input, { ...(current.envelope ?? {}), confirmation: current.token })
+      return
+    }
+    if (current.kind === "leave") {
+      const resolver = leaveResolverRef.current
+      leaveResolverRef.current = null
+      let result: LeaveResult
+      try {
+        result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: { confirmation: current.token } })
+      } catch {
+        result = { status: "expired", reason: { writeDelivered: false } }
+      }
+      if (result.status === "stale") setError({ code: "editor.confirmation-stale" })
+      resolver?.(result)
+    }
+    void next
+  }
+
+  async function handleReload(): Promise<void> {
+    const wasDirty = stateRef.current.dirty
+    const leave = await requestLeaveFlow({ intent: "reload" })
+    if (leave.status === "allowed") {
+      await runCommand("design.reload", {}, wasDirty ? { discard: true } : undefined)
+    } else if (leave.status === "stale") {
+      setError({ code: "editor.confirmation-stale" })
+    }
+  }
+
+  async function handleLeave(): Promise<void> {
+    const leave = await requestLeaveFlow({ intent: "close" })
+    if (leave.status === "allowed") setStatusKey("result.ok")
+    else if (leave.status === "stale") setError({ code: "editor.confirmation-stale" })
+  }
+
+  async function handleUpdatePreference(key: string, value: unknown): Promise<void> {
+    setError(null)
+    setStatusKey(null)
+    if (preferencesRef.current.lockedOptions.includes(key as never)) return
+    try {
+      const result = await sessionRef.current.updatePreferences({ [key]: value } as never)
+      if (result.ok) setStatusKey("result.ok")
+      else if (result.error.code === "editor.preferences-invalid") setError({ code: result.error.code, reason: result.error.reason })
+      else setError({ code: result.error.code, reason: { writeDelivered: result.error.reason.writeDelivered } })
+    } catch {
+      setError({ code: "editor.infrastructure-failed" })
+    }
+  }
+
+  async function commitIdentity(patch: Partial<Identity>): Promise<boolean> {
+    const config = stateRef.current.config
+    if (!config) return false
+    const identity: Identity = { ...config.identity, ...patch }
+    const result = await runCommand("design.setIdentity", { identity })
+    return result !== null && result.ok
+  }
+
+  async function commitHex(): Promise<void> {
+    const parsed = fromSrgbHex(hexDraft.trim())
+    if (!parsed.ok) {
+      setHexError(formatDesignError(parsed.errors[0]!, messages, locale))
+      return
+    }
+    setHexError(null)
+    const ok = await commitIdentity({ brand: parsed.value })
+    if (ok) setStatusKey("result.ok")
+    else if (stateRef.current.config) setHexDraft(toSrgbHex(stateRef.current.config.identity.brand))
+  }
+
+  async function handleApplyPreset(): Promise<void> {
+    await runCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode })
+  }
+
+  async function handleRestore(): Promise<void> {
+    const parsed = Number(revisionNumber)
+    const value = Number.isFinite(parsed) ? parsed : revisionNumber as unknown as number
+    await runCommand("design.restore", { revision: value, ...(revisionReplace ? { replace: true } : {}) })
+  }
+
+  async function handleCompare(): Promise<void> {
+    const result = await runCommand("design.compare", { from: "head", to: "draft" })
+    if (result?.ok && result.command === "design.compare") {
+      setComparison(result.value)
+    } else if (result && !result.ok) {
+      setComparison(null)
+    }
+  }
+
+  async function handleRevisions(): Promise<void> {
+    const limit = Number(revisionLimit)
+    const before = revisionBefore.trim() === "" ? undefined : Number(revisionBefore)
+    const result = await runCommand("design.revisions", { limit: Number.isFinite(limit) ? limit : 0, ...(before !== undefined && Number.isFinite(before) ? { before } : {}) })
+    if (result?.ok && result.command === "design.revisions") {
+      setRevisions(result.value.map(item => ({ number: item.number, publishedAt: item.publishedAt, actor: item.actor, restoredFrom: item.restoredFrom })))
+    } else if (result && !result.ok) {
+      setRevisions(null)
+    }
+  }
+
+  async function switchPreviewMode(value: string): Promise<void> {
+    if (!binding) return
+    if (value !== "working" && value !== "published") return
+    const mode = value as PreviewMode
+    if (mode === previewMode) return
+    const choice = choosePreviewTarget(binding, mode, currentPathRef.current)
+    if (!choice) {
+      setPreviewError({ code: "preview.config-invalid", reason: { reason: "missing-target" } })
+      return
+    }
+    const host = hostRef.current
+    if (!host) return
+    try {
+      const result = await host.navigate({ path: choice.path })
+      if (result.ok) {
+        currentPathRef.current = choice.path
+        setPreviewMode(mode)
+        setPreviewError(null)
+      } else {
+        setPreviewError(result.error)
+      }
+    } catch {
+      setPreviewError({ code: "preview.timeout" })
+    }
+  }
+
+  const ButtonSlot = components?.button ?? EditorButton
+  const DialogSlot = components?.dialog ?? EditorDialog
+  const RadioSlot = components?.radioGroup ?? EditorRadioGroup
+  const SelectSlot = components?.select ?? EditorSelect
+  void nativeEditorComponents
+
+  const optionSelect = (key: string, labelKey: string, values: readonly string[], current: string, locked: boolean, onValueChange: (value: string) => void): ReactElement => {
+    const optionsList: EditorSlotOption[] = values.map(value => ({
+      value,
+      label: key === "locale" ? value : enumLabel(messages, value),
+    }))
+    return (
+      <SelectSlot
+        key={key}
+        label={t(labelKey)}
+        description={locked ? t("ui.locked") : undefined}
+        disabled={locked}
+        value={current}
+        options={optionsList}
+        onValueChange={value => { if (!locked) onValueChange(value) }}
+      />
+    )
+  }
+
+  const locked = (key: string) => preferences.lockedOptions.includes(key as never)
+  const published = state.published
+  const publishedInvalid = published !== null && (published.resolution === null || Array.isArray(published.resolution))
+  const publishedErrorText = publishedInvalid && Array.isArray(published?.resolution)
+    ? publishErrorText(messages, locale, published.resolution)
+    : publishedInvalid ? t("error.editor.config-invalid") : null
+
+  const css = editorCss({
+    scope: scopeClass,
+    theme: effectiveTheme,
+    motion: effectiveMotion,
+    panel: preferences.values.editorPanel,
+    resolution: published?.resolution ?? null,
+  })
+
+  const controlGroups = options ? (
+    <div className="me-stack">
+      {Object.entries(options.controls).map(([id, control]) => {
+        const label = controlLabel(messages, preferences.labels, state.config?.activePattern ?? "", id)
+        if (control.kind === "choice") {
+          const current = String(control.effective)
+          const optionList: EditorSlotOption[] = control.values.map(option => {
+            const value = String(option.value)
+            return {
+              value,
+              label: enumLabel(messages, value),
+              disabled: !option.allowed,
+              reason: option.allowed ? undefined : optionReason(messages, locale, option),
+            }
+          })
+          return (
+            <RadioSlot
+              key={id}
+              label={label}
+              value={current}
+              options={optionList}
+              onValueChange={value => {
+                const chosen = control.values.find(option => String(option.value) === value)
+                if (!chosen || !chosen.allowed) return
+                void runCommand("design.setControl", { control: id, value: chosen.value })
+              }}
+            />
+          )
+        }
+        return (
+          <RangeControl
+            key={id}
+            label={label}
+            value={Number(control.effective)}
+            min={control.min}
+            max={control.max}
+            step={control.step}
+            unit={control.unit}
+            onCommit={async value => {
+              const result = await runCommand("design.setControl", { control: id, value })
+              return result !== null && result.ok
+            }}
+          />
+        )
+      })}
+    </div>
+  ) : state.config && !optionsError ? (
+    <p className="me-hint" role="status">{t("ui.loading")}</p>
+  ) : (
+    <p className="me-hint">{t("ui.noOptions")}</p>
+  )
+
+  const identity = state.config?.identity ?? null
+  const fontOptions = (options?.fonts ?? (identity ? [{ id: identity.fonts, available: true }] : [])).map(font => ({ value: font.id, label: font.id }))
+  const patternOptions = Object.keys(state.config?.patterns ?? {}).map(pattern => ({
+    value: pattern,
+    label: patternLabel(messages, preferences.labels, pattern),
+  }))
+
+  const suspendedView = options && options.suspended.length > 0 ? (
+    <div className="me-stack">
+      {options.suspended.map(bucket => (
+        <div key={bucket.pattern}>
+          <h3>{patternLabel(messages, preferences.labels, bucket.pattern)}</h3>
+          <ul>
+            {Object.entries(bucket.controls ?? {}).map(([id, value]) => (
+              <li key={`c-${id}`}>{`${controlLabel(messages, preferences.labels, bucket.pattern, id)}: ${enumLabel(messages, String(value))}`}</li>
+            ))}
+            {Object.entries(bucket.sections ?? {}).map(([id, value]) => (
+              <li key={`s-${id}`}>{`${sectionLabel(messages, id)}: ${variantLabel(messages, preferences.labels, value.variant, value.pattern)}`}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  ) : (
+    <p className="me-hint">{t("ui.suspended.empty")}</p>
+  )
+
+  const summary = dialog?.kind === "confirm" ? dialog.summary : null
+  const dialogTitle = dialog?.kind === "confirm"
+    ? t("ui.confirmation.title")
+    : dialog?.kind === "discard"
+      ? t("ui.discard.title")
+      : dialog?.kind === "leave"
+        ? (dialog.request.intent === "reload" ? t("ui.reload.title") : t("ui.leave.title"))
+        : undefined
+  const dialogDescription = dialog?.kind === "confirm"
+    ? t("ui.confirmation.description")
+    : dialog?.kind === "discard"
+      ? t("ui.discard.description")
+      : dialog?.kind === "leave"
+        ? t("ui.leave.description")
+        : undefined
+
+  const dialogChildren = dialog ? (
+    <div className="me-stack">
+      {summary ? (
+        <dl>
+          <dt>{t("ui.summary.command")}</dt><dd>{commandLabel(messages, summary.command)}</dd>
+          <dt>{t("ui.summary.draftVersion")}</dt><dd>{summary.draftVersion ?? "—"}</dd>
+          <dt>{t("ui.summary.head")}</dt><dd>{summary.head ?? "—"}</dd>
+          {summary.changes ? (
+            <>
+              <dt>{t("ui.summary.changes")}</dt>
+              <dd>
+                {summary.changes.length === 0 ? t("ui.summary.noChanges") : (
+                  <ul>{renderChangeList(messages, summary.changes).map((line, index) => <li key={index}>{line}</li>)}</ul>
+                )}
+              </dd>
+            </>
+          ) : null}
+          {summary.changesError ? (
+            <><dt>{t("ui.summary.changesError")}</dt><dd>{errorMessage(messages, summary.changesError.code)}</dd></>
+          ) : null}
+          {summary.losses ? (
+            <>
+              <dt>{t("ui.summary.losses")}</dt>
+              <dd>
+                <ul>{summary.losses.map((loss, index) => (
+                  <li key={index}>{`${patternLabel(messages, preferences.labels, loss.pattern)} · ${loss.pattern}/${loss.profile} ${loss.kind} ${loss.id} = ${String(loss.value)}`}</li>
+                ))}</ul>
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+      {dialog.kind === "leave" && dialog.state.changes.length > 0 ? (
+        <ul>{renderChangeList(messages, dialog.state.changes).map((line, index) => <li key={index}>{line}</li>)}</ul>
+      ) : null}
+      <div className="me-actions">
+        <ButtonSlot label={t("ui.confirm")} onAction={() => void closeDialog(dialog.kind, "confirm")}>{t("ui.confirm")}</ButtonSlot>
+        <ButtonSlot label={t("ui.cancel")} onAction={() => void closeDialog(dialog.kind, "cancel")}>{t("ui.cancel")}</ButtonSlot>
+      </div>
+    </div>
+  ) : null
+
+  const onDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      if (dialog) void closeDialog(dialog.kind, "cancel")
+      return
+    }
+    if (event.key === "Tab") {
+      const items = focusableInside(dialogRef.current)
+      if (items.length === 0) {
+        event.preventDefault()
+        dialogRef.current?.focus()
+        return
+      }
+      const first = items[0]!
+      const last = items[items.length - 1]!
+      const active = dialogRef.current?.ownerDocument.activeElement
+      if (event.shiftKey && (active === first || !dialogRef.current?.contains(active ?? null))) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+  }
+
+  const displayError = error ?? optionsError
+  const errorText = displayError
+    ? (displayError.errors && displayError.errors.length > 0
+      ? publishErrorText(messages, locale, displayError.errors)
+      : policyReason(displayError, messages, locale))
+    : null
+  const unsavedChanges = useMemo(() => {
+    if (!state.config || !state.baseline) return []
+    const diff = diffDesign(state.baseline, state.config)
+    return diff.ok ? diff.value : []
+  }, [state.config, state.baseline])
+
+  const modesOptions: EditorSlotOption[] = [
+    { value: "working", label: t("ui.work") },
+    { value: "published", label: t("ui.published") },
+  ]
+  const previewTargetChoice = binding ? choosePreviewTarget(binding, previewMode, currentPathRef.current) : null
+
+  const dialogComponent = dialog ? (
+    <div className="me-dialog-backdrop">
+      <div ref={dialogRef} tabIndex={-1} onKeyDown={onDialogKeyDown}>
+        <DialogSlot
+          label={dialogTitle}
+          description={dialogDescription}
+          open
+          onOpenChange={open => { if (!open && dialogStateRef.current) void closeDialog(dialogStateRef.current.kind, "cancel") }}
+        >
+          {dialogChildren}
+        </DialogSlot>
+      </div>
+    </div>
+  ) : null
+
+  if (!validation.ok) {
+    const invalidMessages = session.preferences().messages
+    return (
+      <div lang={locale} className={scopeClass} data-editor-theme={effectiveTheme} data-editor-motion={effectiveMotion} data-editor-panel={preferences.values.editorPanel}>
+        <style dangerouslySetInnerHTML={{ __html: css }} />
+        <div role="alert" className="me-error">{messageFor(invalidMessages, "error.editor.config-invalid")}</div>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      lang={locale}
+      className={scopeClass}
+      data-editor-theme={effectiveTheme}
+      data-editor-motion={effectiveMotion}
+      data-editor-panel={preferences.values.editorPanel}
+      data-editor-density={preferences.values.editorDensity}
+      onFocusCapture={event => {
+        if (event.target instanceof HTMLElement) lastFocusRef.current = event.target
+      }}
+      onKeyDown={event => {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+        if (isTextEntry(event.target)) return
+        const key = event.key.toLowerCase()
+        if (key !== "z") return
+        event.preventDefault()
+        if (event.shiftKey) void runCommand("design.redo", {})
+        else void runCommand("design.undo", {})
+      }}
+    >
+      <style dangerouslySetInnerHTML={{ __html: css }} />
+      <header>
+        {chrome ? (
+          <div ref={chromeRef} className="me-chrome">
+            {chrome({ requestLeave: requestLeaveApi, published: published ?? null })}
+          </div>
+        ) : null}
+        <h1>{t("editor.title")}</h1>
+        <p className="me-inline">
+          <span className={state.dirty ? "me-dirty" : undefined}>{state.dirty ? t("ui.dirty") : t("ui.saved")}</span>
+          <span>{`${t("ui.origin")}: ${t(`ui.origin.${state.origin}`)}`}</span>
+          <span>{`${t("ui.revision")}: ${published?.revision ?? "—"}`}</span>
+        </p>
+        {publishedInvalid && publishedErrorText ? (
+          <div role="alert" className="me-error">{publishedErrorText}</div>
+        ) : null}
+        <div ref={actionBarRef} className="me-actions" role="toolbar" aria-label={t("editor.title")}>
+          <ButtonSlot label={t("editor.undo")} disabled={!state.canUndo} onAction={() => { void runCommand("design.undo", {}) }}>{t("editor.undo")}</ButtonSlot>
+          <ButtonSlot label={t("editor.redo")} disabled={!state.canRedo} onAction={() => { void runCommand("design.redo", {}) }}>{t("editor.redo")}</ButtonSlot>
+          <ButtonSlot label={t("editor.reset")} onAction={() => { void runCommand("design.reset", {}) }}>{t("editor.reset")}</ButtonSlot>
+          <ButtonSlot label={t("editor.save")} onAction={() => { void runCommand("design.save", {}) }}>{t("editor.save")}</ButtonSlot>
+          <ButtonSlot label={t("editor.reload")} onAction={() => { void handleReload() }}>{t("editor.reload")}</ButtonSlot>
+          <ButtonSlot label={t("editor.publish")} onAction={() => { void runCommand("design.publish", {}) }}>{t("editor.publish")}</ButtonSlot>
+          <ButtonSlot label={t("editor.migrate")} onAction={() => { void runCommand("design.migrate", {}) }}>{t("editor.migrate")}</ButtonSlot>
+          <ButtonSlot label={t("editor.leave")} onAction={() => { void handleLeave() }}>{t("editor.leave")}</ButtonSlot>
+        </div>
+        <div role="status" aria-live="polite" className="me-hint">{statusKey ? t(statusKey) : ""}</div>
+        {errorText ? <div role="alert" className="me-error">{errorText}{displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""}</div> : null}
+        {previewError ? (
+          <div role="alert" className="me-error">
+            {`${t("ui.preview.error")}: ${previewError.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewError.code)}`}
+          </div>
+        ) : null}
+      </header>
+
+      <div className="me-layout">
+        <main className="me-stack">
+          <section aria-labelledby={`${scopeClass}-identity`} className="me-stack">
+            <h2 id={`${scopeClass}-identity`}>{t("ui.identity")}</h2>
+            {identity ? (
+              <fieldset>
+                <legend>{t("ui.brand")}</legend>
+                <div className="me-field">
+                  <label htmlFor={`${scopeClass}-hex`}>{t("ui.brandHex")}</label>
+                  <input
+                    id={`${scopeClass}-hex`}
+                    type="text"
+                    value={hexDraft}
+                    aria-invalid={hexError ? "true" : undefined}
+                    aria-describedby={hexError ? `${scopeClass}-hex-error` : undefined}
+                    onChange={event => setHexDraft(event.currentTarget.value)}
+                    onBlur={() => { void commitHex() }}
+                    onKeyDown={event => {
+                      if (event.key === "Enter") {
+                        event.preventDefault()
+                        void commitHex()
+                      }
+                    }}
+                  />
+                  {hexError ? <span id={`${scopeClass}-hex-error`} role="alert" className="me-reason">{hexError}</span> : null}
+                </div>
+                <RangeControl
+                  label={t("ui.brandLightness")}
+                  value={identity.brand.l}
+                  min={0}
+                  max={1}
+                  step={0.001}
+                  unit=""
+                  onCommit={value => commitIdentity({ brand: { ...identity.brand, l: value } })}
+                />
+                <RangeControl
+                  label={t("ui.brandChroma")}
+                  value={identity.brand.c}
+                  min={0}
+                  max={0.37}
+                  step={0.001}
+                  unit=""
+                  onCommit={value => commitIdentity({ brand: { ...identity.brand, c: value } })}
+                />
+                <RangeControl
+                  label={t("ui.brandHue")}
+                  value={identity.brand.h}
+                  min={0}
+                  max={359}
+                  step={1}
+                  unit="°"
+                  onCommit={value => commitIdentity({ brand: { ...identity.brand, h: value } })}
+                />
+              </fieldset>
+            ) : null}
+            {identity ? (
+              <fieldset>
+                <legend>{t("ui.identity")}</legend>
+                <SelectSlot
+                  label={t("ui.contrast")}
+                  value={identity.contrast}
+                  options={[{ value: "standard", label: t("ui.contrast.standard") }, { value: "high", label: t("ui.contrast.high") }]}
+                  onValueChange={value => { if (value === "standard" || value === "high") void commitIdentity({ contrast: value }) }}
+                />
+                <SelectSlot
+                  label={t("ui.fonts")}
+                  value={identity.fonts}
+                  options={fontOptions}
+                  onValueChange={value => { void commitIdentity({ fonts: value }) }}
+                />
+                <RangeControl label={t("ui.space")} value={identity.space} min={0} max={16} step={1} unit="px" onCommit={value => commitIdentity({ space: value })} />
+                <RangeControl label={t("ui.radius")} value={identity.radius} min={0} max={32} step={1} unit="px" onCommit={value => commitIdentity({ radius: value })} />
+                <RangeControl label={t("ui.motion")} value={identity.motion} min={0} max={1000} step={10} unit="ms" onCommit={value => commitIdentity({ motion: value })} />
+              </fieldset>
+            ) : null}
+          </section>
+
+          <section aria-labelledby={`${scopeClass}-pattern`} className="me-stack">
+            <h2 id={`${scopeClass}-pattern`}>{t("ui.pattern")}</h2>
+            {state.config ? (
+              <SelectSlot
+                label={t("ui.pattern")}
+                value={state.config.activePattern}
+                options={patternOptions}
+                onValueChange={pattern => {
+                  const version = stateRef.current.config?.patterns[pattern]
+                  if (version === undefined) return
+                  void runCommand("design.setPattern", { pattern, version })
+                }}
+              />
+            ) : null}
+          </section>
+
+          <section aria-labelledby={`${scopeClass}-controls`} className="me-stack">
+            <h2 id={`${scopeClass}-controls`}>{t("ui.controls")}</h2>
+            {controlGroups}
+            <div className="me-stack">
+              <h3>{t("ui.suspended")}</h3>
+              {suspendedView}
+            </div>
+          </section>
+
+          <section aria-labelledby={`${scopeClass}-sections`} className="me-stack">
+            <h2 id={`${scopeClass}-sections`}>{t("ui.sections")}</h2>
+            {options ? Object.entries(options.sections).map(([id, section]) => {
+              const encode = (pattern: string | undefined, variant: string) => JSON.stringify({ pattern: pattern ?? null, variant })
+              const optionsList: EditorSlotOption[] = section.values.map(option => ({
+                value: encode(option.pattern, option.variant),
+                label: `${option.pattern ? `${patternLabel(messages, preferences.labels, option.pattern)} · ` : ""}${variantLabel(messages, preferences.labels, option.variant, option.pattern)}`,
+                disabled: !option.allowed,
+                reason: option.allowed ? undefined : optionReason(messages, locale, option),
+              }))
+              return (
+                <RadioSlot
+                  key={id}
+                  label={sectionLabel(messages, id)}
+                  value={encode(section.pattern, section.effective)}
+                  options={optionsList}
+                  onValueChange={encoded => {
+                    let parsed: { pattern: string | null; variant: string }
+                    try { parsed = JSON.parse(encoded) as { pattern: string | null; variant: string } } catch { return }
+                    const chosen = section.values.find(option => (option.pattern ?? null) === parsed.pattern && option.variant === parsed.variant)
+                    if (!chosen || !chosen.allowed) return
+                    void runCommand("design.setSection", { section: id, variant: chosen.variant, ...(chosen.pattern ? { pattern: chosen.pattern } : {}) })
+                  }}
+                />
+              )
+            }) : null}
+          </section>
+
+          <section aria-labelledby={`${scopeClass}-presets`} className="me-stack">
+            <h2 id={`${scopeClass}-presets`}>{t("ui.presets")}</h2>
+            <div className="me-field">
+              <label htmlFor={`${scopeClass}-preset-id`}>{t("ui.presetId")}</label>
+              <input id={`${scopeClass}-preset-id`} type="text" value={presetId} onChange={event => setPresetId(event.currentTarget.value)} />
+            </div>
+            <div className="me-field">
+              <label htmlFor={`${scopeClass}-preset-version`}>{t("ui.presetVersion")}</label>
+              <input id={`${scopeClass}-preset-version`} type="text" value={presetVersion} onChange={event => setPresetVersion(event.currentTarget.value)} />
+            </div>
+            <SelectSlot
+              label={t("ui.presetMode")}
+              value={presetMode}
+              options={[{ value: "merge", label: t("ui.mode.merge") }, { value: "replace", label: t("ui.mode.replace") }]}
+              onValueChange={value => { if (value === "merge" || value === "replace") setPresetMode(value) }}
+            />
+            <ButtonSlot label={t("editor.applyPreset")} onAction={() => { void handleApplyPreset() }} disabled={presetId === "" || presetVersion === ""}>{t("editor.applyPreset")}</ButtonSlot>
+          </section>
+
+          <section aria-labelledby={`${scopeClass}-revisions`} className="me-stack">
+            <h2 id={`${scopeClass}-revisions`}>{t("ui.revisions")}</h2>
+            <div className="me-field">
+              <label htmlFor={`${scopeClass}-revision-number`}>{t("ui.revisionNumber")}</label>
+              <input id={`${scopeClass}-revision-number`} type="text" value={revisionNumber} onChange={event => setRevisionNumber(event.currentTarget.value)} />
+            </div>
+            <label>
+              <input type="checkbox" checked={revisionReplace} onChange={event => setRevisionReplace(event.currentTarget.checked)} />
+              <span>{t("ui.revisionReplace")}</span>
+            </label>
+            <ButtonSlot label={t("editor.restore")} onAction={() => { void handleRestore() }}>{t("editor.restore")}</ButtonSlot>
+            <div className="me-field">
+              <label htmlFor={`${scopeClass}-revision-limit`}>{t("ui.revisions.limit")}</label>
+              <input id={`${scopeClass}-revision-limit`} type="number" min={1} max={200} value={revisionLimit} onChange={event => setRevisionLimit(event.currentTarget.value)} />
+            </div>
+            <div className="me-field">
+              <label htmlFor={`${scopeClass}-revision-before`}>{t("ui.revisions.before")}</label>
+              <input id={`${scopeClass}-revision-before`} type="number" min={1} value={revisionBefore} onChange={event => setRevisionBefore(event.currentTarget.value)} />
+            </div>
+            <ButtonSlot label={t("editor.revisions")} onAction={() => { void handleRevisions() }}>{t("editor.revisions")}</ButtonSlot>
+            {revisions ? (
+              <ul>
+                {revisions.map(item => (
+                  <li key={item.number}>{`#${item.number} · ${item.publishedAt} · ${item.actor}${item.restoredFrom === null ? "" : ` · ${item.restoredFrom}`}`}</li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+
+          <section aria-labelledby={`${scopeClass}-compare`} className="me-stack">
+            <h2 id={`${scopeClass}-compare`}>{t("editor.compare")}</h2>
+            <ButtonSlot label={t("ui.compare.run")} onAction={() => { void handleCompare() }}>{t("editor.compare")}</ButtonSlot>
+            {comparison ? (
+              <>
+                <h3>{t("ui.preview.compare")}</h3>
+                {comparison.length === 0 ? <p>{t("ui.summary.noChanges")}</p> : (
+                  <ul>{renderChangeList(messages, comparison).map((line, index) => <li key={index}>{line}</li>)}</ul>
+                )}
+              </>
+            ) : null}
+            {unsavedChanges.length > 0 ? (
+              <>
+                <h3>{t("ui.preview.changes")}</h3>
+                <ul>{renderChangeList(messages, unsavedChanges).map((line, index) => <li key={index}>{line}</li>)}</ul>
+              </>
+            ) : null}
+          </section>
+
+          <section aria-labelledby={`${scopeClass}-preferences`} className="me-stack">
+            <h2 id={`${scopeClass}-preferences`}>{t("ui.preferences")}</h2>
+            {optionSelect("locale", "pref.locale", preferences.availableLocales, preferences.locale, locked("locale"), value => { void handleUpdatePreference("locale", value) })}
+            {optionSelect("theme", "pref.theme", ["light", "dark", "system", "inherit"], preferences.values.theme, locked("theme"), value => { void handleUpdatePreference("theme", value) })}
+            {optionSelect("motion", "pref.motion", ["full", "reduced", "system"], preferences.values.motion, locked("motion"), value => { void handleUpdatePreference("motion", value) })}
+            {optionSelect("editorDensity", "pref.editorDensity", ["comfortable", "compact"], preferences.values.editorDensity, locked("editorDensity"), value => { void handleUpdatePreference("editorDensity", value) })}
+            {optionSelect("editorPanel", "pref.editorPanel", ["start", "end"], preferences.values.editorPanel, locked("editorPanel"), value => { void handleUpdatePreference("editorPanel", value) })}
+            {optionSelect("previewTheme", "pref.previewTheme", ["editor", "light", "dark", "system"], preferences.values.previewTheme, locked("previewTheme"), value => { void handleUpdatePreference("previewTheme", value) })}
+            {optionSelect("previewMotion", "pref.previewMotion", ["editor", "full", "reduced"], preferences.values.previewMotion, locked("previewMotion"), value => { void handleUpdatePreference("previewMotion", value) })}
+            {optionSelect("previewCompare", "pref.previewCompare", ["working", "published"], preferences.values.previewCompare, locked("previewCompare"), value => { void handleUpdatePreference("previewCompare", value) })}
+            {optionSelect("undoAfterSave", "pref.undoAfterSave", ["keep", "clear"], preferences.values.undoAfterSave, locked("undoAfterSave"), value => { void handleUpdatePreference("undoAfterSave", value) })}
+            {optionSelect("leaveWithUnsaved", "pref.leaveWithUnsaved", ["confirm", "always-confirm"], preferences.values.leaveWithUnsaved, locked("leaveWithUnsaved"), value => { void handleUpdatePreference("leaveWithUnsaved", value) })}
+            <div className="me-field">
+              <label htmlFor={`${scopeClass}-preview-width`}>{t("pref.previewDefaultWidth")}</label>
+              <input
+                id={`${scopeClass}-preview-width`}
+                type="number"
+                min={280}
+                max={2560}
+                step={1}
+                value={preferences.values.previewDefaultWidth}
+                aria-disabled={locked("previewDefaultWidth") ? "true" : undefined}
+                readOnly={locked("previewDefaultWidth")}
+                aria-describedby={locked("previewDefaultWidth") ? `${scopeClass}-preview-width-desc` : undefined}
+                onChange={event => {
+                  if (locked("previewDefaultWidth")) return
+                  const parsed = Number(event.currentTarget.value)
+                  void handleUpdatePreference("previewDefaultWidth", parsed)
+                }}
+              />
+              {locked("previewDefaultWidth") ? <span id={`${scopeClass}-preview-width-desc`} className="me-reason">{t("ui.locked")}</span> : null}
+            </div>
+            <div className="me-field">
+              <label htmlFor={`${scopeClass}-history-depth`}>{t("pref.historyDepth")}</label>
+              <input
+                id={`${scopeClass}-history-depth`}
+                type="number"
+                min={1}
+                max={200}
+                step={1}
+                value={preferences.values.historyDepth}
+                aria-disabled={locked("historyDepth") ? "true" : undefined}
+                readOnly={locked("historyDepth")}
+                aria-describedby={locked("historyDepth") ? `${scopeClass}-history-depth-desc` : undefined}
+                onChange={event => {
+                  if (locked("historyDepth")) return
+                  const parsed = Number(event.currentTarget.value)
+                  void handleUpdatePreference("historyDepth", parsed)
+                }}
+              />
+              {locked("historyDepth") ? <span id={`${scopeClass}-history-depth-desc`} className="me-reason">{t("ui.locked")}</span> : null}
+            </div>
+            <div className="me-stack">
+              <h3>{t("ui.preferences.diagnostics")}</h3>
+              {preferences.diagnostics.length === 0 ? <p className="me-hint">{t("ui.preferences.diagnostics.empty")}</p> : (
+                <ul>
+                  {preferences.diagnostics.map((diagnostic, index) => (
+                    <li key={index}>
+                      {`${messageFor(messages, `diagnostic.${diagnostic.code}`)} · ${t(`pref.layer.${diagnostic.layer}`)}${diagnostic.option ? ` · ${t(`pref.${diagnostic.option}`)}` : ""}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        </main>
+
+        <aside className="me-stack me-preview" aria-labelledby={`${scopeClass}-preview`}>
+          <h2 id={`${scopeClass}-preview`}>{t("editor.preview")}</h2>
+          <RadioSlot
+            label={t("ui.previewTarget")}
+            value={previewMode}
+            options={modesOptions}
+            onValueChange={value => { void switchPreviewMode(value) }}
+          />
+          {previewTargetChoice === null ? <p className="me-hint">{t("ui.preview.compare.unavailable")}</p> : null}
+          <PreviewFrame
+            options={{
+              binding: binding!,
+              title: t("editor.preview"),
+              widths: preferences.values.previewWidths,
+              initialWidth: preferences.values.previewDefaultWidth,
+              ...(onWidthChange ? { onWidthChange } : {}),
+              callbacks: {
+                onReady: () => { void handlePreviewReady() },
+                onError: value => setPreviewError(value),
+                onFocusEditor: () => {
+                  const chromeRoot = chromeRef.current
+                  const chromeFocusable = focusableInside(chromeRoot)
+                  if (chromeFocusable.length > 0) chromeFocusable[0]!.focus()
+                  else focusFirst(actionBarRef.current)
+                },
+              },
+            }}
+            working={workingRef.current}
+            onHost={handleHost}
+          />
+        </aside>
+      </div>
+
+      {dialogComponent}
+    </div>
+  )
+}
+

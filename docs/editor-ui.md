@@ -1,0 +1,95 @@
+# Visual design editor
+
+Available since v0.9.0 as `@alfredo-petri/morpheus/react/editor`. `DesignEditor` renders the visual editor over an `EditorSession` or the host's browser proxy; `PreviewFrame` mounts the isolated preview and connects it to `createPreviewHost`; `validateEditorPreviewBinding` checks the host data before any iframe exists. The editor consumes the same session, catalogs, preferences, commands, confirmations and preview protocol as the headless [editor session](editor.md) and the [design MCP](design-mcp.md). No production dependency is added: React and React DOM remain optional peers (`^18.2.0 || ^19.0.0`).
+
+## Imports
+
+| Entry point | Exports |
+| --- | --- |
+| `@alfredo-petri/morpheus/react/editor` | `DesignEditor`, `PreviewFrame`, `validateEditorPreviewBinding`, the native slots `EditorButton`, `EditorDialog`, `EditorRadioGroup`, `EditorSelect`, `nativeEditorComponents`, `RangeControl`, the path helper `choosePreviewTarget`, and the types `DesignEditorProps`, `DesignEditorComponents`, `EditorSlotProps`, `EditorSlotOption`, `DesignEditorChromeApi`, `EditorPreviewBinding`, `PreviewFrameOptions`, `PreviewFrameProps`, `PreviewWorkingGetters`, `PreviewHostCallbacks`, `PreviewErrorState` |
+
+`./react/editor` imports only relative modules, React and `react/jsx-runtime`; it never imports `./preview/server`, publication, MCP, Node APIs, `react-dom/client` or `react-dom/server`. It stays outside the public bundle budget; its administrative bundle is measured and has a proposed ceiling.
+
+## Single owner of state
+
+`DesignEditor` depends on the `EditorSession` interface and holds no competing copy of the configuration: `state()`, `preferences()` and snapshots from `subscribe` are frozen references from the single owner, so an edit made by MCP, a confirmation, a reload or a preference update reaches the controls, the chrome, the preview getters and `navigate`/`submitStructural` without a second store. `DesignEditor` does not accept `messages`, `preferences` or `locale` props; it reads only `session.preferences()`, including `catalogs`, `lockedOptions`, `labels` and `effective` values, and changes preferences only through `session.updatePreferences`. Locked or invalid preference values are rejected without changing the rendered state. After a denied `design.options` or local command the last displayed options and state stay visible and the typed error is announced.
+
+The editor reports `prefers-reduced-motion: reduce` through `session.updateSystemReducedMotion` from a layout effect and a media listener, never writing `localStorage` or DOM storage. `inheritedTheme` is a host signal carried by the session (`updateInheritedTheme`), not a DOM read. The rendered editor theme and motion come from the resolved preferences; the CSS also carries the system media floor, so the appearance and motion are right on the first paint and are not corrected only by a passive effect. The chrome uses the published admin snapshot `session.state().published`; when that revision does not resolve, a neutral AA palette (light or dark) keeps the editor readable, shows the structured error and leaves Migrate and Publish operable by keyboard. Editing the draft never changes the chrome or `published` until Publish or Reload.
+
+## Controls, slots and confirmations
+
+Controls are projected from `design.options`: choice controls and section variants render as radio groups with every value visible, blocked values focusable via `aria-disabled` and their structured reason in `aria-describedby`; numeric controls render as ranges; suspended preferences stay visible with their stored values. Pattern and font choices use selects. Range inputs emit exactly one command per gesture (intermediate `input` events move only the thumb; the ending `change`/`pointerup` commits once) and one command per keyboard key (arrows, `PageUp`/`PageDown`, `Home`/`End`). Identity edits, presets, restore, migrate, reset, undo and redo use the same commands as MCP; `Ctrl`/`Cmd`+`Z` and `Shift`+`Ctrl`/`Cmd`+`Z` work outside text fields. The first paint of the preview iframe fixes `color-scheme: light dark`, so a `system` preview follows the system and not the administrator theme.
+
+Sensitive actions (`design.publish`, preset `replace`, restore `replace`, migrate `withLosses`) first show a confirmation dialog with the typed summary (`command`, `draftVersion`, `head`, `changes`/`changesError` or `losses`) and use the token only after Confirm; Cancel changes nothing and returns focus to the opener. `design.publish` on a dirty session shows `editor.unsaved-changes` and guides to Save without a discard option. Reload, `applyPreset`, `restore` and `migrate` on a dirty session ask for explicit discard and pass `discard: true` only after approval, preserving local state on cancel or refusal. Leaving calls `requestLeave`; cancellation preserves state and focus. The browser only supports a native `beforeunload` prompt; the editor registers it while changes are unsaved.
+
+Hosts may replace primitives through typed `DesignEditorComponents` slots (`button`, `dialog`, `radioGroup`, `select` with `EditorSlotProps`). A slot receives labels, descriptions, states, values and options — never `DesignConfig`, credentials or raw HTML. `radioGroup` and `select` call `onValueChange(value)` only with an enabled known option; `button` uses `onAction`; `dialog` uses `open` and `onOpenChange`. Without a slot, native accessible HTML primitives are used. `chrome` receives `{ requestLeave, published }` for the host's own administration top bar and uses `requestLeave` before navigation, session switch or exit. `PreviewHost.navigate` and `submitStructural` never put configuration, locale, theme or motion in `postMessage`; structural changes use a temporary cross-origin form POST in the editor document with a fresh correlation per submission.
+
+### Comparison path rule
+
+Switching between Working and Published resolves a route path deterministically from `binding.previewPaths` and `routeTargets`:
+
+1. keep the current path when its GET target matches the desired target, or its POST target does if no GET matches;
+2. otherwise choose the first path in `previewPaths` order with a GET of that target;
+3. then the first path in `previewPaths` order with a POST of that target;
+4. if no path has that target (for example Working on a published-only host), report `preview.config-invalid` with `reason: "missing-target"` and submit nothing.
+
+The comparison panel displays `design.compare` returned by the service without recomputing `effective`, and lists unsaved work changes separately.
+
+## Widths and appearance
+
+`DesignEditor` resolves `widths` and `initialWidth` from the effective preferences (`previewDefaultWidth`, falling back to `768` when allowed or else the first allowed width) and forwards `onWidthChange`; the callback never persists a preference. `PreviewFrame` validates `initialWidth` as an integer from 280 to 2560 px, rejects an invalid custom value with `aria-invalid` and keeps the layout iframe at its real pixel width inside a focusable scrolling region.
+
+Editor catalogs are the session's resolved catalogs: `en` and `pt-BR` are complete and host additions are completed by the base catalog with `locale-fallback`. The editor declares `lang` on its root; the preview document declares `lang` on its iframe `<html>`.
+
+## Reference browser proxy
+
+`createEditorSession`, publication, policy, `persistUser`, the `ConfirmationStore` and any HMAC secret stay on the host server. The browser receives an object implementing `EditorSession` over the host transport (the fixture in `fixtures/rendering/preview/host.ts` and `fixtures/rendering/src/lib/editor-proxy.ts` is the executable reference). The transport carries, outside command bodies, URLs and `postMessage`:
+
+- the **session reference** of this tab: the `sessionId` issued by the server when it created that tab's `EditorSession` (the expected `sessionId` per tab, stored in the server's authenticated session lookup);
+- the **opaque tab identifier**: a CSPRNG value issued by the server, separate from the session reference;
+- the administration session cookie, CSRF and exact `Origin` headers.
+
+The server checks all four values against the whole session key `{ organization, surface, actor, sessionId }` on every request. Swapping only the session reference, only the tab identifier or the CSRF token — or using another actor, organization, surface or `sessionId`, including tab A's identifier in tab B with the same actor and context — returns typed `editor.session-expired` without reading a repository or applying an effect. The tab identifier is used only by the editor proxy, never by MCP.
+
+Every server delivery carries a monotonic per-tab `sequence` in the proxy envelope, outside `EditorState` and the preferences snapshot. The proxy applies a snapshot only when its sequence is greater than the last applied one, so delayed responses never overwrite newer state. The resulting snapshot arrives before the command Promise resolves; `subscribe` forwards snapshots caused by MCP, publish and preference changes; `dispose` forced exists only on the server. If the host stores the user preference layer in `localStorage`, the proxy writes it only after a successful `updatePreferences`. `DesignEditor` needs only the proxy: the same edit made through the UI and through MCP reaches the same draft and the same preview.
+
+## Accessibility (WCAG 2.2 AA)
+
+The editor and preview target WCAG 2.2 AA: complete keyboard operation with logical order (actions → identity → pattern → controls → sections → preview), visible unobstructed focus outline, at least 24 × 24 px targets, labeled controls and descriptions, blocked reasons announced through `aria-describedby`, results in a polite live region and conflicts/errors in `role="alert"`, proper `lang`, reduced motion through preference and media floor, both themes and high contrast, and a modal dialog that traps focus and returns it to the opener. `Escape` inside the preview sends `morpheus:focus-editor` and focuses the first editor control or chrome element. Playwright checks keyboard flows, target sizes, focus return and `axe` with tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22a` and `wcag22aa` in both languages and themes.
+
+Manual checklist: operate the whole flow with only the keyboard (Tab, arrows, `PageUp`/`PageDown`, `Home`/`End`, Enter, Escape); read the editor and preview with a screen reader (labels, reasons, live results, confirmation summaries); verify focus visibility is not obscured at 200% and 400% zoom and at 390 px width; confirm AA contrast of text and blocked reasons in both themes; verify `prefers-reduced-motion: reduce` disables non-essential transitions; test forced colors/high contrast; confirm the preview never flashes a theme or full motion at first paint and keeps `color-scheme: light dark`; verify `lang` switches with the resolved locale.
+
+## Example
+
+```ts
+import assert from "node:assert/strict"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { PreviewFrame, validateEditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
+import type { EditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
+
+const binding: EditorPreviewBinding = {
+  editorOrigin: "https://editor.example.com:5173",
+  previewOrigin: "https://preview.example.com:4443",
+  previewPaths: ["/preview", "/published"],
+  routeTargets: {
+    "GET /preview": { kind: "draft" },
+    "POST /preview": { kind: "draft" },
+    "GET /published": { kind: "published" },
+  },
+  csrf: { field: "csrf", token: "t".repeat(32) },
+  initial: { path: "/preview", target: { kind: "draft" } },
+}
+
+const checked = validateEditorPreviewBinding(binding)
+assert.ok(checked.ok)
+const html = renderToStaticMarkup(createElement(PreviewFrame, {
+  options: { binding, title: "Preview", widths: [360, 768, 1280], initialWidth: 768 },
+}))
+assert.match(html, /sandbox="allow-scripts allow-forms allow-same-origin"/)
+assert.match(html, /color-scheme:\s*light dark/)
+assert.doesNotMatch(html, /morpheus_load/)
+const missing = { ...binding, previewPaths: ["/other"], routeTargets: {}, initial: { path: "/preview", target: { kind: "draft" as const } } }
+assert.equal(validateEditorPreviewBinding(missing).ok, false)
+console.log("editor-ui example: PreviewFrame validated the binding without a URL correlation in server markup")
+```
