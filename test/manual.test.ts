@@ -201,3 +201,11 @@ it("documents that save and publish return configuration errors before consultin
   const commands = section("docs/editor.md", "Commands").map(token => token.raw).join("")
   expect(commands).toMatch(/`design\.save` and `design\.publish`[^\n]*`editor\.config-invalid`[^\n]*before consulting the policy/i)
 })
+
+it("states the exact SDK 2.5.0 rehearsal scope instead of claiming full catalogue parity", () => {
+  const mcp = readFileSync("docs/design-mcp.md", "utf8")
+  expect(mcp).toMatch(/full 18-command catalogue[^\n]*2\.6\.0/i)
+  expect(mcp).toMatch(/2\.5\.0[^\n]*(registration|discovery|skills)/i)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).toMatch(/2\.5\.0[^\n]*não a matriz completa|não a matriz completa[^\n]*2\.5\.0/i)
+})

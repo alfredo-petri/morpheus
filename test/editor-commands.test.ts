@@ -304,3 +304,30 @@ describe("C10: reconsultation, denial effects and other-session tokens", () => {
     expect((await repository.head(context))).toBeNull()
   })
 })
+
+describe("final policy round", () => {
+  it("asks all declared actions simultaneously before returning an answer", async () => {
+    let simultaneous = false
+    let calls = 0
+    const started: PublicationAction[] = []
+    const pending: ((decision: { allowed: boolean }) => void)[] = []
+    const policy: PublicationPolicy = {
+      authorize: async ({ action }) => {
+        if (!simultaneous) return { allowed: true }
+        calls++
+        if (calls <= 2) return { allowed: true }
+        started.push(action)
+        return await new Promise<{ allowed: boolean }>(resolve => { pending.push(resolve) })
+      },
+    }
+    const { session } = await makeEditor({ repository: await seedDraft(), policy })
+    simultaneous = true
+    let settled = false
+    const resultPromise = session.execute("design.options", {}).then(result => { settled = true; return result })
+    for (let tick = 0; tick < 20 && !settled && started.length < 2; tick++) await Promise.resolve()
+    const startedBeforeDecision = [...started]
+    for (const resolve of pending) resolve({ allowed: true })
+    expect(await resultPromise).toMatchObject({ ok: true })
+    expect(startedBeforeDecision).toEqual(["draft.read", "published.read"])
+  })
+})

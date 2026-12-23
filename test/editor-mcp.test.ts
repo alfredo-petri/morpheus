@@ -416,6 +416,34 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
     }
   })
 
+  it("hideDisabled keeps tools with at least one enabled variant and hides fully disabled tools", async () => {
+    const { session } = await makeEditor({
+      repository: await seedDraft(),
+      tools: {
+        enabled: ["design_options", "design_publish", "design_apply_preset", "design_migrate", "design_restore"],
+        sensitive: { publish: false, presetReplace: false, restoreReplace: true, migrationLosses: false },
+      },
+    })
+    const world = await startWorld({ session, hideDisabled: true, foreign: true })
+    try {
+      const listed = await world.client.listTools()
+      expect(listed.tools.map(tool => tool.name).sort()).toEqual([
+        "design_apply_preset", "design_migrate", "design_options", "design_restore", "foreign_tool",
+      ])
+      const hidden = await world.client.callTool({ name: "design_publish", arguments: {} })
+      expect(hidden.isError).toBe(true)
+      expect(hidden.structuredContent).toMatchObject({ ok: false, command: "design.publish", error: { code: "editor.action-disabled" } })
+      const disabledVariant = await world.client.callTool({
+        name: "design_apply_preset",
+        arguments: { preset: { id: "any", version: "1.0.0" }, mode: "replace" },
+      })
+      expect(disabledVariant.isError).toBe(true)
+      expect(disabledVariant.structuredContent).toMatchObject({ ok: false, command: "design.applyPreset", error: { code: "editor.action-disabled" } })
+    } finally {
+      await world.close()
+    }
+  })
+
   it("keeps hideDisabled false listing every canonical tool for two sessions with different configurations", async () => {
     const first = await makeEditor({ repository: await seedDraft(), tools: { enabled: ["design_options", "design_publish"], sensitive: { publish: true } } })
     const spy = spyRepository(await seedDraft())
