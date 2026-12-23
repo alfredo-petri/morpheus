@@ -96,6 +96,11 @@ ORDER BY t.typname;
 Never drop a schema that has rows. The empty schema created by the default DDL still contains the three tables, the `design_revision_immutable` function, the `design_revision_immutable` and `design_revision_no_truncate` triggers, the `design_outbox_pending` index, the identity sequence `design_outbox_sequence_seq`, the primary/unique/foreign-key/check/NOT NULL constraints of the DDL and the implicit row types of the three tables. Expect exactly that object inventory (including triggers, constraints, types and the sequence `design_outbox_sequence_seq`) and no other relation, routine, trigger, constraint or type; if anything unexpected appears, stop and reconcile it explicitly before any `DROP`. The PostgreSQL tests cover an extra trigger or constraint being detected before any drop. If all three `morpheus` counts are zero, the old schema holds the data and no unexpected objects exist, stop any remaining writer, **recount immediately before removing** to catch a concurrent write, and remove the known empty objects explicitly. Removing them one by one avoids a blind `DROP SCHEMA ... CASCADE`; the final `DROP SCHEMA` without `CASCADE` fails if anything unexpected remains. Then rename the old schema, reapply the default DDL and start 0.6.0:
 
 ```sql
+SELECT
+  (SELECT count(*) FROM morpheus.design_revision) AS new_revisions,
+  (SELECT count(*) FROM morpheus.design_draft) AS new_drafts,
+  (SELECT count(*) FROM morpheus.design_outbox) AS new_outbox;
+
 DROP TABLE morpheus.design_outbox;
 DROP TABLE morpheus.design_draft;
 DROP TABLE morpheus.design_revision;
