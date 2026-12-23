@@ -25,6 +25,11 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
   "examples/design-mcp.ts": "design-mcp example: 18 tools, skill morpheus-design",
 }
 
+/** Documented examples that need React (and react-dom/server); they run only in React consumers. */
+export const REACT_EXAMPLES: Readonly<Record<string, string>> = {
+  "examples/react.ts": "react example: server markup without inline styles",
+}
+
 /** Compiled files behind every `exports` entry; they must be in the tagged tree and the installation. */
 export const ENTRY_POINTS: readonly string[] = [
   "dist/core/index.js",

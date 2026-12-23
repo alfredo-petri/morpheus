@@ -34,6 +34,16 @@ const GLOBEX_ADMIN = '[data-morpheus-org="globex"][data-morpheus-surface="admin"
 
 const editorial = resolution("editorial")
 
+function declarations(vars: Readonly<Record<string, string>>, indent: string): string {
+  return Object.entries(vars)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([name, value]) => `${indent}  ${name}: ${value};`)
+    .join("\n")
+}
+function rule(selector: string, vars: Readonly<Record<string, string>>, indent: string): string {
+  return `${indent}${selector} {\n${declarations(vars, indent)}\n${indent}}`
+}
+
 describe("toCssText values (T15 round trip)", () => {
   it("accepts exactly what toCssVariables emits, including quoted font variants and negative controls", () => {
     const manifest: DesignManifest = deepFreeze({
@@ -143,6 +153,21 @@ describe("toCssText values (T15 round trip)", () => {
     invalid(sets => { (sets.light as unknown as Record<string, unknown>).full = [] })
     invalid(sets => { (sets.dark as unknown as Record<string, unknown>).full = undefined })
     invalid(sets => { delete (sets.dark as unknown as Record<string, unknown>).reduced })
+    for (const [theme, motion, name] of [
+      ["light", "full", "--morpheus-radius"],
+      ["light", "full", "--morpheus-color-brand"],
+      ["light", "full", "--morpheus-font-heading"],
+      ["light", "full", "--morpheus-space-m"],
+      ["light", "full", "--morpheus-duration"],
+      ["light", "reduced", "--morpheus-radius"],
+      ["dark", "full", "--morpheus-color-focus"],
+      ["dark", "reduced", "--morpheus-font-body"],
+    ] as const) {
+      invalid(sets => { delete sets[theme][motion][name] })
+    }
+    invalid(sets => { sets.light.reduced["--morpheus-duration"] = "200ms" })
+    invalid(sets => { sets.dark.reduced["--morpheus-duration"] = "1e-7ms" })
+    invalid(sets => { sets.dark.reduced["--morpheus-duration"] = "1ms" })
     expect(() => toCssText(null as unknown as CssVariableSets, scope)).toThrow(TypeError)
   })
 })
@@ -165,6 +190,24 @@ describe("toCssText selectors (C1)", () => {
     expect(toCssText(sets, { surface: ACME_PUBLIC, dark: ":where(.dark) &" })).toBe(css)
   })
 
+  it("emits the exact reduced-motion blocks in light and dark, including the explicit selector composition", () => {
+    const sets = toCssVariables(editorial)
+    const css = toCssText(sets, {
+      surface: ACME_PUBLIC,
+      dark: ":where(.dark) &",
+      reducedMotion: { selector: '[data-morpheus-motion="reduced"]' },
+    })
+    const composed = `:is(${ACME_PUBLIC}[data-morpheus-motion="reduced"], [data-morpheus-motion="reduced"] ${ACME_PUBLIC})`
+    expect(css).toContain(rule(composed, sets.light.reduced, ""))
+    expect(css).toContain(rule(`:where(.dark) ${composed}`, sets.dark.reduced, ""))
+    const floor = [
+      rule(ACME_PUBLIC, sets.light.reduced, "  "),
+      rule(`:where(.dark) ${ACME_PUBLIC}`, sets.dark.reduced, "  "),
+    ].join("\n")
+    expect(css.endsWith(`@media (prefers-reduced-motion: reduce) {\n${floor}\n}`)).toBe(true)
+    expect(css.match(/@media \(prefers-reduced-motion: reduce\)/g)).toHaveLength(1)
+  })
+
   it("supports attribute dark selectors, structured media dark and media-only dark", () => {
     const sets = toCssVariables(editorial)
     const attr = toCssText(sets, { surface: ACME_PUBLIC, dark: '&[data-color-scheme="dark"]' })
@@ -179,6 +222,43 @@ describe("toCssText selectors (C1)", () => {
     expect(mediaOnly).toContain("@media (prefers-color-scheme: dark) {")
     expect(mediaOnly).not.toContain("&")
     expect(mediaOnly).toContain(`${ACME_PUBLIC} {`)
+  })
+
+  it("accepts dark selectors whose ampersand starts a compound with classes or attributes", () => {
+    const sets = toCssVariables(editorial)
+    for (const dark of ["&.dark", "&[data-color-scheme=\"dark\"]", ":where(.dark) &"]) {
+      expect(() => toCssText(sets, { surface: ACME_PUBLIC, dark })).not.toThrow()
+    }
+    expect(toCssText(sets, { surface: ACME_PUBLIC, dark: "&.dark" })).toContain(`${ACME_PUBLIC}.dark {`)
+  })
+
+  it("accepts a prefix glued to & when the surface root does not start with a type", () => {
+    const sets = toCssVariables(editorial)
+    const surface = ".site"
+    for (const [dark, expected] of [
+      [".dark&", ".dark.site"],
+      ["[data-theme=\"dark\"]&", "[data-theme=\"dark\"].site"],
+      [":where(.dark)&", ":where(.dark).site"],
+      [":not(.light)&", ":not(.light).site"],
+      ["main&", "main.site"],
+    ] as const) {
+      const css = toCssText(sets, { surface, dark })
+      expect(css).toContain(`${expected} {`)
+    }
+  })
+
+  it("still refuses a prefix glued to & or a type after & when the surface root starts with a type", () => {
+    const sets = toCssVariables(editorial)
+    for (const surface of ["main.surface", "main > .site"]) {
+      for (const dark of [".dark&", "[data-theme=\"dark\"]&", ":where(.dark)&", ":not(.light)&", "main&", "&section"]) {
+        expect(() => toCssText(sets, { surface, dark }), `${surface} / ${dark}`).toThrow(TypeError)
+      }
+      expect(() => toCssText(sets, { surface, dark: ":where(.dark) &" })).not.toThrow()
+      expect(() => toCssText(sets, { surface, dark: "&[data-color-scheme=\"dark\"]" })).not.toThrow()
+    }
+    for (const dark of ["&section", "[data-x]main", "main[data-x]section"]) {
+      expect(() => toCssText(sets, { surface: ".site", dark }), dark).toThrow(TypeError)
+    }
   })
 
   it("composes explicit reduced motion selectors in the surface scope and keeps the media floor", () => {
@@ -231,7 +311,10 @@ describe("toCssText selectors (C1)", () => {
     ":where(.site) .surface[data-surface=\"page\"]",
     "section:is(.a, .b) > .c",
     "section:where(.a, .b)",
+    "section:where(.a .b)",
+    "section:is(.a > .b)",
     "div:not(.x)",
+    ".x[data-morpheus-org=\"acme\"]",
     "[role=\"region\"][aria-label=\"Main content\"]",
     ".layer #main",
   ])("accepts selector %s", selector => {
@@ -277,6 +360,11 @@ describe("toCssText selectors (C1)", () => {
     "[data-]",
     "section >",
     "> section",
+    "section:not(.a, .b)",
+    "section:not(.a .b)",
+    "[data-x]main",
+    "main[data-x]section",
+    "div&",
   ])("refuses surface selector %j", selector => {
     expect(() => toCssText(toCssVariables(editorial), { surface: selector, dark: ":where(.dark) &" })).toThrow(TypeError)
   })
@@ -320,6 +408,7 @@ describe("toCssText selectors (C1)", () => {
     "[class=\"x\"]",
     "[data-x='y']",
     "&[title=\"y\"]",
+    "&section",
   ])("refuses dark selector %j", dark => {
     expect(() => toCssText(toCssVariables(editorial), { surface: ACME_PUBLIC, dark })).toThrow(TypeError)
   })
@@ -345,7 +434,14 @@ describe("toCssText selectors (C1)", () => {
     [{ selector: "[data-morpheus-motion=\"reduced\"]\\" }],
     [{ selector: "<x" }],
     [{ selector: ":where(.a, .b)" }],
+    [{ selector: ":where(.a .b)" }],
+    [{ selector: ":where(.a > .b)" }],
     [{ selector: ":is(.a, .b)" }],
+    [{ selector: ":is(.a .b)" }],
+    [{ selector: ":is(.a + .b)" }],
+    [{ selector: ":not(.a, .b)" }],
+    [{ selector: ":not(.a .b)" }],
+    [{ selector: ":not(.a > .b)" }],
     [{ selector: ":where(.a, .b)", media: true }],
     [{ selector: ".a", extra: true }],
   ])("refuses reduced motion scope %j", reducedMotion => {
@@ -429,6 +525,10 @@ describe("surfaceAttributes (C2)", () => {
     expect(resolved.controls).toHaveProperty("fooBar")
     expect(resolved.controls).toHaveProperty("foo_bar")
     expect(() => surfaceAttributes(resolved)).toThrow(TypeError)
+    let failure: unknown
+    try { surfaceAttributes(resolved) } catch (error) { failure = error }
+    expect(failure).toBeInstanceOf(TypeError)
+    expect((failure as Error).message.length).toBeGreaterThan(0)
   })
 
   it.each(["foo_", "x-", "foo__bar", "fooBar-"])(

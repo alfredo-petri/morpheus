@@ -18,7 +18,7 @@ function isStart(character) {
     return character !== undefined && (character === "&" || character === "." || character === "#"
         || character === "[" || character === ":" || TYPE_START.test(character));
 }
-function parseWith(selector, simple, ampersands) {
+function parseWith(selector, simple, ampersands, rootStartsType = false) {
     if (typeof selector !== "string")
         fail();
     const text = selector;
@@ -116,7 +116,7 @@ function parseWith(selector, simple, ampersands) {
             if (character === undefined)
                 break;
             if (character === "&") {
-                if (simple)
+                if (simple || (rootStartsType && count > 0))
                     fail();
                 seenAmpersands++;
                 position++;
@@ -134,7 +134,7 @@ function parseWith(selector, simple, ampersands) {
                 parsePseudo();
             }
             else if (TYPE_START.test(character)) {
-                if (simple)
+                if (simple || count > 0)
                     fail();
                 parseType();
             }
@@ -194,8 +194,8 @@ function parseWith(selector, simple, ampersands) {
 export function parseSurfaceSelector(selector) {
     return parseWith(selector, false, 0);
 }
-export function parseDarkSelector(selector) {
-    return parseWith(selector, false, 1);
+export function parseDarkSelector(selector, rootStartsType = false) {
+    return parseWith(selector, false, 1, rootStartsType);
 }
 export function parseSimpleSelector(selector) {
     return parseWith(selector, true, 0);

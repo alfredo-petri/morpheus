@@ -27,6 +27,12 @@ it("runs the database tests in CI on the same pinned PostgreSQL image as the loc
   expect(workflow).toMatch(/release:rehearse/)
 })
 
+it("type-checks the independent rendering fixture in every browser job", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/package.yml"), "utf8")
+  const steps = [...workflow.matchAll(/working-directory: fixtures\/rendering\n\s+run: pnpm exec tsc -p \./g)]
+  expect(steps).toHaveLength(2)
+})
+
 it("fails the database tests without a database instead of skipping them (C16)", () => {
   const env = { ...process.env }
   delete env.MORPHEUS_TEST_DATABASE_URL
@@ -35,3 +41,14 @@ it("fails the database tests without a database instead of skipping them (C16)",
   expect(result.status).not.toBe(0)
   expect(`${result.stdout}${result.stderr}`).toContain("MORPHEUS_TEST_DATABASE_URL is not set")
 }, 60_000)
+
+it("pins the Node runtime used for measurements through .node-version", () => {
+  const pinned = readFileSync(join(root, ".node-version"), "utf8").trim()
+  expect(pinned).toMatch(/^26\.\d+\.\d+$/)
+  const workflow = readFileSync(join(root, ".github/workflows/package.yml"), "utf8")
+  expect(workflow).not.toMatch(/node-version: 26\s*$/m)
+  expect(workflow.match(/node-version-file: \.node-version/g)).toHaveLength(4)
+  const docsWorkflow = readFileSync(join(root, ".github/workflows/docs.yml"), "utf8")
+  expect(docsWorkflow).toContain("node-version-file: .node-version")
+  expect(docsWorkflow).toContain("fetch-depth: 0")
+})

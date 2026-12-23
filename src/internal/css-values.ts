@@ -27,6 +27,7 @@ const LENGTH_NAMES = new Set([
   "--morpheus-space-l",
   "--morpheus-space-xl",
 ])
+const REQUIRED_NAMES = [...COLOR_NAMES, ...FONT_NAMES, ...LENGTH_NAMES, "--morpheus-duration"] as const
 
 export function isValidFontList(value: string): boolean {
   if (value.length === 0) return false
@@ -81,6 +82,8 @@ export function assertCssVariableSets(input: unknown): void {
       const map = group[motion]
       if (!isPlainObject(map)) fail()
       assertCssVariables(map)
+      for (const name of REQUIRED_NAMES) if (!Object.hasOwn(map, name)) fail()
+      if (motion === "reduced" && map["--morpheus-duration"] !== "0ms") fail()
     }
   }
 }

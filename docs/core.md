@@ -7,7 +7,7 @@ Available since v0.2.0; comparison, presets and migrations since v0.3.0; see [re
 Use Node 26 LTS and pnpm 11.8.0. Morpheus is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.0'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.1'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.
@@ -188,7 +188,7 @@ Color roles are `background`, `text`, `brand`, `onBrand` and `focus`. Both palet
 
 ## CSS scope
 
-`toCssVariables(resolution)` returns four frozen maps: `light.full`, `light.reduced`, `dark.full` and `dark.reduced`. It throws a `TypeError` for anything but a successful resolution, including a modified one that fails contrast. Fields your host adds to a resolution are ignored. Choose the theme and motion map in your host and call `applyCssVariables(element.style, next, previous)` on the container of one surface. It sets the new map and removes properties only the previous map had. Nothing is written to `:root`, no selector or media query is emitted and user CSS is never interpolated.
+`toCssVariables(resolution)` returns four frozen maps: `light.full`, `light.reduced`, `dark.full` and `dark.reduced`. It throws a `TypeError` for anything but a successful resolution, including a modified one that fails contrast. Fields your host adds to a resolution are ignored, including extra keys in `tokens.color`: only the five known roles `background`, `text`, `brand`, `onBrand` and `focus` are emitted. Choose the theme and motion map in your host and call `applyCssVariables(element.style, next, previous)` on the container of one surface. It sets the new map and removes properties only the previous map had. Nothing is written to `:root`, no selector or media query is emitted and user CSS is never interpolated.
 
 | Property | Value |
 | --- | --- |

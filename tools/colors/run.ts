@@ -73,6 +73,8 @@ interface RunOptions {
   readonly now?: () => number
   readonly budgetMs?: number
   readonly onProgress?: (checked: number) => void
+  readonly fromSrgbHex?: typeof fromSrgbHex
+  readonly toSrgbHex?: typeof toSrgbHex
 }
 
 /** Run one shard and return its complete report, checking the budget between chunks. */
@@ -81,6 +83,8 @@ export function runColorShard(shard: number, options: RunOptions = {}): ColorRep
   const now = options.now ?? (() => performance.now())
   const budgetMs = options.budgetMs ?? SHARD_BUDGET_MS
   const started = now()
+  const convert = options.fromSrgbHex ?? fromSrgbHex
+  const roundTrip = options.toSrgbHex ?? toSrgbHex
   const divergences: Divergence[] = []
   let checked = 0
   let budgetExceeded = false
@@ -89,12 +93,12 @@ export function runColorShard(shard: number, options: RunOptions = {}): ColorRep
     const end = Math.min(start + chunk, to)
     for (let value = start; value < end; value++) {
       const hex = `#${value.toString(16).padStart(6, "0")}`
-      const result = fromSrgbHex(hex)
+      const result = convert(hex)
       checked++
       if (!result.ok) {
         divergences.push({ hex, expected: hex, actual: null, error: result.errors })
       } else {
-        const actual = toSrgbHex(result.value)
+        const actual = roundTrip(result.value)
         if (actual !== hex) divergences.push({ hex, expected: hex, actual })
       }
     }

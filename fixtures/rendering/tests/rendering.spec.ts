@@ -232,6 +232,51 @@ test("system theme resolves by prefers-color-scheme on the first paint of GET wi
   }
 })
 
+test("SSR system dark first painted frames during hydration never show the light palette", async ({ browser }) => {
+  const context = await browser.newContext({ colorScheme: "dark" })
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    const frames: Array<{ background: string; inlineBackground: string; inlineDuration: string; pattern: string | null }> = []
+    const scope = window as unknown as { __morpheusFrames: typeof frames }
+    scope.__morpheusFrames = frames
+    const record = () => {
+      const island = document.getElementById("system-island")
+      if (island) {
+        const style = getComputedStyle(island)
+        frames.push({
+          background: style.backgroundColor,
+          inlineBackground: (island as HTMLElement).style.getPropertyValue("--morpheus-color-background"),
+          inlineDuration: (island as HTMLElement).style.getPropertyValue("--morpheus-duration"),
+          pattern: island.getAttribute("data-morpheus-pattern"),
+        })
+      }
+      requestAnimationFrame(record)
+    }
+    requestAnimationFrame(record)
+  })
+  await page.goto(`${base}/system/`)
+  await page.waitForFunction(() => document.getElementById("system-island")?.hasAttribute("data-morpheus-pattern"))
+  await expect.poll(() => page.locator("#system-island").evaluate(element =>
+    (element as HTMLElement).style.getPropertyValue("--morpheus-color-background"))).toBe(palette.dark.background)
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  const frames = await page.evaluate(() => (window as unknown as {
+    __morpheusFrames: Array<{ background: string; inlineBackground: string; inlineDuration: string; pattern: string | null }>
+  }).__morpheusFrames)
+  expect(frames.length).toBeGreaterThan(0)
+  const lightBackground = `rgb(${hexChannels(palette.light.background).join(", ")})`
+  const darkBackground = `rgb(${hexChannels(palette.dark.background).join(", ")})`
+  expect(frames.some(frame => frame.inlineBackground === palette.light.background || frame.background === lightBackground)).toBe(false)
+  expect(frames.some(frame => frame.background === darkBackground)).toBe(true)
+  const hydrated = frames.filter(frame => frame.pattern !== null)
+  expect(hydrated.length).toBeGreaterThan(0)
+  for (const frame of hydrated) {
+    expect(frame.inlineBackground).toBe(palette.dark.background)
+    expect(frame.inlineDuration).toBe("200ms")
+    expect(frame.background).toBe(darkBackground)
+  }
+  await context.close()
+})
+
 test("reduced motion floor, explicit selector and Tailwind attribute recipe compute 0ms without emulateMedia (C6)", async ({ page }) => {
   await page.addInitScript(() => {
     window.addEventListener("DOMContentLoaded", () => {

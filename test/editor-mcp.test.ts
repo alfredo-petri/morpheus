@@ -416,6 +416,34 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
     }
   })
 
+  it("hideDisabled keeps tools with at least one enabled variant and hides fully disabled tools", async () => {
+    const { session } = await makeEditor({
+      repository: await seedDraft(),
+      tools: {
+        enabled: ["design_options", "design_publish", "design_apply_preset", "design_migrate", "design_restore"],
+        sensitive: { publish: false, presetReplace: false, restoreReplace: true, migrationLosses: false },
+      },
+    })
+    const world = await startWorld({ session, hideDisabled: true, foreign: true })
+    try {
+      const listed = await world.client.listTools()
+      expect(listed.tools.map(tool => tool.name).sort()).toEqual([
+        "design_apply_preset", "design_migrate", "design_options", "design_restore", "foreign_tool",
+      ])
+      const hidden = await world.client.callTool({ name: "design_publish", arguments: {} })
+      expect(hidden.isError).toBe(true)
+      expect(hidden.structuredContent).toMatchObject({ ok: false, command: "design.publish", error: { code: "editor.action-disabled" } })
+      const disabledVariant = await world.client.callTool({
+        name: "design_apply_preset",
+        arguments: { preset: { id: "any", version: "1.0.0" }, mode: "replace" },
+      })
+      expect(disabledVariant.isError).toBe(true)
+      expect(disabledVariant.structuredContent).toMatchObject({ ok: false, command: "design.applyPreset", error: { code: "editor.action-disabled" } })
+    } finally {
+      await world.close()
+    }
+  })
+
   it("keeps hideDisabled false listing every canonical tool for two sessions with different configurations", async () => {
     const first = await makeEditor({ repository: await seedDraft(), tools: { enabled: ["design_options", "design_publish"], sensitive: { publish: true } } })
     const spy = spyRepository(await seedDraft())
@@ -640,6 +668,15 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
 
 describe("C12: skill source, generated module and real Skills extension", () => {
   const root = join(import.meta.dirname, "..")
+  it("documents confirmation approval, unexpected-result sessions, state before reload and opaque actor in the skill", () => {
+    const source = readFileSync(join(root, "src/mcp/skills/morpheus-design/SKILL.md"), "utf8")
+    expect(source).toMatch(/replace preset[^\n]*replace restore[^\n]*lossy migration[^\n]*publish[^\n]*show[^\n]*summary[^\n]*approval/i)
+    expect(source).toMatch(/confirmation summary and approval rule/i)
+    expect(source).toMatch(/unexpected-result[^\n]*new session/i)
+    expect(source).toMatch(/design_state[^\n]*before[^\n]*design_reload/i)
+    expect(source).toMatch(/actor[^\n]*opaque identifier[^\n]*never[^\n]*(name|e-mail)/i)
+    expect(readFileSync(join(root, "docs/design-mcp.md"), "utf8")).toMatch(/actor[^\n]*opaque identifier[^\n]*(name|e-mail)/i)
+  })
   it("keeps designSkill content identical to SKILL.md and the copied dist asset", () => {
     const source = readFileSync(join(root, "src/mcp/skills/morpheus-design/SKILL.md"), "utf8")
     expect(designSkill.name).toBe("morpheus-design")

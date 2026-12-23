@@ -3,9 +3,9 @@ import { parseDarkSelector, parseSimpleSelector, parseSurfaceSelector, replaceAm
 function isPlainObject(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function normalizeDark(dark) {
+function normalizeDark(dark, rootStartsType) {
     if (typeof dark === "string")
-        return { selector: parseDarkSelector(dark), media: false };
+        return { selector: parseDarkSelector(dark, rootStartsType), media: false };
     if (!isPlainObject(dark))
         throw new TypeError("Invalid dark scope");
     for (const key of Object.keys(dark)) {
@@ -19,7 +19,7 @@ function normalizeDark(dark) {
     }
     let selector;
     if (selectorValue !== undefined)
-        selector = parseDarkSelector(selectorValue);
+        selector = parseDarkSelector(selectorValue, rootStartsType);
     let media = false;
     if (mediaValue !== undefined) {
         if (!isPlainObject(mediaValue) || Object.keys(mediaValue).length !== 1
@@ -61,9 +61,10 @@ function normalizeScope(scope) {
         throw new TypeError("Invalid scope");
     if (!("dark" in scope))
         throw new TypeError("Invalid scope");
+    const surface = parseSurfaceSelector(scope.surface);
     return {
-        surface: parseSurfaceSelector(scope.surface),
-        dark: normalizeDark(scope.dark),
+        surface,
+        dark: normalizeDark(scope.dark, /^[a-z]/.test(surface)),
         reducedMotion: normalizeReduced(scope.reducedMotion),
     };
 }

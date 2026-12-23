@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { COLOR_SHARDS, parseColorShard, shardRange, TOTAL_COLORS } from "../tools/colors/run.ts"
+import { COLOR_SHARDS, parseColorShard, runColorShard, shardRange, TOTAL_COLORS } from "../tools/colors/run.ts"
 
 describe("color coverage shards", () => {
   it("partitions every #rrggbb integer exactly once across 32 deterministic shards", () => {
@@ -29,5 +29,45 @@ describe("color coverage shards", () => {
     expect(() => parseColorShard(["--shard=32/32"], {})).toThrow(/shard/)
     expect(() => parseColorShard(["--shard=7/32"], { MORPHEUS_COLOR_SHARD: "8/32" })).toThrow(/shard/)
     expect(() => parseColorShard(["--other"], {})).toThrow(/shard/)
+  })
+})
+
+describe("color coverage failure paths", () => {
+  it("marks a shard budget-exceeded and stops early when its duration budget runs out", () => {
+    const times = [0, 10, 10]
+    let call = 0
+    const report = runColorShard(0, {
+      budgetMs: 5,
+      now: () => times[Math.min(call++, times.length - 1)]!,
+    })
+    expect(report.status).toBe("budget-exceeded")
+    expect(report.checked).toBe(16384)
+    expect(report.durationMs).toBe(10)
+    expect(report.budgetMs).toBe(5)
+    expect(report.divergences).toEqual([])
+  })
+
+  it("marks a shard failed on a round-trip divergence and records the hex and actual value", () => {
+    let first = true
+    const report = runColorShard(0, {
+      fromSrgbHex: hex => ({ ok: true, value: hex as never }),
+      toSrgbHex: value => {
+        if (first) { first = false; return "#000001" }
+        return String(value)
+      },
+    })
+    expect(report.status).toBe("failed")
+    expect(report.checked).toBe(524288)
+    expect(report.divergences).toEqual([{ hex: "#000000", expected: "#000000", actual: "#000001" }])
+  })
+
+  it("marks a shard failed when the converter refuses a value", () => {
+    const errors = [{ code: "schema.invalid" as const, path: [], reason: { expected: "#rrggbb", gotType: "string", issue: "format" } }]
+    const report = runColorShard(0, {
+      fromSrgbHex: hex => hex === "#000000" ? { ok: false, errors } : { ok: true, value: hex as never },
+      toSrgbHex: value => String(value),
+    })
+    expect(report.status).toBe("failed")
+    expect(report.divergences).toEqual([{ hex: "#000000", expected: "#000000", actual: null, error: errors }])
   })
 })

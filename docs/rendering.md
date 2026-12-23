@@ -5,10 +5,10 @@ Available since v0.7.0. This guide covers the host-facing rendering layer: conve
 ## Installation
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.0'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.1'
 ```
 
-The package still has five production packages. `react` and `react-dom` are optional peers in `^18.2.0 || ^19.0.0`; use `./react` with React 18 or 19 installed by the host, and install `@types/react` and `@types/react-dom` in TypeScript hosts. `./core`, `./css` and `./tailwind` do not depend on React; `./astro` is for Astro frontmatter in Node. The public browser budget is verified in `pnpm test:bundle`: `./css` ≤ 4 kB, `./tailwind` ≤ 0.5 kB, `./react` ≤ 1.5 kB and the public total ≤ 6 kB gzip, with `zod` external and reported separately.
+The package still has five production packages. `react` and `react-dom` are optional peers in `^18.2.0 || ^19.0.0`; use `./react` with React 18 or 19 installed by the host, and install `@types/react` and `@types/react-dom` in TypeScript hosts. `./core`, `./css` and `./tailwind` do not depend on React; `./astro` is for Astro frontmatter in Node. The public browser budget is verified in `pnpm test:bundle`: `./css` ≤ 4 kB, `./tailwind` ≤ 0.5 kB, `./react` ≤ 1.6 kB (1600 B) and the public total ≤ 6 kB gzip, with `zod` external and reported separately.
 
 | Entry point | Exports |
 | --- | --- |
@@ -31,13 +31,13 @@ The conversion decodes each 8-bit channel to linear sRGB and applies only the in
 
 `toCssText(sets, scope)` revalidates all four maps of `CssVariableSets` with the common T15 validator, then emits CSS only under the host container selector `scope.surface`; it never emits `:root` and rejects invalid selectors or values with `TypeError` before returning CSS. The output contains no selector that the host did not write.
 
-The selector grammar validates syntax only: host-authored selectors such as `:not(&)` (or class selectors outside the container) can match elements beyond the intended surface and remain the host's responsibility; the host should anchor selectors to its container. `scope.surface` is a complex selector without `&` or a top-level comma: `[data-morpheus-org="acme"][data-morpheus-surface="public"]`, `main > section[data-morpheus-surface="public"]`, `:where(.site) .surface`, `:is(.a, .b)`, `:not(.x)` are valid. The grammar allows lower-case types, classes, IDs, `data-*`/`aria-*`/`role` attributes with double-quoted values and `:where`, `:is`, `:not`; commas only inside `:where`/`:is`; `>` and descendant combinators. It refuses uppercase or reserved types (`html`, `body`, `head`, `style`, `script` in any case, including inside `:where`/`:is`/`:not`), `&` in `surface`, top-level commas, `+`, `~`, `*`, `::`, `:has`, other pseudo-classes, `{`, `}`, `;`, `@`, `/`, `<`, `\`, backticks, comments, `url(`, single or free quotes, attributes outside `data-*`/`aria-*`/`role` and attribute-value characters outside the allowed class. `</style>` and `<script` cannot cross.
+The selector grammar validates syntax only: host-authored selectors such as `:not(&)` (or class selectors outside the container) can match elements beyond the intended surface and remain the host's responsibility; the host should anchor selectors to its container. `scope.surface` is a complex selector without `&` or a top-level comma: `[data-morpheus-org="acme"][data-morpheus-surface="public"]`, `main > section[data-morpheus-surface="public"]`, `:where(.site) .surface`, `:is(.a, .b)`, `:not(.x)` are valid. The grammar allows lower-case types, classes, IDs, `data-*`/`aria-*`/`role` attributes with double-quoted values and `:where`, `:is`, `:not`; commas only inside `:where`/`:is`; `>` and descendant combinators. A type selector is allowed only at the start of a compound. `&` can start a compound or follow a simple-selector prefix, except when `scope.surface` starts with a type selector (`main.surface`, `main > .site`), because substituting `&` there would glue the root type after a prefix and produce invalid or different CSS. Thus `&section` and `[data-x]main` always throw `TypeError`, and every prefix-`&` form (`.dark&`, `[data-theme="dark"]&`, `:where(.dark)&`, `:not(.light)&`, `main&`) throws when the surface starts with a type, while it keeps the 0.8.0 CSS when the surface root is a class, ID, attribute or pseudo-class. It refuses uppercase or reserved types (`html`, `body`, `head`, `style`, `script` in any case, including inside `:where`/`:is`/`:not`), `&` in `surface`, top-level commas, `+`, `~`, `*`, `::`, `:has`, other pseudo-classes, `{`, `}`, `;`, `@`, `/`, `<`, `\`, backticks, comments, `url(`, single or free quotes, attributes outside `data-*`/`aria-*`/`role` and attribute-value characters outside the allowed class. `</style>` and `<script` cannot cross. Use `:where(.dark) &`, not `:where(.dark &)`: `:where(.dark &)` wraps the entire rule including the surface root, zeroes its specificity and lets the light rule win; `:where(.dark) &` zeroes only the ancestor hook and keeps the host selector's specificity.
 
 `scope.dark` is either a relative selector containing `&` exactly once (for example `:where(.dark) &` or `&[data-color-scheme="dark"]`) or a structured object with `selector` and/or `media`. `{}`, a selector without `&`, `media: false`, a string `media`, or any media other than exactly `{ prefersColorScheme: "dark" }` throws. Media-only dark (`{ media: { prefersColorScheme: "dark" } }`) applies the dark map directly under `@media (prefers-color-scheme: dark)` with `scope.surface` as root; selector and media together nest both, which is the recipe for a `system` theme (`{ selector: '[data-morpheus-theme="system"] &', media: { prefersColorScheme: "dark" } }`).
 
-`scope.reducedMotion` is optional and defaults to `{ media: true }`. `media` accepts `true` or `{ prefersReducedMotion: "reduce" }`; `false`, strings and other shapes throw. `@media (prefers-reduced-motion: reduce)` is always emitted once as a floor and wraps the reduced maps. An optional simple relative `selector` (class, attribute or allowed pseudo-class; no type, `&`, ID, combinator, braces, `@`, `<` or `\`) extends the floor for explicit hosts and is always emitted as `:is(<surface><selector>, <selector> <surface>)`, never bare, so a rule for one organization/surface cannot leak to another.
+`scope.reducedMotion` is optional and defaults to `{ media: true }`. `media` accepts `true` or `{ prefersReducedMotion: "reduce" }`; `false`, strings and other shapes throw. `@media (prefers-reduced-motion: reduce)` is always emitted once as a floor and wraps the reduced maps. An optional simple relative `selector` (class, attribute or allowed pseudo-class; no type, `&`, ID, combinator, comma — including inside `:where`/`:is`/`:not` — braces, `@`, `<` or `\`) extends the floor for explicit hosts and is always emitted as `:is(<surface><selector>, <selector> <surface>)`, never bare, so a rule for one organization/surface cannot leak to another.
 
-The T15 validator accepts exactly what `toCssVariables` 0.6.0 emits: `--morpheus-*` names, lowercase `#rrggbb` colors, finite non-negative `px` lengths and `ms` durations, range controls with optional negative sign and `ch`/`px` (`-2px` is accepted), and the exact font-list grammar. `<font-list>` separates families with exactly comma plus one space; `<font-family>` is an unquoted lower-case generic from `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy`, `system-ui`, `math`, `emoji`, `fangsong`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded` or a double-quoted name matching `^[\p{L}\p{N}][\p{L}\p{N} -]{0,63}$` in Unicode. Quoted names equal to a lower-case generic (`"serif"`, `"system-ui"`) are refused, while quoted capitalizations emitted by the adapter (`"Sans-Serif"`, `"Serif"`, `"SYSTEM-UI"`) are accepted. Fonts are never escaped. The round-trip test runs `toCssVariables` → validator → `toCssText`; `./core` and `./css` do not change their 0.6.0 behavior.
+The T15 validator accepts exactly what `toCssVariables` 0.6.0 emits: every map contains all required `--morpheus-*` variables (the five colors, both fonts, radius, the five spacing steps and duration) and each reduced map has `--morpheus-duration: 0ms`; values use lowercase `#rrggbb` colors, finite non-negative `px` lengths and `ms` durations, range controls with optional negative sign and `ch`/`px` (`-2px` is accepted), and the exact font-list grammar. Missing required variables and non-zero duration in a reduced map throw `TypeError` before any CSS is emitted. `<font-list>` separates families with exactly comma plus one space; `<font-family>` is an unquoted lower-case generic from `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy`, `system-ui`, `math`, `emoji`, `fangsong`, `ui-serif`, `ui-sans-serif`, `ui-monospace`, `ui-rounded` or a double-quoted name matching `^[\p{L}\p{N}][\p{L}\p{N} -]{0,63}$` in Unicode. Quoted names equal to a lower-case generic (`"serif"`, `"system-ui"`) are refused, while quoted capitalizations emitted by the adapter (`"Sans-Serif"`, `"Serif"`, `"SYSTEM-UI"`) are accepted. Fonts are never escaped. The round-trip test runs `toCssVariables` → validator → `toCssText`; `./core` and `./css` do not change their 0.6.0 behavior.
 
 ## Surface attributes
 
@@ -53,7 +53,12 @@ The T15 validator accepts exactly what `toCssVariables` 0.6.0 emits: `--morpheus
 }
 ```
 
-or `duration-[var(--morpheus-duration)]` / `[transition-duration:var(--morpheus-duration)]`. Because it reads the variable, the reduced map (`--morpheus-duration: 0ms`) suppresses motion automatically. The theme does not redefine host utilities or host variables.
+or `duration-[var(--morpheus-duration)]` / `[transition-duration:var(--morpheus-duration)]`. Because it reads the variable, the reduced map (`--morpheus-duration: 0ms`) suppresses motion automatically. The theme does not redefine host utilities or host variables. For explicit non-media reduction, combine the utility with the Tailwind variants in host markup:
+
+```html
+<div class="transition-colors duration-morpheus motion-reduce:duration-[0ms] data-[morpheus-motion=reduced]:duration-[0ms]">
+```
+
 
 For a shadcn/ui bridge, map the host variables to the Morpheus variables on the surface and let Tailwind expose them; this test recipe is exercised by the rendering fixture with AA contrast for body and reason text and `axe` WCAG 2.2 in both themes and languages:
 
@@ -74,15 +79,102 @@ For a shadcn/ui bridge, map the host variables to the Morpheus variables on the 
 }
 ```
 
-`defineVariantClasses(manifest, classes)` requires a literal manifest written `as const satisfies DesignManifest`, so the variant types are derived at compile time: every section type and every variant from the manifest must have a string entry and unknown ones are rejected both in types and at runtime (`TypeError`). The returned frozen map works with `variantClass(classes, section)` using a `ResolvedSection`. Keep classes in host source files so Tailwind's scanner reads them without `@source` for `node_modules`.
+`defineVariantClasses(manifest, classes)` requires a literal manifest written `as const satisfies DesignManifest`, so the variant types are derived at compile time: every section type and every variant from the manifest must have a string entry and unknown ones are rejected both in types and at runtime (`TypeError`). The exported `referenceManifest` keeps its `DesignManifest` type in 0.8.1, so it remains assignable, usable as a default value and indexable by string; passing it directly to `defineVariantClasses` (literal typing) is planned as a new option in 0.9.0. The returned frozen map works with `variantClass(classes, section)` using a `ResolvedSection`. Keep classes in host source files so Tailwind's scanner reads them without `@source` for `node_modules`.
 
 ## React
 
 `<MorpheusSurface resolution={resolution} theme="light" | "dark" | "system" | "inherit" motion="full" | "reduced" | "system" as="div">` applies one variable map and the `surfaceAttributes` on its own element, removes stale variables and attributes on each change and on unmount, and never writes classes in the host tree, `localStorage` or global document state. `useMorpheus()` returns `{ resolution, theme, motion }` with the requested values (`system`/`inherit` stay as written); `useSectionVariant(sectionId)` returns the live `ResolvedSection`. Defaults are `theme="system"`, `motion="system"`, `as="div"`.
 
-- `system` follows `matchMedia("(prefers-color-scheme: dark)")` with a change listener; `inherit` reads the `dark` class on an ancestor through a `MutationObserver` without writing the class or storage.
-- Motion floor (React): server hydration and the first render write no full duration. After mount, the runtime reads `matchMedia("(prefers-reduced-motion: reduce)")` before paint and on every subscription (including when it returns from a hidden Activity): when the media does not request reduction and `motion` allows it, it applies the full map/duration so a React-only page without a stylesheet still has motion; when media requests reduction, or changes to request it, it applies `0ms` immediately. It observes changes in both directions and removes listeners on unmount. Use the explicit prop `motion="reduced"` for explicit non-media reduction in React, because the component's inline `--morpheus-duration` wins over the stylesheet's reduced selector/attribute. The media floor is enforced by the component in `matchMedia` and by the stylesheet `@media (prefers-reduced-motion: reduce)`. Without a stylesheet, server-rendered React markup cannot prevent a theme or motion flash; the component applies variables and attributes after mount.
+- `system` follows `matchMedia("(prefers-color-scheme: dark)")` with a change listener; `inherit` reads the `dark` class on an ancestor through a `MutationObserver` without writing the class or storage. Both are resolved synchronously before the layout write on client mount and hydration, so the first committed color map is correct (dark or light) and never a transient light map.
+- Motion floor (React): the server HTML writes no inline variables, `style` attribute or full duration. In the browser, the layout commit (client mount and hydration) reads `matchMedia("(prefers-reduced-motion: reduce)")` and resolves the theme and ancestor before writing, and re-reads the media before paint on every subscription (including when it returns from a hidden Activity): it never writes a transient light map or a full duration before knowing the preference (when the media is unavailable it writes no inline duration and leaves the stylesheet in charge). When the media does not request reduction and `motion` allows it, it applies the full map/duration before paint so a React-only page without a stylesheet still has motion; when media requests reduction, or changes to request it, it applies `0ms` immediately. It observes changes in both directions and removes listeners on unmount. Use the explicit prop `motion="reduced"` for explicit non-media reduction in React, because the component's inline `--morpheus-duration` wins over the stylesheet's reduced selector/attribute. The media floor is enforced by the component in `matchMedia` and by the stylesheet `@media (prefers-reduced-motion: reduce)`. Without a stylesheet, the server HTML has no inline map and can paint before hydration, so a theme or motion flash before hydration cannot be prevented; the first layout commit after hydration applies variables and attributes before the browser paints the hydrated commit.
 - No theme/motion selection in the editor changes the site's personal preference; the component has no storage side effects.
+- Without `matchMedia` (SSR or a browser without the API), no media listener is observed: `theme="system"` falls back to `light`, `theme="inherit"` still follows an ancestor `.dark` class through its observer, `motion="full"`/`"system"` write no inline duration so the stylesheet remains the authority, and `motion="reduced"` still writes `0ms`.
+- **Cleanup guarantee and limits:** layout cleanup never clears variables or attributes, so during updates and unmount children's layout effects see the previous/last non-empty values; unmount removal runs in a passive effect after children's layout cleanups. Limits: on initial mount children's layout effects run before the surface applies variables and see none on that commit; on an `as` change the new element's children see none on the swap commit while the old element is cleared and removed; in StrictMode development React re-runs effects and a child layout effect can observe the cleared values during the second invocation, after which the surface reapplies them (final state has variables and attributes, and unmount leaves the element empty).
+- **Server Components:** `MorpheusSurface` uses hooks, so in a React Server Components environment import and render it from a Client Component marked with `"use client"` (you may still pass server-rendered children through it). The browser runtime does not run on the server; the server HTML contains no inline variables, `style` attribute or full duration.
+- **React 18 SSR style recipe:** React 18 has no `Activity` and `renderToString`/`renderToStaticMarkup` do not run layout effects. Emit the host-scoped stylesheet with `toCssText(toCssVariables(resolution), scope)` or the Astro helper `surfaceStyleSheet`, and render `MorpheusSurface` with `theme="system"` or `theme="inherit"` so the stylesheet resolves the theme and the reduced-motion floor on the server's first paint before hydration; the component applies the inline map in its layout commit during hydration, before the browser paints the hydrated commit, and never writes a transient light map or full duration before resolving the preference. The surface element needs the `data-morpheus-org`/`data-morpheus-surface` attributes that match `scope.surface` (pass them as props). In React 18 plain text children inside `<style>` escape quotes to `&quot;`, so use `dangerouslySetInnerHTML` with the `nonce` attribute (the same works in React 19):
+
+```tsx
+import { toCssText, toCssVariables } from "@alfredo-petri/morpheus/css"
+import { MorpheusSurface } from "@alfredo-petri/morpheus/react"
+
+const scope = {
+  surface: '[data-morpheus-org="example-org"][data-morpheus-surface="public"]',
+  dark: { media: { prefersColorScheme: "dark" as const } },
+  reducedMotion: { selector: '[data-morpheus-motion="reduced"]' },
+}
+const css = toCssText(toCssVariables(resolution), scope)
+const page = (
+  <div>
+    <style nonce={nonce} dangerouslySetInnerHTML={{ __html: css }} />
+    <MorpheusSurface
+      resolution={resolution}
+      theme="system"
+      motion="system"
+      data-morpheus-org="example-org"
+      data-morpheus-surface="public"
+    >…</MorpheusSurface>
+  </div>
+)
+```
+
+- **React example:** this executable example renders the server markup with React and checks the host stylesheet recipe:
+
+```ts
+import assert from "node:assert/strict"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { resolveDesign, type DesignConfig, type DesignManifest, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { toCssText, toCssVariables } from "@alfredo-petri/morpheus/css"
+import { MorpheusSurface } from "@alfredo-petri/morpheus/react"
+
+const manifest = {
+  patterns: [{
+    kind: "concrete",
+    id: "editorial",
+    version: "1.0.0",
+    controls: {},
+    constraints: [],
+    sections: { hero: { variants: ["typographic"], default: "typographic" } },
+  }],
+} as const satisfies DesignManifest
+
+const context = { organization: "example-org", surface: "public" } as const
+const capabilities: HostCapabilities = {
+  sections: [{ id: "intro", type: "hero" }],
+  renderers: { hero: ["typographic"] },
+  fonts: { editorial: { heading: ["Fraunces", "serif"], body: ["Inter", "sans-serif"] } },
+}
+const config: DesignConfig = {
+  schemaVersion: 1,
+  context,
+  identity: { brand: { l: 0.55, c: 0.15, h: 220 }, contrast: "standard", fonts: "editorial", space: 4, radius: 6, motion: 200 },
+  activePattern: "editorial",
+  patterns: { editorial: "1.0.0" },
+  preferences: { editorial: { controls: {} } },
+}
+const result = resolveDesign({ context, capabilities, manifest, config })
+if (!result.ok) throw new Error("example configuration must resolve")
+const resolution = result.value
+
+const scope = {
+  surface: '[data-morpheus-org="example-org"][data-morpheus-surface="public"]',
+  dark: { media: { prefersColorScheme: "dark" as const } },
+  reducedMotion: { selector: '[data-morpheus-motion="reduced"]' },
+}
+const css = toCssText(toCssVariables(resolution), scope)
+assert.match(css, /@media \(prefers-reduced-motion: reduce\)/)
+
+const markup = renderToStaticMarkup(createElement(MorpheusSurface, {
+  resolution,
+  theme: "system",
+  motion: "full",
+}, createElement("span", null, "content")))
+assert.match(markup, />content</)
+assert.doesNotMatch(markup, /style=|--morpheus-duration|200ms/)
+console.log(`react example: server markup without inline styles and ${css.length}-character stylesheet`)
+```
+
+Balance is measured on the pinned Node 26.15.1 runtime with esbuild ESM minified and gzip -9, as in the CI workflow; check the report printed by `pnpm test:bundle`.
 
 ## Astro
 

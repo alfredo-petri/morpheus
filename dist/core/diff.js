@@ -43,14 +43,16 @@ function walk(before, after, path, emit) {
         const left = before;
         const right = after;
         for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
-            const inLeft = Object.hasOwn(left, key);
-            const inRight = Object.hasOwn(right, key);
-            if (inLeft && inRight)
-                walk(left[key], right[key], [...path, key], emit);
-            else if (inLeft)
-                emit([...path, key], "removed", left[key]);
+            const leftValue = Object.hasOwn(left, key) ? left[key] : undefined;
+            const rightValue = Object.hasOwn(right, key) ? right[key] : undefined;
+            if (leftValue === undefined && rightValue === undefined)
+                continue;
+            if (leftValue !== undefined && rightValue !== undefined)
+                walk(leftValue, rightValue, [...path, key], emit);
+            else if (leftValue !== undefined)
+                emit([...path, key], "removed", leftValue);
             else
-                emit([...path, key], "added", undefined, right[key]);
+                emit([...path, key], "added", undefined, rightValue);
         }
         return;
     }

@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
@@ -40,7 +40,7 @@ jobs:
         run: pnpm test:postgres
       - name: Build matches the committed dist/ and the version is pending or prepared
         run: pnpm release:check origin/main
-      - name: Install by Git tag in a clean 0.8.0 consumer without React, check ./mcp, designSkill, SDK 2.6.0/2.5.0, every example and reinstall from its lockfile
+      - name: Install by Git tag in a clean 0.8.1 consumer without React, check ./mcp, designSkill, SDK 2.6.0/2.5.0, every example and reinstall from its lockfile
         run: pnpm release:rehearse
 
   browser:
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
@@ -59,6 +59,9 @@ jobs:
       - name: Install Chromium pinned by the fixture lockfile
         working-directory: fixtures/rendering
         run: pnpm exec playwright install --with-deps chromium
+      - name: Type-check the rendering fixture
+        working-directory: fixtures/rendering
+        run: pnpm exec tsc -p .
       - name: Rendering fixture in Chromium (Tailwind, Astro, React, axe WCAG 2.2)
         working-directory: fixtures/rendering
         run: pnpm test
@@ -71,7 +74,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
@@ -81,6 +84,9 @@ jobs:
       - name: Install Chromium, Firefox and WebKit pinned by the fixture lockfile
         working-directory: fixtures/rendering
         run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Type-check the rendering fixture
+        working-directory: fixtures/rendering
+        run: pnpm exec tsc -p .
       - name: Rendering fixture in every supported browser
         working-directory: fixtures/rendering
         run: pnpm test:all-browsers
@@ -96,7 +102,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
-          node-version: 26
+          node-version-file: .node-version
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile

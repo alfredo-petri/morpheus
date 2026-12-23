@@ -41,8 +41,8 @@ function invert(matrix) {
     const result = rows.map(row => row.slice(3, 6));
     return result;
 }
-const LMS_FROM_LINEAR_SRGB = invert(LINEAR_SRGB_FROM_LMS);
-const LAB_FROM_LMS = invert(LMS_FROM_LAB);
+const LMS_FROM_LINEAR_SRGB = /* @__PURE__ */ invert(LINEAR_SRGB_FROM_LMS);
+const LAB_FROM_LMS = /* @__PURE__ */ invert(LMS_FROM_LAB);
 function oklchToLinearSrgb({ l, c, h }) {
     const radians = (h * Math.PI) / 180;
     const a = c * Math.cos(radians);

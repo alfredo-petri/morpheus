@@ -368,9 +368,9 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
     const now = telemetryTime()
     if (!telemetry || since === null || now === null) return
     try {
-      telemetry(deepFreeze({ command, ...event, durationMs: Math.max(0, now - since) }))
+      void Promise.resolve(telemetry(deepFreeze({ command, ...event, durationMs: Math.max(0, now - since) }))).catch(() => {})
     } catch {
-      // Telemetry is best effort.
+      // Telemetry is best effort, including rejected promises.
     }
   }
 
@@ -431,9 +431,9 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       // Closing clears the subscriptions, so nobody else hears about a session a listener closed.
       if (!subscriptions.has(subscription)) continue
       try {
-        subscription.listener(event)
+        void Promise.resolve(subscription.listener(event)).catch(() => {})
       } catch {
-        // A host listener failure must not break the queue.
+        // A host listener failure, including a rejected promise, must not break the queue.
       }
     }
   }
@@ -812,10 +812,17 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
     return enqueue(name, expired, () => runLeave(request, closes))
   }
 
-  /** Resolves the next preferences; the current snapshot is kept when nothing changes. */
+  /** Resolves the next preferences; only equal inputs keep the same snapshot and diagnostics without notifying. */
   function nextPreferences(next: Partial<Omit<PreferenceState, "resolved">>): Completion<PreferencesResult> {
     const merged = { ...preferences, ...next }
     const { user, systemReducedMotion, inheritedTheme } = merged
+    const unchanged = sameData(
+      { user, systemReducedMotion, inheritedTheme },
+      { user: preferences.user, systemReducedMotion: preferences.systemReducedMotion, inheritedTheme: preferences.inheritedTheme },
+    )
+    if (unchanged) {
+      return { value: deepFreeze({ ok: true, value: preferences.resolved, diagnostics: preferences.resolved.diagnostics }) }
+    }
     const result = resolveEditorPreferences({ ...opened.preferenceSources, user, systemReducedMotion, inheritedTheme })
     if (!result.ok) return { value: result }
     const resolved = sameData(result.value, preferences.resolved) ? preferences.resolved : result.value

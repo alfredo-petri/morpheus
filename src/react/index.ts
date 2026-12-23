@@ -2,8 +2,8 @@ import * as React from "react"
 import type { HTMLAttributes, ReactNode, RefObject } from "react"
 import type { DesignResolution, ResolvedSection } from "../core/types.ts"
 import { surfaceAttributes } from "../internal/css-attributes.ts"
-import { applyCssVariables, cssVariablesFor } from "../internal/css-variables.ts"
-import type { CssVariables, StyleTarget } from "../internal/css-variables.ts"
+import { cssVariablesFor } from "../internal/css-variables.ts"
+import type { CssVariables } from "../internal/css-variables.ts"
 
 export type MorpheusTheme = "light" | "dark" | "system" | "inherit"
 export type MorpheusMotion = "full" | "reduced" | "system"
@@ -28,20 +28,19 @@ const DARK = "(prefers-color-scheme: dark)"
 const REDUCED = "(prefers-reduced-motion: reduce)"
 const useLayout = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect
 
-function matchMedia(query: string): MediaQueryList | null | undefined {
-  return globalThis.matchMedia?.(query) ?? globalThis.window?.matchMedia?.(query)
-}
+const matchMedia = (query: string): MediaQueryList | null | undefined =>
+  (globalThis.matchMedia ?? globalThis.window?.matchMedia)?.(query)
 
-/** Browsers get media values synchronously; SSR and the first markup write no full duration. */
+/** Browsers get media values synchronously; SSR writes no inline variable map. */
 function useMedia(query: string): boolean | undefined {
   const [matches, setMatches] = React.useState(() => matchMedia(query)?.matches)
   useLayout(() => {
-    const media = matchMedia(query)
-    if (!media) return
-    const update = () => setMatches(media.matches)
+    const list = matchMedia(query)
+    if (!list) return
+    const update = () => setMatches(list.matches)
     update()
-    media.addEventListener("change", update)
-    return () => media.removeEventListener("change", update)
+    list.addEventListener("change", update)
+    return () => list.removeEventListener("change", update)
   }, [query])
   return matches
 }
@@ -73,30 +72,56 @@ export function MorpheusSurface({
     observer.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true })
     return () => observer.disconnect()
   }, [theme, as])
-  const dark = theme === "dark" || (theme === "system" ? systemDark : theme === "inherit" && inherited)
-  const effectiveTheme: "light" | "dark" = dark ? "dark" : "light"
-  const effectiveMotion: "full" | "reduced" | null = motion === "reduced" || reduced
-    ? "reduced"
-    : reduced === false ? "full" : null
-  const applied = React.useRef<{ v: CssVariables; a: Readonly<Record<string, string>> }>({ v: {}, a: {} })
+  const applied = React.useRef<{
+    e: HTMLElement | null
+    v: CssVariables
+    a: Readonly<Record<string, string>>
+    r?: DesignResolution
+    t?: "light" | "dark"
+    m?: "full" | "reduced" | null
+  }>({ e: null, v: {}, a: {} })
 
+  const clear = (state: typeof applied.current) => {
+    if (!state.e) return
+    for (const name of Object.keys(state.v)) state.e.style.removeProperty(name)
+    for (const name of Object.keys(state.a)) state.e.removeAttribute(name)
+    state.e = null
+    state.v = {}
+    state.a = {}
+  }
+
+  // No layout cleanup clears variables: that would expose empty variables to children's layout
+  // effects. Stale names are removed while applying the next map; passive cleanup runs after
+  // child layout cleanups on unmount. Theme and motion are resolved at layout time so hydration
+  // and inherit never write a transient light map or full duration.
   useLayout(() => {
     const element = ref.current
     if (!element) return
+    const dark = theme === "dark"
+      || (theme === "system" ? matchMedia(DARK)?.matches === true
+        : theme === "inherit" && element.parentElement?.closest(".dark") != null)
+    const effectiveTheme: "light" | "dark" = dark ? "dark" : "light"
+    const reducedNow = matchMedia(REDUCED)?.matches
+    const effectiveMotion: "full" | "reduced" | null = motion === "reduced" || reducedNow
+      ? "reduced"
+      : reducedNow === false ? "full" : null
+    const state = applied.current
+    if (state.e === element && state.r === resolution && state.t === effectiveTheme && state.m === effectiveMotion) return
     const next = cssVariablesFor(resolution, effectiveTheme, effectiveMotion)
     const attrs = surfaceAttributes(resolution)
-    const style = element.style as unknown as StyleTarget
-    const state = applied.current
-    applyCssVariables(style, next, state.v)
+    if (state.e && state.e !== element) clear(state)
+    for (const name of Object.keys(state.v)) if (!Object.hasOwn(next, name)) element.style.removeProperty(name)
+    for (const name of Object.keys(next)) element.style.setProperty(name, next[name as `--morpheus-${string}`]!)
     state.v = next
-    for (const name in state.a) element.removeAttribute(name)
-    for (const name in attrs) element.setAttribute(name, attrs[name as `data-morpheus-${string}`]!)
+    for (const name of Object.keys(state.a)) element.removeAttribute(name)
+    for (const name of Object.keys(attrs)) element.setAttribute(name, attrs[name as `data-morpheus-${string}`]!)
     state.a = attrs
-    return () => {
-      applyCssVariables(style, {}, state.v)
-      for (const name in state.a) element.removeAttribute(name)
-    }
-  }, [resolution, effectiveTheme, effectiveMotion, as])
+    state.e = element
+    state.r = resolution
+    state.t = effectiveTheme
+    state.m = effectiveMotion
+  }, [resolution, theme, motion, as, systemDark, reduced, inherited])
+  React.useEffect(() => () => clear(applied.current), [])
 
   return React.createElement(Context.Provider, { value: { resolution, theme, motion } },
     React.createElement(as, { ...rest, ref } as HTMLAttributes<HTMLElement> & { ref: RefObject<HTMLElement | null> }, children))
@@ -105,7 +130,7 @@ export function MorpheusSurface({
 /** Resolution and requested theme/motion of the enclosing surface. */
 export function useMorpheus(): MorpheusContextValue {
   const value = React.useContext(Context)
-  if (!value) throw Error()
+  if (!value) throw Error("useMorpheus requires MorpheusSurface")
   return value
 }
 
@@ -113,6 +138,6 @@ export function useMorpheus(): MorpheusContextValue {
 export function useSectionVariant(sectionId: string): ResolvedSection {
   const { resolution } = useMorpheus()
   const section = resolution.sections.find(candidate => candidate.id === sectionId)
-  if (!section) throw Error()
+  if (!section) throw Error("useSectionVariant: not found")
   return section
 }

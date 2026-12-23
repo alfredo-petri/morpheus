@@ -259,9 +259,9 @@ const DEFAULT_VALUES = {
 };
 /**
  * Pure preference resolver: guarantees first, then host, organization and user. Invalid
- * organization and user layers are discarded whole with a diagnostic, except for locked user keys,
- * which are ignored one by one; an invalid host layer rejects the resolution. No DOM, storage or
- * matchMedia.
+ * organization and user layers are discarded whole with a diagnostic, except for locked keys in
+ * either layer, which are ignored one by one with a diagnostic; an invalid host layer rejects the
+ * resolution. No DOM, storage or matchMedia.
  */
 export function resolveEditorPreferences(input) {
     const hostRaw = input.host;
@@ -315,10 +315,8 @@ export function resolveEditorPreferences(input) {
             rawValues[key] = hostValues[key];
     }
     const applyLayer = (raw, layer) => {
-        const result = layer === "organization"
-            ? parseLayer(raw, layer, ORGANIZATION_KEYS, locked)
-            // Stored user layers hold every key, so a lock added later must not discard the others.
-            : parseLayer(raw, layer, USER_KEYS, locked, option => diagnostics.push({ code: "editor.preferences-invalid", layer, option, reason: { layer, issue: "locked" } }));
+        // A lock added later ignores only the locked key, keeping the other choices of the layer.
+        const result = parseLayer(raw, layer, layer === "organization" ? ORGANIZATION_KEYS : USER_KEYS, locked, option => diagnostics.push({ code: "editor.preferences-invalid", layer, option, reason: { layer, issue: "locked" } }));
         if (!result.ok) {
             diagnostics.push({
                 code: "editor.preferences-invalid",

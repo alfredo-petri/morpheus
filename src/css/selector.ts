@@ -23,7 +23,7 @@ function isStart(character: string | undefined): boolean {
     || character === "[" || character === ":" || TYPE_START.test(character))
 }
 
-function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1): string {
+function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1, rootStartsType = false): string {
   if (typeof selector !== "string") fail()
   const text = selector
   let position = 0
@@ -104,7 +104,7 @@ function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1): stri
       const character = current()
       if (character === undefined) break
       if (character === "&") {
-        if (simple) fail()
+        if (simple || (rootStartsType && count > 0)) fail()
         seenAmpersands++
         position++
       } else if (character === "." || character === "#") {
@@ -116,7 +116,7 @@ function parseWith(selector: unknown, simple: boolean, ampersands?: 0 | 1): stri
       } else if (character === ":") {
         parsePseudo()
       } else if (TYPE_START.test(character)) {
-        if (simple) fail()
+        if (simple || count > 0) fail()
         parseType()
       } else {
         break
@@ -168,8 +168,8 @@ export function parseSurfaceSelector(selector: unknown): string {
   return parseWith(selector, false, 0)
 }
 
-export function parseDarkSelector(selector: unknown): string {
-  return parseWith(selector, false, 1)
+export function parseDarkSelector(selector: unknown, rootStartsType = false): string {
+  return parseWith(selector, false, 1, rootStartsType)
 }
 
 export function parseSimpleSelector(selector: unknown): string {

@@ -36,8 +36,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function normalizeDark(dark: unknown): NormalizedDark {
-  if (typeof dark === "string") return { selector: parseDarkSelector(dark), media: false }
+function normalizeDark(dark: unknown, rootStartsType: boolean): NormalizedDark {
+  if (typeof dark === "string") return { selector: parseDarkSelector(dark, rootStartsType), media: false }
   if (!isPlainObject(dark)) throw new TypeError("Invalid dark scope")
   for (const key of Object.keys(dark)) {
     if (key !== "selector" && key !== "media") throw new TypeError("Invalid dark scope")
@@ -48,7 +48,7 @@ function normalizeDark(dark: unknown): NormalizedDark {
     throw new TypeError("Invalid dark scope")
   }
   let selector: string | undefined
-  if (selectorValue !== undefined) selector = parseDarkSelector(selectorValue)
+  if (selectorValue !== undefined) selector = parseDarkSelector(selectorValue, rootStartsType)
   let media = false
   if (mediaValue !== undefined) {
     if (!isPlainObject(mediaValue) || Object.keys(mediaValue).length !== 1
@@ -90,9 +90,10 @@ function normalizeScope(scope: unknown): {
   }
   if (!("surface" in scope)) throw new TypeError("Invalid scope")
   if (!("dark" in scope)) throw new TypeError("Invalid scope")
+  const surface = parseSurfaceSelector(scope.surface)
   return {
-    surface: parseSurfaceSelector(scope.surface),
-    dark: normalizeDark(scope.dark),
+    surface,
+    dark: normalizeDark(scope.dark, /^[a-z]/.test(surface)),
     reducedMotion: normalizeReduced(scope.reducedMotion),
   }
 }
