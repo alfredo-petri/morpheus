@@ -278,10 +278,10 @@ export async function createEditorSession(ports) {
         if (!telemetry || since === null || now === null)
             return;
         try {
-            telemetry(deepFreeze({ command, ...event, durationMs: Math.max(0, now - since) }));
+            void Promise.resolve(telemetry(deepFreeze({ command, ...event, durationMs: Math.max(0, now - since) }))).catch(() => { });
         }
         catch {
-            // Telemetry is best effort.
+            // Telemetry is best effort, including rejected promises.
         }
     }
     function enqueue(name, expired, run) {
@@ -347,10 +347,10 @@ export async function createEditorSession(ports) {
             if (!subscriptions.has(subscription))
                 continue;
             try {
-                subscription.listener(event);
+                void Promise.resolve(subscription.listener(event)).catch(() => { });
             }
             catch {
-                // A host listener failure must not break the queue.
+                // A host listener failure, including a rejected promise, must not break the queue.
             }
         }
     }

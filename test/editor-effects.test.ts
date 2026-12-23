@@ -609,3 +609,28 @@ describe("a new lock keeps the stored user preferences", () => {
     expect(await session.updatePreferences({ historyDepth: 5 })).toMatchObject({ ok: false, error: { code: "editor.preferences-invalid", option: "historyDepth" } })
   })
 })
+
+describe("rejected promises from host callbacks", () => {
+  it("absorbs rejected promises returned by telemetry and subscribe listeners", async () => {
+    const rejections: unknown[] = []
+    const onRejection = (reason: unknown) => { rejections.push(reason) }
+    process.on("unhandledRejection", onRejection)
+    try {
+      const telemetry = async (): Promise<void> => { throw new Error("telemetry-rejection-secret") }
+      const listener = async (): Promise<void> => { throw new Error("listener-rejection-secret") }
+      const { session } = await makeEditor({
+        repository: await seedDraft(),
+        telemetry: telemetry as unknown as (event: unknown) => void,
+      })
+      session.subscribe(listener as unknown as () => void)
+      expect(await session.execute("design.setControl", { control: "readingWidth", value: 70 })).toMatchObject({ ok: true })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(rejections).toEqual([])
+      expect(await session.execute("design.save", {})).toMatchObject({ ok: true })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(rejections).toEqual([])
+    } finally {
+      process.off("unhandledRejection", onRejection)
+    }
+  })
+})
