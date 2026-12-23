@@ -158,6 +158,8 @@ const session = await createEditorSession({
   publication, policy, clock, context, actor: "editor", sessionId: "tab-1", capabilities, manifest: referenceManifest, initialConfig: config,
   tools: { enabled: DESIGN_TOOL_NAMES.filter(name => name !== "design_state"), sensitive: { publish: true, presetReplace: true, restoreReplace: true, migrationLosses: true } },
 })
+const saved = await session.execute("design.save", {})
+assert.equal(saved.ok, true)
 const files: Record<string, string> = {}
 const catalog = await SkillsExtension.load(memorySkillFiles(files), { strict: true })
 const Ctor = McpServer as unknown as new (info: { name: string; version: string }, options?: { extensions?: unknown[] }) => McpServer
