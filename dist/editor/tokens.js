@@ -141,10 +141,6 @@ export function createTokenAuthority() {
     return {
         async create(mode, binding, ttlMs, clock) {
             const now = clock.now().getTime();
-            // Retain consumed/expired records until after their expiry; prune only past records using the session clock.
-            for (const [key, record] of records)
-                if (now > record.expiresAt)
-                    records.delete(key);
             const jti = randomToken(18);
             const expiresAt = now + ttlMs;
             if (mode.mode === "session") {
@@ -183,20 +179,14 @@ export function createTokenAuthority() {
                 return { ok: false, failure: "stale" };
             if (payload.b !== binding)
                 return { ok: false, failure: "stale" };
-            if (now >= payload.e)
-                return { ok: false, failure: "expired" };
-            let consumed;
-            try {
-                consumed = await mode.store.consume(payload.jti, { expiresAt: new Date(payload.e), now: new Date(now) });
-            }
-            catch {
-                return { ok: false, failure: "reused" };
-            }
+            const consumed = await mode.store.consume(payload.jti, { expiresAt: new Date(payload.e), now: new Date(now) });
             if (!consumed) {
                 if (now >= payload.e)
                     return { ok: false, failure: "expired" };
                 return { ok: false, failure: "reused" };
             }
+            if (now >= payload.e)
+                return { ok: false, failure: "expired" };
             return { ok: true };
         },
     };

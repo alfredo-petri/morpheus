@@ -693,8 +693,9 @@ export async function createEditorSession(ports) {
         if ((command === "design.save" || command === "design.publish") && config !== null && Array.isArray(resolution)) {
             return finish(commandFailure(command, "editor.config-invalid", resolution[0]?.reason ?? {}, { errors: resolution }));
         }
-        // Unsaved-changes guards happen without reading or writing.
-        if (command === "design.publish" && dirtyNow()) {
+        // Unsaved-changes guards happen without reading or writing. A publish carrying a
+        // confirmation token must reach token validation so a local edit reports confirmation-stale.
+        if (command === "design.publish" && dirtyNow() && envelope.confirmation === undefined) {
             return finish(commandFailure(command, "editor.unsaved-changes", { draftVersion: draftDesc?.draftVersion ?? null }));
         }
         if (discardCommands.has(command) && dirtyNow() && envelope.discard !== true) {

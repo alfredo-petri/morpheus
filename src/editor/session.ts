@@ -766,8 +766,9 @@ export async function createEditorSession(ports: EditorSessionPorts): Promise<Ed
       return finish(commandFailure(command, "editor.config-invalid", resolution[0]?.reason ?? {}, { errors: resolution as readonly DesignError[] }))
     }
 
-    // Unsaved-changes guards happen without reading or writing.
-    if (command === "design.publish" && dirtyNow()) {
+    // Unsaved-changes guards happen without reading or writing. A publish carrying a
+    // confirmation token must reach token validation so a local edit reports confirmation-stale.
+    if (command === "design.publish" && dirtyNow() && envelope.confirmation === undefined) {
       return finish(commandFailure(command, "editor.unsaved-changes", { draftVersion: draftDesc?.draftVersion ?? null }))
     }
     if (discardCommands.has(command) && dirtyNow() && envelope.discard !== true) {
