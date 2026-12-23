@@ -36,10 +36,10 @@ export function cssVariablesFor(
     variables[`--morpheus-color-${role.replace(/[A-Z]/g, "-$&").toLowerCase()}`] = colors[role].$value.hex
   }
   if (motion !== null) variables["--morpheus-duration"] = motion === "reduced" ? "0ms" : `${tokens.duration.$value.value}ms`
-  for (const step in tokens.space) {
+  for (const step of Object.keys(tokens.space)) {
     variables[`--morpheus-space-${step}`] = `${tokens.space[step as keyof typeof tokens.space]!.$value.value}px`
   }
-  for (const id in resolution.controls) {
+  for (const id of Object.keys(resolution.controls)) {
     const control = resolution.controls[id]!
     if (control.kind !== "range") continue
     const name = controlProperty(id)
@@ -63,6 +63,6 @@ export function buildCssVariables(resolution: DesignResolution): CssVariableSets
 
 /** Replace the variables of one surface: set `next` and remove names only `previous` had. */
 export function applyCssVariables(target: StyleTarget, next: CssVariables, previous: CssVariables = {}): void {
-  for (const name of Object.keys(previous)) if (!(name in next)) target.removeProperty(name)
+  for (const name of Object.keys(previous)) if (!Object.hasOwn(next, name)) target.removeProperty(name)
   for (const name of Object.keys(next)) target.setProperty(name, next[name as `--morpheus-${string}`]!)
 }

@@ -101,6 +101,33 @@ function surfaceOf(container: HTMLElement): HTMLElement {
   return element
 }
 
+function spyStyleWrites() {
+  const proto = Object.getPrototypeOf(document.createElement("div").style) as CSSStyleDeclaration
+  const original = proto.setProperty
+  const calls: [string, string][] = []
+  proto.setProperty = function (this: CSSStyleDeclaration, name: string, value: string | null, priority?: string) {
+    if (name.startsWith("--morpheus-")) calls.push([name, value ?? ""])
+    return original.call(this, name, value, priority)
+  }
+  return {
+    calls,
+    restore() { proto.setProperty = original },
+  }
+}
+
+function LayoutProbe({ dark = false, onLayout, children }: {
+  dark?: boolean
+  onLayout: (element: HTMLElement) => void
+  children?: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const surface = ref.current?.firstElementChild
+    if (surface instanceof HTMLElement) onLayout(surface)
+  })
+  return createElement("div", { ref, className: dark ? "dark" : undefined }, children)
+}
+
 describe("MorpheusSurface", () => {
   it("applies variables and surface attributes, swaps without stale names and cleans up on unmount", () => {
     installMedia({ [REDUCED]: false, [DARK]: false })
@@ -535,4 +562,105 @@ describe("MorpheusSurface", () => {
       else delete windowRecord.matchMedia
     }
   })
+
+  it("resolves inherit under a dark ancestor before the parent layout effect and never writes light or full duration", () => {
+    const lightBg = editorial.tokens.color.light.background.$value.hex
+    const darkBg = editorial.tokens.color.dark.background.$value.hex
+    for (const strict of [false, true]) {
+      const media = installMedia({ [DARK]: false, [REDUCED]: true })
+      const spy = spyStyleWrites()
+      const seen: { background: string; duration: string }[] = []
+      const tree = createElement(LayoutProbe, {
+        dark: true,
+        onLayout: element => {
+          seen.push({
+            background: element.style.getPropertyValue("--morpheus-color-background"),
+            duration: element.style.getPropertyValue("--morpheus-duration"),
+          })
+        },
+      }, createElement(MorpheusSurface, { id: "inherit-surface", resolution: editorial, theme: "inherit", motion: "full" },
+        createElement("span", null, "content")))
+      const view = render(strict ? createElement(StrictMode, null, tree) : tree)
+      try {
+        expect(seen.length, `strict=${strict}`).toBeGreaterThan(0)
+        for (const entry of seen) {
+          expect(entry.background, `strict=${strict}`).not.toBe(lightBg)
+          expect([darkBg, ""]).toContain(entry.background)
+          expect(entry.duration, `strict=${strict}`).not.toBe("200ms")
+          expect(["0ms", ""]).toContain(entry.duration)
+        }
+        expect(spy.calls.some(([name, value]) => name === "--morpheus-color-background" && value === lightBg)).toBe(false)
+        expect(spy.calls.some(([name, value]) => name === "--morpheus-duration" && value === "200ms")).toBe(false)
+        const surface = view.container.querySelector<HTMLElement>("#inherit-surface")!
+        expect(surface.style.getPropertyValue("--morpheus-color-background")).toBe(darkBg)
+        expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+        expect(surface.getAttribute("data-morpheus-pattern")).toBe("editorial")
+      } finally {
+        spy.restore()
+        view.unmount()
+        cleanup()
+        media.restore()
+      }
+    }
+  })
+
+  it("never writes a full duration before resolving a media preference that changes between render and subscription", () => {
+    const lightBg = editorial.tokens.color.light.background.$value.hex
+    const darkBg = editorial.tokens.color.dark.background.$value.hex
+    for (const strict of [false, true]) {
+      const media = installMedia({ [DARK]: false, [REDUCED]: false }, { [DARK]: true, [REDUCED]: true })
+      const spy = spyStyleWrites()
+      const seen: { background: string; duration: string }[] = []
+      const tree = createElement(LayoutProbe, {
+        onLayout: element => {
+          seen.push({
+            background: element.style.getPropertyValue("--morpheus-color-background"),
+            duration: element.style.getPropertyValue("--morpheus-duration"),
+          })
+        },
+      }, createElement(MorpheusSurface, { id: "system-surface", resolution: editorial, theme: "system", motion: "full" },
+        createElement("span", null, "content")))
+      const view = render(strict ? createElement(StrictMode, null, tree) : tree)
+      try {
+        expect(seen.length, `strict=${strict}`).toBeGreaterThan(0)
+        for (const entry of seen) {
+          expect(entry.background, `strict=${strict}`).not.toBe(lightBg)
+          expect([darkBg, ""]).toContain(entry.background)
+          expect(entry.duration, `strict=${strict}`).not.toBe("200ms")
+          expect(["0ms", ""]).toContain(entry.duration)
+        }
+        expect(spy.calls.some(([name, value]) => name === "--morpheus-color-background" && value === lightBg)).toBe(false)
+        expect(spy.calls.some(([name, value]) => name === "--morpheus-duration" && value === "200ms")).toBe(false)
+        const surface = view.container.querySelector<HTMLElement>("#system-surface")!
+        expect(surface.style.getPropertyValue("--morpheus-color-background")).toBe(darkBg)
+        expect(surface.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
+      } finally {
+        spy.restore()
+        view.unmount()
+        cleanup()
+        media.restore()
+      }
+    }
+  })
+
+  it("ignores inherited properties when applying variables and surface attributes", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const variable = "--morpheus-inherited"
+    const attribute = "data-morpheus-inherited"
+    Object.defineProperty(Object.prototype, variable, { value: "#000000", enumerable: true, writable: true, configurable: true })
+    Object.defineProperty(Object.prototype, attribute, { value: "leak", enumerable: true, writable: true, configurable: true })
+    const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" },
+      createElement("span", null, "content")))
+    try {
+      const surface = surfaceOf(view.container)
+      expect(surface.style.getPropertyValue(variable)).toBe("")
+      expect(surface.hasAttribute(attribute)).toBe(false)
+      expect(surface.getAttribute("data-morpheus-pattern")).toBe("editorial")
+    } finally {
+      view.unmount()
+      delete (Object.prototype as unknown as Record<string, unknown>)[variable]
+      delete (Object.prototype as unknown as Record<string, unknown>)[attribute]
+    }
+  })
+
 })

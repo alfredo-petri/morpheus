@@ -5,6 +5,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { COMPAT_TAG_MESSAGE, hasCompatTag, writeCompatDist } from "../../test/compat-old.ts"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const requested = process.argv.slice(2).find(arg => arg === "18" || arg === "19")
@@ -15,9 +16,10 @@ const pkg: { version: string } = JSON.parse(readFileSync(join(root, "package.jso
 if (!existsSync(join(root, "dist/react/index.js"))) {
   throw new Error("Build dist/ first (pnpm build) before running the React matrix")
 }
+if (!hasCompatTag(root)) throw new Error(COMPAT_TAG_MESSAGE)
 
-function run(cwd: string, command: string, args: string[]): string {
-  return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "true" } })
+function run(cwd: string, command: string, args: string[], extraEnv: Record<string, string> = {}): string {
+  return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "true", ...extraEnv } })
 }
 
 for (const major of versions) {
@@ -32,8 +34,10 @@ for (const major of versions) {
     copyFileSync(join(root, "test/react.test.ts"), join(work, "test/react.test.ts"))
     copyFileSync(join(root, "test/react-ssr.test.ts"), join(work, "test/react-ssr.test.ts"))
     copyFileSync(join(root, "test/react-hydration.test.ts"), join(work, "test/react-hydration.test.ts"))
+    copyFileSync(join(root, "test/compat-old.ts"), join(work, "test/compat-old.ts"))
+    copyFileSync(join(root, "test/compat-react.test.ts"), join(work, "test/compat-react.test.ts"))
     copyFileSync(join(root, "test/fixtures.ts"), join(work, "test/fixtures.ts"))
-    const testFiles = ["test/react.test.ts", "test/react-ssr.test.ts", "test/react-hydration.test.ts"]
+    const testFiles = ["test/react.test.ts", "test/react-ssr.test.ts", "test/react-hydration.test.ts", "test/compat-react.test.ts"]
     if (major === "19") {
       copyFileSync(join(root, "test/react-activity.test.ts"), join(work, "test/react-activity.test.ts"))
       testFiles.push("test/react-activity.test.ts")
@@ -55,7 +59,9 @@ for (const major of versions) {
     if (reactVersion !== react || reactDomVersion !== react) {
       throw new Error(`React ${major} consumer resolved react ${reactVersion} / react-dom ${reactDomVersion}`)
     }
-    run(work, process.execPath, [join(work, "node_modules/vitest/vitest.mjs"), "run", ...testFiles])
+    const compatOld = join(work, "compat-old")
+    writeCompatDist(compatOld, work)
+    run(work, process.execPath, [join(work, "node_modules/vitest/vitest.mjs"), "run", ...testFiles], { MORPHEUS_COMPAT_OLD_DIST: compatOld })
     run(work, process.execPath, [join(work, "node_modules/typescript/bin/tsc"), "-p", "."])
     console.log(`React ${react}: component suite and types passed against @alfredo-petri/morpheus@${pkg.version} dist`)
   } finally {

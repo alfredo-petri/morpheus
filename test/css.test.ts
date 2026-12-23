@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { DesignResolution, DesignResult } from "../src/core/index.ts"
 import { referenceManifest, resolveDesign } from "../src/core/index.ts"
 import type { CssVariables, StyleTarget } from "../src/css/index.ts"
-import { applyCssVariables, toCssVariables } from "../src/css/index.ts"
+import { applyCssVariables, surfaceAttributes, toCssVariables } from "../src/css/index.ts"
 import { deepFreeze, input, profiles, withActive } from "./fixtures.ts"
 
 function ok(result: DesignResult): DesignResolution {
@@ -82,6 +82,56 @@ describe("variable maps", () => {
     })
     const resolution = ok(resolveDesign(input(profiles, { manifest })))
     expect(toCssVariables(resolution).light.full["--morpheus-control-offset"]).toBe("-2px")
+  })
+
+
+  it("reads only own variables, controls and spacing steps", () => {
+    const source = structuredClone(editorial) as unknown as {
+      tokens: { space: Record<string, unknown> }
+      controls: Record<string, unknown>
+    }
+    const inheritedSpace = Object.create({ inherited: { $value: { value: 77, unit: "px" } } }) as Record<string, unknown>
+    Object.assign(inheritedSpace, source.tokens.space)
+    source.tokens.space = inheritedSpace
+    const inheritedControls = Object.create({
+      inheritedRule: { kind: "range", value: 9, unit: "px" },
+      inheritedChoice: { kind: "choice", value: "x" },
+    }) as Record<string, unknown>
+    Object.assign(inheritedControls, source.controls)
+    source.controls = inheritedControls
+    const resolution = source as unknown as DesignResolution
+    const sets = toCssVariables(resolution)
+    const names = Object.keys(sets.light.full)
+    expect(names).not.toContain("--morpheus-space-inherited")
+    expect(names).not.toContain("--morpheus-control-inherited-rule")
+    expect(sets.light.full["--morpheus-space-m"]).toBe("16px")
+
+    const attributes = surfaceAttributes(resolution)
+    expect(attributes).not.toHaveProperty("data-morpheus-control-inherited-rule")
+    expect(attributes).not.toHaveProperty("data-morpheus-control-inherited-choice")
+  })
+
+  it("removes stale variables even when the next map inherits that name", () => {
+    const target = new Surface()
+    const stale = { "--morpheus-radius": "6px" } as CssVariables
+    target.setProperty("--morpheus-radius", "6px")
+    const next = Object.create({ "--morpheus-radius": "12px" }) as CssVariables
+    applyCssVariables(target, next, stale)
+    expect(target.properties.has("--morpheus-radius")).toBe(false)
+    expect(target.snapshot()).toEqual({})
+    expect(() => applyCssVariables(new Surface(), Object.assign(Object.create({ "--morpheus-ok": "1px" }), {}), {})).not.toThrow()
+  })
+
+  it("does not let inherited attribute names collide with choice attribute names", () => {
+    const key = "data-morpheus-control-motion"
+    Object.defineProperty(Object.prototype, key, { value: "leak", enumerable: false, writable: true, configurable: true })
+    try {
+      const attributes = surfaceAttributes(editorial)
+      expect(attributes["data-morpheus-control-motion"]).toBe("subtle")
+      expect(attributes["data-morpheus-pattern"]).toBe("editorial")
+    } finally {
+      delete (Object.prototype as unknown as Record<string, unknown>)[key]
+    }
   })
 
   it("rejects the former prefix so no alias survives the rename", () => {

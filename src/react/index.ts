@@ -31,17 +31,18 @@ const useLayout = typeof window === "undefined" ? React.useEffect : React.useLay
 const matchMedia = (query: string): MediaQueryList | null | undefined =>
   (globalThis.matchMedia ?? globalThis.window?.matchMedia)?.(query)
 
-/** Browsers get media values synchronously; SSR and the first markup write no full duration. */
+/** Browsers get media values synchronously; SSR writes no inline variable map. */
 function useMedia(query: string): boolean | undefined {
-  const media = matchMedia(query)
-  return React.useSyncExternalStore(
-    (change) => {
-      media?.addEventListener("change", change)
-      return () => media?.removeEventListener("change", change)
-    },
-    () => media?.matches,
-    () => undefined,
-  )
+  const [matches, setMatches] = React.useState(() => matchMedia(query)?.matches)
+  useLayout(() => {
+    const list = matchMedia(query)
+    if (!list) return
+    const update = () => setMatches(list.matches)
+    update()
+    list.addEventListener("change", update)
+    return () => list.removeEventListener("change", update)
+  }, [query])
+  return matches
 }
 
 /**
@@ -60,53 +61,66 @@ export function MorpheusSurface({
   const ref = React.useRef<HTMLElement | null>(null)
   const systemDark = useMedia(DARK)
   const reduced = useMedia(REDUCED)
-  const inherited = React.useSyncExternalStore(
-    (change) => {
-      const element = ref.current
-      if (theme !== "inherit" || !element) return () => {}
-      const observer = new MutationObserver(change)
-      observer.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true })
-      change()
-      return () => observer.disconnect()
-    },
-    () => theme === "inherit" && ref.current?.parentElement?.closest(".dark") != null,
-    () => false,
-  )
-  const dark = theme === "dark" || (theme === "system" ? systemDark : inherited)
-  const effectiveTheme: "light" | "dark" = dark ? "dark" : "light"
-  const effectiveMotion: "full" | "reduced" | null = motion === "reduced" || reduced
-    ? "reduced"
-    : reduced === false ? "full" : null
+  const [inherited, setInherited] = React.useState(false)
+  useLayout(() => {
+    if (theme !== "inherit") return
+    const element = ref.current
+    if (!element) return
+    const update = () => setInherited(element.parentElement?.closest(".dark") != null)
+    update()
+    const observer = new MutationObserver(update)
+    observer.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true })
+    return () => observer.disconnect()
+  }, [theme, as])
   const applied = React.useRef<{
     e: HTMLElement | null
     v: CssVariables
     a: Readonly<Record<string, string>>
+    r?: DesignResolution
+    t?: "light" | "dark"
+    m?: "full" | "reduced" | null
   }>({ e: null, v: {}, a: {} })
 
   const clear = (state: typeof applied.current) => {
     if (!state.e) return
-    for (const name in state.v) state.e.style.removeProperty(name)
-    for (const name in state.a) state.e.removeAttribute(name)
+    for (const name of Object.keys(state.v)) state.e.style.removeProperty(name)
+    for (const name of Object.keys(state.a)) state.e.removeAttribute(name)
+    state.e = null
+    state.v = {}
+    state.a = {}
   }
 
   // No layout cleanup clears variables: that would expose empty variables to children's layout
   // effects. Stale names are removed while applying the next map; passive cleanup runs after
-  // child layout cleanups on unmount.
+  // child layout cleanups on unmount. Theme and motion are resolved at layout time so hydration
+  // and inherit never write a transient light map or full duration.
   useLayout(() => {
     const element = ref.current
     if (!element) return
+    const dark = theme === "dark"
+      || (theme === "system" ? matchMedia(DARK)?.matches === true
+        : theme === "inherit" && element.parentElement?.closest(".dark") != null)
+    const effectiveTheme: "light" | "dark" = dark ? "dark" : "light"
+    const reducedNow = matchMedia(REDUCED)?.matches
+    const effectiveMotion: "full" | "reduced" | null = motion === "reduced" || reducedNow
+      ? "reduced"
+      : reducedNow === false ? "full" : null
     const state = applied.current
-    if (state.e && state.e !== element) clear(state)
+    if (state.e === element && state.r === resolution && state.t === effectiveTheme && state.m === effectiveMotion) return
     const next = cssVariablesFor(resolution, effectiveTheme, effectiveMotion)
     const attrs = surfaceAttributes(resolution)
-    for (const name in state.v) if (!(name in next)) element.style.removeProperty(name)
-    for (const name in next) element.style.setProperty(name, next[name as `--morpheus-${string}`]!)
+    if (state.e && state.e !== element) clear(state)
+    for (const name of Object.keys(state.v)) if (!Object.hasOwn(next, name)) element.style.removeProperty(name)
+    for (const name of Object.keys(next)) element.style.setProperty(name, next[name as `--morpheus-${string}`]!)
     state.v = next
-    for (const name in state.a) element.removeAttribute(name)
-    for (const name in attrs) element.setAttribute(name, attrs[name as `data-morpheus-${string}`]!)
+    for (const name of Object.keys(state.a)) element.removeAttribute(name)
+    for (const name of Object.keys(attrs)) element.setAttribute(name, attrs[name as `data-morpheus-${string}`]!)
     state.a = attrs
     state.e = element
-  }, [resolution, effectiveTheme, effectiveMotion, as])
+    state.r = resolution
+    state.t = effectiveTheme
+    state.m = effectiveMotion
+  }, [resolution, theme, motion, as, systemDark, reduced, inherited])
   React.useEffect(() => () => clear(applied.current), [])
 
   return React.createElement(Context.Provider, { value: { resolution, theme, motion } },

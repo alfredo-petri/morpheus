@@ -13,13 +13,13 @@ function fail(): never {
 export function surfaceAttributes(resolution: DesignResolution): Readonly<Record<`data-morpheus-${string}`, string>> {
   if (!resolution?.pattern || !resolution.controls) fail()
   const attributes: Record<string, string> = { "data-morpheus-pattern": resolution.pattern.id }
-  for (const id in resolution.controls) {
+  for (const id of Object.keys(resolution.controls)) {
     const control = resolution.controls[id]!
     if (control.kind !== "choice") continue
     const property = controlProperty(id)
     if (!property) fail()
     const name = `data-morpheus-control-${property.slice(19)}`
-    if (name in attributes) fail()
+    if (Object.hasOwn(attributes, name)) fail()
     attributes[name] = control.value
   }
   return Object.freeze(attributes) as Readonly<Record<`data-morpheus-${string}`, string>>

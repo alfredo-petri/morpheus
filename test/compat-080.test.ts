@@ -1,10 +1,9 @@
-import { execFileSync } from "node:child_process"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { DesignConfig, DesignManifest, DesignResolution, DesignResult } from "../src/core/index.ts"
+import { compatAvailability, hasCompatTag, prepareCompatDist } from "./compat-old.ts"
 import { capabilities, deepFreeze, input, profiles } from "./fixtures.ts"
 
 type CoreModule = typeof import("../src/core/index.ts")
@@ -22,6 +21,14 @@ interface Modules {
 }
 
 const root = join(import.meta.dirname, "..")
+const providedOldDist = process.env.MORPHEUS_COMPAT_OLD_DIST
+const compatAvailable = compatAvailability({
+  provided: providedOldDist,
+  tagAvailable: Boolean(providedOldDist) || hasCompatTag(),
+  ci: process.env.CI,
+})
+const describeCompat = compatAvailable ? describe : describe.skip
+let prepared: ReturnType<typeof prepareCompatDist> | undefined
 let oldRoot = ""
 let oldModules: Modules
 let newModules: Modules
@@ -41,22 +48,17 @@ async function loadModules(packageRoot: string): Promise<Modules> {
 }
 
 beforeAll(async () => {
-  oldRoot = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "morpheus-compat-"))
-  writeFileSync(join(oldRoot, "package.json"), '{"type":"module"}\n')
-  symlinkSync(join(root, "node_modules"), join(oldRoot, "node_modules"), "dir")
-  const files = execFileSync("git", ["ls-tree", "-r", "--name-only", "v0.8.0", "dist"], { cwd: root, encoding: "utf8" })
-    .split("\n").filter(Boolean)
-  for (const file of files) {
-    const destination = join(oldRoot, file)
-    mkdirSync(dirname(destination), { recursive: true })
-    writeFileSync(destination, execFileSync("git", ["show", `v0.8.0:${file}`], { cwd: root }))
+  if (providedOldDist) oldRoot = providedOldDist
+  else {
+    prepared = prepareCompatDist()
+    oldRoot = prepared.root
   }
   oldModules = await loadModules(oldRoot)
   newModules = await loadModules(root)
 })
 
 afterAll(() => {
-  if (oldRoot) rmSync(oldRoot, { recursive: true, force: true })
+  prepared?.cleanup()
 })
 
 function ok<T extends { readonly ok: boolean }>(result: T): Extract<T, { readonly ok: true }> {
@@ -69,7 +71,7 @@ function resolution(modules: Modules, config: DesignConfig = profiles, manifest:
   return ok(result).value
 }
 
-describe("compatibility with the published 0.8.0 dist", () => {
+describeCompat("compatibility with the published 0.8.0 dist", () => {
   it("keeps CSS variables identical for valid resolutions, including extra color/note fields being ignored", () => {
     const customManifest: DesignManifest = deepFreeze({
       patterns: [{
