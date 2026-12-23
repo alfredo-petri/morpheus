@@ -239,6 +239,19 @@ describe("morpheus:update in the page (C15, C17, T15)", () => {
     expect(applied).toHaveLength(1)
   })
 
+  it("refuses a well-formed range control outside the list the host allowed, and takes the allowed one", () => {
+    bootstrap()
+    const applied: ResolvedPreviewUpdate[] = []
+    connectPreview({ editorOrigin: EDITOR, allowedVariables, allowedRangeControls: ["--morpheus-control-other"], apply: value => { applied.push(value) } })
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "morpheus:update", protocol: 1, update }, origin: EDITOR, source: parent }))
+    expect(applied).toEqual([])
+    const other = structuredClone(update) as { rangeControls: Record<string, string> }
+    other.rangeControls = { "--morpheus-control-other": "2px" }
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "morpheus:update", protocol: 1, update: other }, origin: EDITOR, source: parent }))
+    expect(applied).toHaveLength(1)
+    expect(applied[0]?.rangeControls).toEqual({ "--morpheus-control-other": "2px" })
+  })
+
   it("closes the four messages: unknown types, extra fields and other protocols are refused", () => {
     const messages = [
       { type: "morpheus:ready", protocol: 1, nonce: LOAD },
