@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { StrictMode, Suspense, createElement, startTransition } from "react"
+import { Fragment, StrictMode, Suspense, createElement, startTransition } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DesignConfig } from "@alfredo-petri/morpheus/core"
@@ -11,7 +11,13 @@ import {
   createEditorSession, type EditorSession, type EditorSessionPorts, type HostManifestLabels,
 } from "@alfredo-petri/morpheus/editor"
 import type { EditorPreviewBinding, PreviewUpdate } from "@alfredo-petri/morpheus/preview"
-import { DesignEditor, EditorDialog, PreviewFrame, choosePreviewTarget, validateEditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
+import * as editorPublic from "@alfredo-petri/morpheus/react/editor"
+import type {
+  DesignEditorChromeApi, DesignEditorComponents, DesignEditorProps, EditorPreviewBinding as EditorPreviewBindingExport,
+  EditorSlotOption, EditorSlotProps, PreviewErrorState, PreviewFrameOptions, PreviewFrameProps,
+  PreviewHostCallbacks, PreviewWorkingGetters,
+} from "@alfredo-petri/morpheus/react/editor"
+const { DesignEditor, EditorDialog, PreviewFrame, choosePreviewTarget, validateEditorPreviewBinding } = editorPublic
 import { capabilities, context, profiles, withActive } from "./fixtures.ts"
 
 const EDITOR = "https://editor.example.com:5173"
@@ -585,6 +591,49 @@ describe("derived control limits and value labels (round 1 items 5, 6 and 13)", 
     fireEvent.blur(input)
     await act(async () => { await Promise.resolve() })
     expect(input.value).toBe("1280")
+  })
+})
+
+describe("public exports and unique ids (round 1 items 9 and 10)", () => {
+  it("exports exactly the documented public values and types", () => {
+    expect(Object.keys(editorPublic).sort()).toEqual([
+      "DesignEditor", "EditorButton", "EditorDialog", "EditorRadioGroup", "EditorSelect", "PreviewFrame",
+      "RangeControl", "choosePreviewTarget", "nativeEditorComponents", "validateEditorPreviewBinding",
+    ])
+    // Every documented type is exported by the package entry; the internal test also checks that no extra type is exported.
+    const documentedTypes: [
+      DesignEditorProps, DesignEditorComponents, EditorSlotProps, EditorSlotOption, DesignEditorChromeApi,
+      EditorPreviewBindingExport, PreviewFrameOptions, PreviewFrameProps, PreviewWorkingGetters, PreviewHostCallbacks, PreviewErrorState,
+    ] | null = null
+    expect(documentedTypes).toBeNull()
+  })
+
+  it("keeps all DOM ids and associations unique with two editors on the same page", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const { session: first } = await makeSession({ config: profiles, sessionId: "tab-1" })
+    const { session: second } = await makeSession({ config: profiles, sessionId: "tab-2" })
+    const view = render(createElement(Fragment, null,
+      createElement(DesignEditor, { session: first, preview: binding }),
+      createElement(DesignEditor, { session: second, preview: binding }),
+    ))
+    await waitFor(() => expect(view.container.querySelectorAll("input[type=range]").length).toBeGreaterThan(4))
+    const elements = [...view.container.querySelectorAll<HTMLElement>("[id]")]
+    expect(elements.length).toBeGreaterThan(20)
+    const ids = elements.map(element => element.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    const idSet = new Set(ids)
+    for (const element of elements) {
+      for (const attribute of ["aria-labelledby", "aria-describedby"]) {
+        for (const token of (element.getAttribute(attribute) ?? "").split(/\s+/).filter(Boolean)) {
+          expect(idSet.has(token), `${attribute} ${token}`).toBe(true)
+        }
+      }
+    }
+    for (const label of [...view.container.querySelectorAll<HTMLLabelElement>("label[for]")]) {
+      const target = label.getAttribute("for")!
+      expect(view.container.querySelectorAll(`[id="${target}"]`)).toHaveLength(1)
+    }
   })
 })
 

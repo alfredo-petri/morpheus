@@ -5,8 +5,7 @@ export {
   EditorButton, EditorDialog, EditorRadioGroup, EditorSelect, nativeEditorComponents,
 } from "./slots.tsx"
 export { RangeControl } from "./RangeControl.tsx"
-export { choosePreviewTarget, modeForTarget, targetKindForMode } from "./preview-paths.ts"
-export { previewUpdateFor } from "./preview-update.ts"
+export { choosePreviewTarget } from "./preview-paths.ts"
 export type {
   DesignEditorChromeApi,
   DesignEditorComponents,
@@ -17,7 +16,6 @@ export type {
   PreviewErrorState,
   PreviewFrameOptions,
   PreviewFrameProps,
-  PreviewHost,
   PreviewHostCallbacks,
   PreviewWorkingGetters,
 } from "./types.ts"

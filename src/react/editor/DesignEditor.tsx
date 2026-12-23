@@ -1,5 +1,5 @@
 import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
 } from "react"
 import type { ReactElement } from "react"
 import type { DesignConfig, DesignChange, Identity } from "../../core/types.ts"
@@ -166,6 +166,8 @@ function publishErrorText(messages: EditorMessages, locale: string, errors: read
 
 export function DesignEditor(props: DesignEditorProps): ReactElement {
   const { session, preview, onWidthChange, chrome, components } = props
+  const reactId = useId()
+  const instanceId = `me-${reactId.replace(/[^A-Za-z0-9_-]/g, "")}`
   const previewKey = stableSerialize(preview)
   const validation = useMemo(() => validateEditorPreviewBinding(preview), [previewKey])
   const binding = validation.ok ? validation.value : null
@@ -1061,19 +1063,19 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
 
       <div className="me-layout">
         <main className="me-stack">
-          <section aria-labelledby={`${scopeClass}-identity`} className="me-stack">
-            <h2 id={`${scopeClass}-identity`}>{t("ui.identity")}</h2>
+          <section aria-labelledby={`${instanceId}-identity`} className="me-stack">
+            <h2 id={`${instanceId}-identity`}>{t("ui.identity")}</h2>
             {identity ? (
               <fieldset>
                 <legend>{t("ui.brand")}</legend>
                 <div className="me-field">
-                  <label htmlFor={`${scopeClass}-hex`}>{t("ui.brandHex")}</label>
+                  <label htmlFor={`${instanceId}-hex`}>{t("ui.brandHex")}</label>
                   <input
-                    id={`${scopeClass}-hex`}
+                    id={`${instanceId}-hex`}
                     type="text"
                     value={hexDraft}
                     aria-invalid={hexError ? "true" : undefined}
-                    aria-describedby={hexError ? `${scopeClass}-hex-error` : undefined}
+                    aria-describedby={hexError ? `${instanceId}-hex-error` : undefined}
                     onChange={event => setHexDraft(event.currentTarget.value)}
                     onBlur={() => { void commitHex() }}
                     onKeyDown={event => {
@@ -1083,7 +1085,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                       }
                     }}
                   />
-                  {hexError ? <span id={`${scopeClass}-hex-error`} role="alert" className="me-reason">{hexError}</span> : null}
+                  {hexError ? <span id={`${instanceId}-hex-error`} role="alert" className="me-reason">{hexError}</span> : null}
                 </div>
                 <RangeControl
                   label={t("ui.brandLightness")}
@@ -1172,8 +1174,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             ) : null}
           </section>
 
-          <section aria-labelledby={`${scopeClass}-pattern`} className="me-stack">
-            <h2 id={`${scopeClass}-pattern`}>{t("ui.pattern")}</h2>
+          <section aria-labelledby={`${instanceId}-pattern`} className="me-stack">
+            <h2 id={`${instanceId}-pattern`}>{t("ui.pattern")}</h2>
             {state.config ? (
               <SelectSlot
                 label={t("ui.pattern")}
@@ -1188,8 +1190,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             ) : null}
           </section>
 
-          <section aria-labelledby={`${scopeClass}-controls`} className="me-stack">
-            <h2 id={`${scopeClass}-controls`}>{t("ui.controls")}</h2>
+          <section aria-labelledby={`${instanceId}-controls`} className="me-stack">
+            <h2 id={`${instanceId}-controls`}>{t("ui.controls")}</h2>
             {controlGroups}
             <div className="me-stack">
               <h3>{t("ui.suspended")}</h3>
@@ -1197,8 +1199,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             </div>
           </section>
 
-          <section aria-labelledby={`${scopeClass}-sections`} className="me-stack">
-            <h2 id={`${scopeClass}-sections`}>{t("ui.sections")}</h2>
+          <section aria-labelledby={`${instanceId}-sections`} className="me-stack">
+            <h2 id={`${instanceId}-sections`}>{t("ui.sections")}</h2>
             {options ? Object.entries(options.sections).map(([id, section]) => {
               const encode = (pattern: string | undefined, variant: string) => JSON.stringify({ pattern: pattern ?? null, variant })
               const optionsList: EditorSlotOption[] = section.values.map(option => ({
@@ -1225,15 +1227,15 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             }) : null}
           </section>
 
-          <section aria-labelledby={`${scopeClass}-presets`} className="me-stack">
-            <h2 id={`${scopeClass}-presets`}>{t("ui.presets")}</h2>
+          <section aria-labelledby={`${instanceId}-presets`} className="me-stack">
+            <h2 id={`${instanceId}-presets`}>{t("ui.presets")}</h2>
             <div className="me-field">
-              <label htmlFor={`${scopeClass}-preset-id`}>{t("ui.presetId")}</label>
-              <input id={`${scopeClass}-preset-id`} type="text" value={presetId} onChange={event => setPresetId(event.currentTarget.value)} />
+              <label htmlFor={`${instanceId}-preset-id`}>{t("ui.presetId")}</label>
+              <input id={`${instanceId}-preset-id`} type="text" value={presetId} onChange={event => setPresetId(event.currentTarget.value)} />
             </div>
             <div className="me-field">
-              <label htmlFor={`${scopeClass}-preset-version`}>{t("ui.presetVersion")}</label>
-              <input id={`${scopeClass}-preset-version`} type="text" value={presetVersion} onChange={event => setPresetVersion(event.currentTarget.value)} />
+              <label htmlFor={`${instanceId}-preset-version`}>{t("ui.presetVersion")}</label>
+              <input id={`${instanceId}-preset-version`} type="text" value={presetVersion} onChange={event => setPresetVersion(event.currentTarget.value)} />
             </div>
             <SelectSlot
               label={t("ui.presetMode")}
@@ -1244,11 +1246,11 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             <ButtonSlot label={t("editor.applyPreset")} onAction={() => { void handleApplyPreset() }} disabled={presetId === "" || presetVersion === ""}>{t("editor.applyPreset")}</ButtonSlot>
           </section>
 
-          <section aria-labelledby={`${scopeClass}-revisions`} className="me-stack">
-            <h2 id={`${scopeClass}-revisions`}>{t("ui.revisions")}</h2>
+          <section aria-labelledby={`${instanceId}-revisions`} className="me-stack">
+            <h2 id={`${instanceId}-revisions`}>{t("ui.revisions")}</h2>
             <div className="me-field">
-              <label htmlFor={`${scopeClass}-revision-number`}>{t("ui.revisionNumber")}</label>
-              <input id={`${scopeClass}-revision-number`} type="text" value={revisionNumber} onChange={event => setRevisionNumber(event.currentTarget.value)} />
+              <label htmlFor={`${instanceId}-revision-number`}>{t("ui.revisionNumber")}</label>
+              <input id={`${instanceId}-revision-number`} type="text" value={revisionNumber} onChange={event => setRevisionNumber(event.currentTarget.value)} />
             </div>
             <label>
               <input type="checkbox" checked={revisionReplace} onChange={event => setRevisionReplace(event.currentTarget.checked)} />
@@ -1256,12 +1258,12 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             </label>
             <ButtonSlot label={t("editor.restore")} onAction={() => { void handleRestore() }}>{t("editor.restore")}</ButtonSlot>
             <div className="me-field">
-              <label htmlFor={`${scopeClass}-revision-limit`}>{t("ui.revisions.limit")}</label>
-              <input id={`${scopeClass}-revision-limit`} type="number" min={1} max={200} value={revisionLimit} onChange={event => setRevisionLimit(event.currentTarget.value)} />
+              <label htmlFor={`${instanceId}-revision-limit`}>{t("ui.revisions.limit")}</label>
+              <input id={`${instanceId}-revision-limit`} type="number" min={1} max={200} value={revisionLimit} onChange={event => setRevisionLimit(event.currentTarget.value)} />
             </div>
             <div className="me-field">
-              <label htmlFor={`${scopeClass}-revision-before`}>{t("ui.revisions.before")}</label>
-              <input id={`${scopeClass}-revision-before`} type="number" min={1} value={revisionBefore} onChange={event => setRevisionBefore(event.currentTarget.value)} />
+              <label htmlFor={`${instanceId}-revision-before`}>{t("ui.revisions.before")}</label>
+              <input id={`${instanceId}-revision-before`} type="number" min={1} value={revisionBefore} onChange={event => setRevisionBefore(event.currentTarget.value)} />
             </div>
             <ButtonSlot label={t("editor.revisions")} onAction={() => { void handleRevisions() }}>{t("editor.revisions")}</ButtonSlot>
             {revisions ? (
@@ -1273,8 +1275,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             ) : null}
           </section>
 
-          <section aria-labelledby={`${scopeClass}-compare`} className="me-stack">
-            <h2 id={`${scopeClass}-compare`}>{t("editor.compare")}</h2>
+          <section aria-labelledby={`${instanceId}-compare`} className="me-stack">
+            <h2 id={`${instanceId}-compare`}>{t("editor.compare")}</h2>
             <ButtonSlot label={t("ui.compare.run")} onAction={() => { void handleCompare() }}>{t("editor.compare")}</ButtonSlot>
             {comparison ? (
               <>
@@ -1292,8 +1294,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             ) : null}
           </section>
 
-          <section aria-labelledby={`${scopeClass}-preferences`} className="me-stack">
-            <h2 id={`${scopeClass}-preferences`}>{t("ui.preferences")}</h2>
+          <section aria-labelledby={`${instanceId}-preferences`} className="me-stack">
+            <h2 id={`${instanceId}-preferences`}>{t("ui.preferences")}</h2>
             {optionSelect("locale", "pref.locale", preferences.availableLocales, preferences.locale, locked("locale"), value => { void handleUpdatePreference("locale", value) })}
             {optionSelect("theme", "pref.theme", ["light", "dark", "system", "inherit"], preferences.values.theme, locked("theme"), value => { void handleUpdatePreference("theme", value) })}
             {optionSelect("motion", "pref.motion", ["full", "reduced", "system"], preferences.values.motion, locked("motion"), value => { void handleUpdatePreference("motion", value) })}
@@ -1305,10 +1307,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             {optionSelect("undoAfterSave", "pref.undoAfterSave", ["keep", "clear"], preferences.values.undoAfterSave, locked("undoAfterSave"), value => { void handleUpdatePreference("undoAfterSave", value) })}
             {optionSelect("leaveWithUnsaved", "pref.leaveWithUnsaved", ["confirm", "always-confirm"], preferences.values.leaveWithUnsaved, locked("leaveWithUnsaved"), value => { void handleUpdatePreference("leaveWithUnsaved", value) })}
             <div className="me-field">
-              <label htmlFor={`${scopeClass}-preview-width`}>{t("pref.previewDefaultWidth")}</label>
+              <label htmlFor={`${instanceId}-preview-width`}>{t("pref.previewDefaultWidth")}</label>
               <input
                 ref={widthInputRef}
-                id={`${scopeClass}-preview-width`}
+                id={`${instanceId}-preview-width`}
                 type="number"
                 min={280}
                 max={2560}
@@ -1318,7 +1320,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 readOnly={locked("previewDefaultWidth")}
                 aria-invalid={widthError ? "true" : undefined}
                 aria-describedby={
-                  [locked("previewDefaultWidth") ? `${scopeClass}-preview-width-desc` : undefined, widthError ? `${scopeClass}-preview-width-error` : undefined]
+                  [locked("previewDefaultWidth") ? `${instanceId}-preview-width-desc` : undefined, widthError ? `${instanceId}-preview-width-error` : undefined]
                     .filter(Boolean).join(" ") || undefined
                 }
                 onChange={event => {
@@ -1335,13 +1337,13 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   }
                 }}
               />
-              {locked("previewDefaultWidth") ? <span id={`${scopeClass}-preview-width-desc`} className="me-reason">{t("ui.locked")}</span> : null}
-              {widthError ? <span id={`${scopeClass}-preview-width-error`} role="alert" className="me-reason">{widthError}</span> : null}
+              {locked("previewDefaultWidth") ? <span id={`${instanceId}-preview-width-desc`} className="me-reason">{t("ui.locked")}</span> : null}
+              {widthError ? <span id={`${instanceId}-preview-width-error`} role="alert" className="me-reason">{widthError}</span> : null}
             </div>
             <div className="me-field">
-              <label htmlFor={`${scopeClass}-history-depth`}>{t("pref.historyDepth")}</label>
+              <label htmlFor={`${instanceId}-history-depth`}>{t("pref.historyDepth")}</label>
               <input
-                id={`${scopeClass}-history-depth`}
+                id={`${instanceId}-history-depth`}
                 type="number"
                 min={1}
                 max={200}
@@ -1349,14 +1351,14 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 value={preferences.values.historyDepth}
                 aria-disabled={locked("historyDepth") ? "true" : undefined}
                 readOnly={locked("historyDepth")}
-                aria-describedby={locked("historyDepth") ? `${scopeClass}-history-depth-desc` : undefined}
+                aria-describedby={locked("historyDepth") ? `${instanceId}-history-depth-desc` : undefined}
                 onChange={event => {
                   if (locked("historyDepth")) return
                   const parsed = Number(event.currentTarget.value)
                   void handleUpdatePreference("historyDepth", parsed)
                 }}
               />
-              {locked("historyDepth") ? <span id={`${scopeClass}-history-depth-desc`} className="me-reason">{t("ui.locked")}</span> : null}
+              {locked("historyDepth") ? <span id={`${instanceId}-history-depth-desc`} className="me-reason">{t("ui.locked")}</span> : null}
             </div>
             <div className="me-stack">
               <h3>{t("ui.preferences.diagnostics")}</h3>
@@ -1373,8 +1375,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
           </section>
         </main>
 
-        <aside className="me-stack me-preview" aria-labelledby={`${scopeClass}-preview`}>
-          <h2 id={`${scopeClass}-preview`}>{t("editor.preview")}</h2>
+        <aside className="me-stack me-preview" aria-labelledby={`${instanceId}-preview`}>
+          <h2 id={`${instanceId}-preview`}>{t("editor.preview")}</h2>
           <RadioSlot
             label={t("ui.previewTarget")}
             value={previewMode}
