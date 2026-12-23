@@ -365,9 +365,10 @@ void mkdtempSync; void tmpdir; void join; void write
   writeExamples(baseDir, false)
   writeMcpCheck(baseDir)
   writeFileSync(join(baseDir, "react-missing-check.ts"), `import assert from "node:assert/strict"
+const runtime: string = "@alfredo-petri/morpheus/react"
 let failure: unknown
 try {
-  await import("@alfredo-petri/morpheus/react")
+  await import(runtime)
 } catch (error) {
   failure = error
 }
