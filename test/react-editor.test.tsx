@@ -17,7 +17,7 @@ import type {
   EditorSlotOption, EditorSlotProps, PreviewErrorState, PreviewFrameOptions, PreviewFrameProps,
   PreviewHostCallbacks, PreviewWorkingGetters,
 } from "@alfredo-petri/morpheus/react/editor"
-const { DesignEditor, EditorDialog, PreviewFrame, choosePreviewTarget, validateEditorPreviewBinding } = editorPublic
+const { DesignEditor, EditorDialog, PreviewFrame, RangeControl, choosePreviewTarget, validateEditorPreviewBinding } = editorPublic
 import { capabilities, context, profiles, withActive } from "./fixtures.ts"
 
 const EDITOR = "https://editor.example.com:5173"
@@ -705,6 +705,26 @@ describe("refs update only on commit (round 1 item 7)", () => {
     return children as never
   }
 
+  it("discards ref writes of a suspended RangeControl render", async () => {
+    const committed = vi.fn(() => true)
+    const discarded = vi.fn(() => true)
+    const tree = (suspend: boolean, onCommit: () => boolean) => createElement(Suspense, { fallback: createElement("p", null, "loading") },
+      createElement(RangeControl, { key: "range", label: "Width", value: 50, min: 0, max: 100, step: 1, unit: "px", onCommit }),
+      createElement(Gate, { suspend }))
+    const view = render(tree(false, committed))
+    await act(async () => {
+      startTransition(() => { view.rerender(tree(true, discarded)) })
+      await Promise.resolve()
+    })
+    expect(view.queryByText("loading")).toBeNull()
+    const input = view.getByLabelText("Width") as HTMLInputElement
+    input.focus()
+    fireEvent.keyDown(input, { key: "ArrowRight" })
+    await act(async () => { await Promise.resolve() })
+    expect(committed).toHaveBeenCalledWith(51)
+    expect(discarded).not.toHaveBeenCalled()
+  })
+
   it("discards ref writes of a suspended PreviewFrame render", async () => {
     const media = mediaStub({ [REDUCED]: false, [DARK]: false })
     restoreMedia = media.restore
@@ -866,6 +886,41 @@ describe("Preview host lifetime and structural submissions (round 1 items 1 and 
 })
 
 describe("DesignEditor preview integration and theme signals (C14, C17)", () => {
+  it("resubmits dirty work after a real binding change and StrictMode host recreation", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const { session } = await makeSession({ config: profiles, savedDraft: true })
+      const view = render(createElement(DesignEditor, { session, preview: { ...binding } }))
+      await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
+      const motion = screen.getByRole("group", { name: "Motion" })
+      fireEvent.click(within(motion).getByLabelText("None"))
+      await waitFor(() => expect(session.state().dirty).toBe(true))
+      await act(async () => { await Promise.resolve() })
+      const iframe = view.container.querySelector("iframe")!
+      const sourceBefore = iframe.getAttribute("src")!
+      forms.submissions.length = 0
+      const changed: EditorPreviewBinding = { ...binding, csrf: { field: "csrf", token: "u".repeat(32) } }
+      view.rerender(createElement(DesignEditor, { session, preview: changed }))
+      await waitFor(() => expect(iframe.getAttribute("src")).not.toBe(sourceBefore))
+      await fireReady(iframe)
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(forms.submissions[0]!.fields.config).toContain('"motion":"none"')
+      cleanup()
+      forms.submissions.length = 0
+      const strict = render(createElement(StrictMode, null, createElement(DesignEditor, { session, preview: { ...binding } })))
+      await waitFor(() => expect(strict.container.querySelector("iframe")).toBeTruthy())
+      await fireReady(strict.container.querySelector("iframe")!)
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(forms.submissions[0]!.fields.config).toContain('"motion":"none"')
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
   it("reaches the PreviewHost through PreviewFrame with working getters and sends preview updates", async () => {
     const media = mediaStub({ [REDUCED]: false, [DARK]: false })
     restoreMedia = media.restore
@@ -1042,5 +1097,23 @@ describe("preview target path rule (round 19 item 4)", () => {
     }
     expect(choosePreviewTarget(publishedOnly, "published", "/live")).toEqual({ path: "/live", target: { kind: "published" } })
     expect(choosePreviewTarget(publishedOnly, "working", "/live")).toBeNull()
+  })
+
+  it("reports a typed error and keeps the announced mode when no POST route matches the target", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const getOnly: EditorPreviewBinding = {
+      ...binding,
+      previewPaths: ["/a"],
+      routeTargets: { "GET /a": { kind: "draft" } },
+      initial: { path: "/a", target: { kind: "draft" } },
+    }
+    const { session } = await makeSession({ config: profiles })
+    await renderEditor(session, { preview: getOnly })
+    expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(screen.getByRole("radio", { name: "Published" }))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No route for this preview target"))
+    expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByRole("radio", { name: "Published" }) as HTMLInputElement).checked).toBe(false)
   })
 })

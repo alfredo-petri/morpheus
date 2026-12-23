@@ -37,12 +37,16 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [display, setDisplay] = useState(value)
   const displayRef = useRef(value)
-  displayRef.current = display
   const valueRef = useRef(value)
   const pendingRef = useRef(value)
   const committedRef = useRef(value)
   const commitRef = useRef(onCommit)
-  commitRef.current = onCommit
+
+  // Refs used by DOM event handlers follow the last committed render, never a discarded one.
+  useBrowserLayoutEffect(() => {
+    displayRef.current = display
+    commitRef.current = onCommit
+  })
 
   useEffect(() => {
     valueRef.current = value
