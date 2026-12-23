@@ -29,8 +29,14 @@ async function withHost(browser: Browser, options: HostOptions & { context?: Bro
   try {
     const page = await context.newPage()
     const signIn = async (target: Page = page, query = "") => {
-      await target.goto(`${host.editorOrigin}/login${query}`)
-      await target.waitForFunction(() => "harness" in window || location.pathname === "/editor")
+      void target
+      // Establish both host-only cookies through the request context so the editor page is the only
+      // top-level history entry; Browser Back then traverses the iframe history in every engine.
+      const first = await context.request.get(`${host.editorOrigin}/login${query}`, { maxRedirects: 0, failOnStatusCode: false })
+      const location = first.headers().location
+      if (!location) throw new Error("login did not redirect")
+      const second = await context.request.get(location, { maxRedirects: 0, failOnStatusCode: false })
+      if (second.status() >= 400) throw new Error(`preview session failed with ${second.status()}`)
     }
     await run({ host, context, page, signIn })
   } finally {
@@ -50,13 +56,7 @@ function colors(config: DesignConfig) {
 const editorRoot = (page: Page) => page.locator('[class^="morpheus-editor-"]').first()
 
 async function openEditor(page: Page, host: Host, query = "lang=en&theme=light") {
-  // Replace the standalone preview-page entry so Browser Back inside the iframe never leaves the editor
-  // top-level history; WebKit otherwise traverses the previous top-level navigation first.
-  const target = `${host.editorOrigin}/editor-app?${query}`
-  await Promise.all([
-    page.waitForURL(url => url.pathname === "/editor-app"),
-    page.evaluate(url => { window.location.replace(url) }, target).catch(() => undefined),
-  ])
+  await page.goto(`${host.editorOrigin}/editor-app?${query}`)
   await page.waitForFunction(() => "__editorHarness" in window)
   await expect(page.locator("h1")).toContainText(/Design editor|Editor de design/)
   await expect(page.locator("iframe")).toBeAttached()
@@ -182,8 +182,7 @@ test("editor keyboard flow, blocked values with reasons, one command per gesture
     await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("list")
     await page.waitForTimeout(300)
     // Ctrl+Z outside a text field undoes the change.
-    await page.getByRole("button", { name: "Save" }).focus()
-    await page.keyboard.press("Control+z")
+    await page.getByRole("button", { name: "Save" }).press("Control+z")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("product")
 
     // Compact is blocked by the manifest constraint while preview effects are on; reason is described.
