@@ -163,3 +163,22 @@ it("documents Server Components guidance and the React 18 SSR stylesheet recipe,
   await expect(import("../examples/react.ts")).resolves.toBeDefined()
   expect(rendering).toContain("26.15.1")
 })
+
+it("documents the remaining rendering manual details and the 0.7.0 migration and rollback statement", () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  const stylesheet = section("docs/rendering.md", "Host stylesheet `toCssText`").map(token => token.raw).join("")
+  expect(stylesheet).toMatch(/reducedMotion[^\n]*comma|comma[^\n]*reducedMotion/i)
+  const react = section("docs/rendering.md", "React").map(token => token.raw).join("")
+  expect(react).toMatch(/without `matchMedia`|Without `matchMedia`/)
+  expect(react).toMatch(/no (inline )?duration/i)
+  const tailwind = section("docs/rendering.md", "Tailwind v4")
+  const code = tailwind.filter((token): token is Tokens.Code => token.type === "code" && token.text.includes("motion-reduce:"))
+  expect(code).toHaveLength(1)
+  expect(code[0]!.text).toContain("data-[morpheus-motion=reduced]:duration-[0ms]")
+  const tag = `v${pkg.version}`
+  expect(rendering).toContain(`git+https://github.com/alfredo-petri/morpheus.git#${tag}`)
+  const releases = readFileSync("docs/releases.md", "utf8")
+  const v070 = releases.slice(releases.indexOf("## 0.7.0\n"), releases.indexOf("## 0.6.0\n"))
+  expect(v070).toMatch(/No stored configuration[^.]*migration/i)
+  expect(v070).toMatch(/roll(?:ing)? back/i)
+})
