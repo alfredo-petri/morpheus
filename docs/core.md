@@ -7,7 +7,7 @@ Available since v0.2.0; comparison, presets and migrations since v0.3.0; see [re
 Use Node 26 LTS and pnpm 11.8.0. Morpheus is distributed through Git tags, not a package registry. Pin a release tag, never a branch:
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.0'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.1'
 ```
 
 The tag contains compiled JavaScript and type declarations, so no build step runs on install. Commit your lockfile and install with `pnpm install --frozen-lockfile`.

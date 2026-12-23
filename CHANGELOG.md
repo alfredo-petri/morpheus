@@ -1,5 +1,13 @@
 # Releases
 
+## 0.8.1 — 2026-12-23
+
+### Patch Changes
+
+- Close the review follow-ups for the rendering adapters and headless editor without breaking 0.7.0 or 0.8.0 consumers: selector grammar now refuses a type selector or `&` outside the start of a compound (`&section`, `[data-x]main`, `[data-x]&`, `.class&`; only forms that produced invalid or different CSS change) and documents the zero specificity of `:where(... &)`; `toCssText` refuses missing required variables and non-zero duration in reduced maps; `referenceManifest` is a literal accepted by `defineVariantClasses`; the React runtime keeps variables visible to children's layout effects across updates and unmount, gives distinct hook errors, and the rendering guide covers Server Components, the React 18 SSR stylesheet recipe, `matchMedia` fallback, Tailwind variants and comma limits; add the executable React example, keep the public bundle within budget with the pinned Node 26.15.1 runtime in `.node-version`, and type-check the rendering fixture in CI. Tests cover exact reduced-motion blocks, color sweep failure paths, hydration errors without `matchMedia` and combinators/commas inside `:where`/`:is`/`:not`.
+- Editor and MCP follow-ups: structural comparisons ignore object keys whose value is `undefined` (JSON round-trip repositories keep `dirty: false` and preset merge/replace succeed); a neutral preference signal keeps the resolved reference and diagnostics and does not notify; a new lock in the organization layer ignores only the locked key; rejected promises from telemetry and subscribe listeners are absorbed; the skill requires showing the confirmation summary and user approval before resending a token, a new session after `unexpected-result`, `design_state` before `design_reload`, and an opaque `actor` that never is a name or e-mail; manual corrections cover the publication limits, disabled `design.migrate` ordering, confirmation reuse and `ToolCatalog.has()`; coverage excludes CLI-only command scripts and the SDK 2.5.0 rehearsal scope is stated accurately.
+- No stored configuration, revision, event or PostgreSQL schema object needs migration for 0.8.1, and no stored data is rewritten. Rollback to 0.8.0 is simply pinning the previous tag with existing data.
+
 ## 0.8.0 — 2026-12-23
 
 ### Minor Changes

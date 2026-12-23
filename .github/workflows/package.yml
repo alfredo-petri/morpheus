@@ -40,7 +40,7 @@ jobs:
         run: pnpm test:postgres
       - name: Build matches the committed dist/ and the version is pending or prepared
         run: pnpm release:check origin/main
-      - name: Install by Git tag in a clean 0.8.0 consumer without React, check ./mcp, designSkill, SDK 2.6.0/2.5.0, every example and reinstall from its lockfile
+      - name: Install by Git tag in a clean 0.8.1 consumer without React, check ./mcp, designSkill, SDK 2.6.0/2.5.0, every example and reinstall from its lockfile
         run: pnpm release:rehearse
 
   browser:

@@ -1,8 +1,8 @@
 // Consumer rehearsal (spec 002 C9, spec 005 C21): publish HEAD under a rehearsal tag in a
 // temporary bare repository, install it by Git tag in clean projects outside the workspace,
 // check types, run every documented example, inspect imports and the bundle budget, then
-// reinstall from the lockfile. 0.8.0 rehearses a consumer without React (React is not installed),
-// consumers with React 18 and 19, and 0.8.0 MCP/skill consumers with the exact SDK 2.6.0 and 2.5.0.
+// reinstall from the lockfile. 0.8.1 rehearses a consumer without React (React is not installed),
+// consumers with React 18 and 19, and 0.8.1 MCP/skill consumers with the exact SDK 2.6.0 and 2.5.0.
 // Usage: node tools/release/rehearse.ts [--keep]
 // Promotion: node tools/release/rehearse.ts --source=git+https://github.com/alfredo-petri/morpheus.git
 // installs the real tag v<version> from that URL instead of a temporary copy of HEAD.
@@ -407,7 +407,7 @@ console.log("react runtime without React: clear module failure")
   const counted = dependencyCountFailures(run(remote, "git", ["show", `${tag}:docs/core.md`]), names.size)
   check(counted.length === 0, counted.join("; "))
 
-  // 0.8.0 MCP and skill consumers: exact SDK 2.6.0 and 2.5.0 with ./mcp, designSkill and SkillsExtension.
+  // 0.8.1 MCP and skill consumers: exact SDK 2.6.0 and 2.5.0 with ./mcp, designSkill and SkillsExtension.
   const sdkConsumers: { readonly dir: string; readonly installed: string; readonly version: string }[] = []
   for (const sdk of SDK_VERSIONS) {
     const dir = prepare(`consumer-sdk-${sdk.replaceAll(".", "-")}`)
@@ -422,7 +422,7 @@ console.log("react runtime without React: clear module failure")
     run(dir, "pnpm", ["exec", "tsc", "-p", "."])
     execFileSync(process.execPath, ["mcp-sdk-check.ts"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "true" } })
     sdkConsumers.push({ dir, installed, version: sdk })
-    report.push(`0.8.0 consumer with SDK ${sdk}: types checked, ./mcp, designSkill, SkillsExtension/SkillCatalog.reload and tool parity passed`)
+    report.push(`0.8.1 consumer with SDK ${sdk}: types checked, ./mcp, designSkill, SkillsExtension/SkillCatalog.reload and tool parity passed`)
   }
 
   // React 18 and 19 consumers: ./react is installed with the host's react and type-checked.
