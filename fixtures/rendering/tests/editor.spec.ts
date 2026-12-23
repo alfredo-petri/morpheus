@@ -1,7 +1,7 @@
 import type { Browser, BrowserContext, BrowserContextOptions, Frame, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { referenceManifest, resolveDesign } from "@alfredo-petri/morpheus/core"
 import type { DesignConfig } from "@alfredo-petri/morpheus/core"
@@ -463,6 +463,29 @@ test("axe WCAG 2.2, languages and themes on desktop and mobile (C14, C17)", asyn
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
       .analyze()
     expect(results.violations, JSON.stringify(results.violations)).toEqual([])
+  })
+})
+
+test("the visual editor browser bundle never contains the server session, confirmation store or publication (C21)", () => {
+  const directory = join(import.meta.dirname, "..", "dist", "_astro")
+  const files = readdirSync(directory).filter(file => file.endsWith(".js"))
+  expect(files.length).toBeGreaterThan(0)
+  const bundle = files.map(file => readFileSync(join(directory, file), "utf8")).join("\n")
+  for (const forbidden of [
+    "createEditorSession", "ConfirmationStore", "createDesignPublication", "createInMemoryDesignRepository",
+    "loadPreview", "createPreviewServer", "compareLoadedPreviewConfigs", "hex:",
+  ]) expect(bundle, forbidden).not.toContain(forbidden)
+})
+
+test("the compare panel shows the service result and lists unsaved work apart (C16, C17)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host)
+    await page.getByRole("button", { name: "Compare" }).click()
+    await expect(page.locator("main")).toContainText("activePattern")
+    await expect(page.locator("main")).toContainText("identity.brand.h")
+    await page.locator('select').filter({ hasText: "Technical Editorial" }).selectOption("editorial")
+    await expect(page.locator("main")).toContainText("Working changes (not saved)")
   })
 })
 
