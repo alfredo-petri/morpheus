@@ -74,7 +74,7 @@ For a shadcn/ui bridge, map the host variables to the Morpheus variables on the 
 }
 ```
 
-`defineVariantClasses(manifest, classes)` requires a literal manifest written `as const satisfies DesignManifest`, so the variant types are derived at compile time: every section type and every variant from the manifest must have a string entry and unknown ones are rejected both in types and at runtime (`TypeError`). The returned frozen map works with `variantClass(classes, section)` using a `ResolvedSection`. Keep classes in host source files so Tailwind's scanner reads them without `@source` for `node_modules`.
+`defineVariantClasses(manifest, classes)` requires a literal manifest written `as const satisfies DesignManifest`, so the variant types are derived at compile time: every section type and every variant from the manifest must have a string entry and unknown ones are rejected both in types and at runtime (`TypeError`). The exported `referenceManifest` is itself a literal, so it can be passed directly to `defineVariantClasses`; `variantClass` accepts every concrete variant of its concrete patterns. The returned frozen map works with `variantClass(classes, section)` using a `ResolvedSection`. Keep classes in host source files so Tailwind's scanner reads them without `@source` for `node_modules`.
 
 ## React
 

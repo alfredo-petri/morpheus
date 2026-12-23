@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest"
+import { referenceManifest } from "../src/core/index.ts"
 import type { DesignManifest, ResolvedSection } from "../src/core/index.ts"
 import type { VariantClassMap, VariantClasses } from "../src/tailwind/index.ts"
 import { defineVariantClasses, variantClass } from "../src/tailwind/index.ts"
@@ -112,4 +113,14 @@ describe("defineVariantClasses", () => {
     expectTypeOf<VariantClassMap<typeof manifest>>().toMatchTypeOf<Readonly<Record<string, Readonly<Record<string, string>>>>>
     expectTypeOf(classes).toMatchTypeOf<VariantClasses>()
   })
+})
+
+it("accepts the literal referenceManifest in defineVariantClasses", () => {
+  const referenceClasses = defineVariantClasses(referenceManifest, {
+    hero: { typographic: "hero-typographic", showcase: "hero-showcase", text: "hero-text" },
+    articles: { list: "articles-list", cards: "articles-cards" },
+    projects: { list: "projects-list", grid: "projects-grid", bento: "projects-bento" },
+  })
+  expect(variantClass(referenceClasses, { id: "intro", type: "hero", pattern: "editorial", variant: "typographic" })).toBe("hero-typographic")
+  expect(variantClass(referenceClasses, { id: "work", type: "projects", pattern: "product", variant: "bento" })).toBe("projects-bento")
 })
