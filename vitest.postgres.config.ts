@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config"
-import base from "./vitest.config.ts"
+import base, { coverage } from "./vitest.config.ts"
 
 // `pnpm test:postgres`: tests against a real PostgreSQL. Fails without MORPHEUS_TEST_DATABASE_URL.
 export default defineConfig({
@@ -8,5 +8,6 @@ export default defineConfig({
     include: ["test/postgres/**/*.test.ts"],
     globalSetup: ["test/postgres/setup.ts"],
     testTimeout: 30_000,
+    coverage,
   },
 })

@@ -42,6 +42,7 @@
     "release:check": "node tools/release/check.ts",
     "release:rehearse": "node tools/release/rehearse.ts",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:postgres": "vitest run --config vitest.postgres.config.ts",
     "test:postgres:docker": "node tools/postgres/run.ts",
     "type-check": "tsc --noEmit"
@@ -56,6 +57,7 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "^26.0.0",
     "@types/pg": "^8.23.1",
+    "@vitest/coverage-v8": "4.1.12",
     "github-slugger": "^2.0.0",
     "pg": "8.23.1",
     "typescript": "^6.0.0",

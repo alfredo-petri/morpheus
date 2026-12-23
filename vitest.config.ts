@@ -3,9 +3,18 @@ import { configDefaults, defineConfig } from "vitest/config"
 
 // Documented examples import the public entry points; tests run them against the sources.
 // Database tests are a separate project (`pnpm test:postgres`), selected by path, never skipped.
+export const coverage = {
+  provider: "v8" as const,
+  include: ["src/**/*.ts", "tools/**/*.ts"],
+  exclude: ["dist/**", "**/*.test.ts", "test/**", "examples/**", "**/fixtures/**"],
+  reporter: ["text-summary", "json-summary", "html"],
+  reportsDirectory: "coverage",
+}
+
 export default defineConfig({
   test: {
     exclude: [...configDefaults.exclude, "test/postgres/**"],
+    coverage,
   },
   resolve: {
     alias: {
