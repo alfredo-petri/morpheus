@@ -103,6 +103,10 @@ async function sha256(value) {
     const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(value));
     return encodeBase64Url(new Uint8Array(digest));
 }
+/** Canonical content hash: sorted object keys, stable JSON, SHA-256 base64url. */
+export async function contentHash(value) {
+    return sha256(stableStringify(value));
+}
 export async function bindingHash(parts) {
     return sha256(stableStringify(parts));
 }
@@ -175,8 +179,7 @@ export function createTokenAuthority() {
         }
     };
     return {
-        async create(mode, binding, ttlMs, clock) {
-            const now = clock.now().getTime();
+        async create(mode, binding, ttlMs, now) {
             prune(now);
             const jti = randomToken(18);
             const expiresAt = now + ttlMs;
@@ -187,8 +190,7 @@ export function createTokenAuthority() {
             }
             return { token: await createSignedToken(mode.secret, jti, binding, expiresAt), expiresAt };
         },
-        async consume(mode, token, binding, clock) {
-            const now = clock.now().getTime();
+        async consume(mode, token, binding, now) {
             prune(now);
             if (mode.mode === "session") {
                 const payload = decodeSessionToken(token);

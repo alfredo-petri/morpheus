@@ -1,4 +1,3 @@
-import type { Clock } from "../publication/types.ts";
 import type { ConfirmationStore } from "./types.ts";
 export type SecretCheck = {
     readonly ok: true;
@@ -12,6 +11,8 @@ export declare function validateConfirmationSecret(secret: unknown): SecretCheck
 export declare function randomToken(bytes?: number): string;
 /** Stable JSON serialization: object keys sorted recursively; arrays keep order. */
 export declare function stableStringify(value: unknown): string;
+/** Canonical content hash: sorted object keys, stable JSON, SHA-256 base64url. */
+export declare function contentHash(value: unknown): Promise<string>;
 export declare function bindingHash(parts: {
     readonly kind: "command" | "leave";
     readonly sessionKey: {
@@ -26,6 +27,9 @@ export declare function bindingHash(parts: {
         readonly draftVersion: number | null;
         readonly head: number | null;
         readonly config: unknown;
+        readonly manifest?: string;
+        readonly summary?: string;
+        readonly presented?: string;
     };
     readonly localRevision: number;
     readonly intent?: string;
@@ -47,11 +51,11 @@ export type ChallengeMode = {
     readonly store: ConfirmationStore;
 };
 export interface TokenAuthority {
-    create(mode: ChallengeMode, binding: string, ttlMs: number, clock: Clock): Promise<{
+    create(mode: ChallengeMode, binding: string, ttlMs: number, now: number): Promise<{
         readonly token: string;
         readonly expiresAt: number;
     }>;
-    consume(mode: ChallengeMode, token: string, binding: string, clock: Clock): Promise<{
+    consume(mode: ChallengeMode, token: string, binding: string, now: number): Promise<{
         readonly ok: true;
     } | {
         readonly ok: false;

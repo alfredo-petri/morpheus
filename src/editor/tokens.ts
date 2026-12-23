@@ -1,4 +1,3 @@
-import type { Clock } from "../publication/types.ts"
 import type { ConfirmationStore } from "./types.ts"
 
 const encoder = new TextEncoder()
@@ -98,12 +97,24 @@ async function sha256(value: string): Promise<string> {
   return encodeBase64Url(new Uint8Array(digest))
 }
 
+/** Canonical content hash: sorted object keys, stable JSON, SHA-256 base64url. */
+export async function contentHash(value: unknown): Promise<string> {
+  return sha256(stableStringify(value))
+}
+
 export async function bindingHash(parts: {
   readonly kind: "command" | "leave"
   readonly sessionKey: { readonly organization: string; readonly surface: string; readonly actor: string; readonly sessionId: string }
   readonly command?: string
   readonly input?: unknown
-  readonly state: { readonly draftVersion: number | null; readonly head: number | null; readonly config: unknown }
+  readonly state: {
+    readonly draftVersion: number | null
+    readonly head: number | null
+    readonly config: unknown
+    readonly manifest?: string
+    readonly summary?: string
+    readonly presented?: string
+  }
   readonly localRevision: number
   readonly intent?: string
 }): Promise<string> {
@@ -202,8 +213,8 @@ function decodeSignedPayload(token: string): SignedPayload | null {
 }
 
 export interface TokenAuthority {
-  create(mode: ChallengeMode, binding: string, ttlMs: number, clock: Clock): Promise<{ readonly token: string; readonly expiresAt: number }>
-  consume(mode: ChallengeMode, token: string, binding: string, clock: Clock): Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: TokenFailure }>
+  create(mode: ChallengeMode, binding: string, ttlMs: number, now: number): Promise<{ readonly token: string; readonly expiresAt: number }>
+  consume(mode: ChallengeMode, token: string, binding: string, now: number): Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: TokenFailure }>
 }
 
 export function createTokenAuthority(): TokenAuthority {
@@ -214,8 +225,7 @@ export function createTokenAuthority(): TokenAuthority {
     }
   }
   return {
-    async create(mode, binding, ttlMs, clock) {
-      const now = clock.now().getTime()
+    async create(mode, binding, ttlMs, now) {
       prune(now)
       const jti = randomToken(18)
       const expiresAt = now + ttlMs
@@ -226,8 +236,7 @@ export function createTokenAuthority(): TokenAuthority {
       }
       return { token: await createSignedToken(mode.secret, jti, binding, expiresAt), expiresAt }
     },
-    async consume(mode, token, binding, clock) {
-      const now = clock.now().getTime()
+    async consume(mode, token, binding, now) {
       prune(now)
       if (mode.mode === "session") {
         const payload = decodeSessionToken(token)

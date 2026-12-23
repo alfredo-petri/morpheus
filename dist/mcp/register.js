@@ -28,14 +28,25 @@ function resolutionFailure(command, status, messages) {
         isError: true,
     };
 }
-/** A host session lookup failure is treated like a denial and never echoes the original message. */
+/** Session lookup failures stay distinct from access denial and never echo the original message. */
 async function resolveSession(options, lookup) {
     try {
-        return await options.session(lookup);
+        return { ok: true, resolution: await options.session(lookup) };
     }
     catch {
-        return { status: "denied" };
+        return { ok: false };
     }
+}
+function infrastructureFailure(command, messages) {
+    const error = {
+        code: "editor.infrastructure-failed",
+        reason: { source: "policy", phase: "authorize" },
+    };
+    return {
+        content: [{ type: "text", text: errorMessage(messages, error.code, "editor.config-invalid") }],
+        structuredContent: { ok: false, command, error },
+        isError: true,
+    };
 }
 /** Visible canonical names for discovery; shared catalog logic, never reads storage. */
 function visibleNames(catalog) {
@@ -66,7 +77,10 @@ export async function registerDesignTools(server, options) {
                 ...(extra?.authInfo === undefined ? {} : { authInfo: extra.authInfo }),
                 ...(extra?.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
             };
-            const resolution = await resolveSession(options, lookup);
+            const outcome = await resolveSession(options, lookup);
+            if (!outcome.ok)
+                return infrastructureFailure(canonical, fallbackMessages);
+            const resolution = outcome.resolution;
             if (resolution.status !== "valid")
                 return resolutionFailure(canonical, resolution.status, fallbackMessages);
             const parsed = envelopeFromArgs(args);
@@ -90,7 +104,10 @@ export async function registerDesignTools(server, options) {
                 ...(request.authInfo === undefined ? {} : { authInfo: request.authInfo }),
                 ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
             };
-            const resolution = await resolveSession(options, lookup);
+            const outcome = await resolveSession(options, lookup);
+            if (!outcome.ok)
+                return toolNames.filter(name => !CANONICAL.has(name));
+            const resolution = outcome.resolution;
             if (resolution.status !== "valid")
                 return toolNames.filter(name => !CANONICAL.has(name));
             const visible = visibleNames(resolution.session.toolCatalog());

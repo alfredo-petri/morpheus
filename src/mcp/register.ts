@@ -45,12 +45,28 @@ function resolutionFailure(command: EditorCommand, status: "expired" | "denied",
   }
 }
 
-/** A host session lookup failure is treated like a denial and never echoes the original message. */
-async function resolveSession(options: RegisterDesignToolsOptions, lookup: SessionLookup): Promise<SessionResolution> {
+type SessionLookupOutcome =
+  | { readonly ok: true; readonly resolution: SessionResolution }
+  | { readonly ok: false }
+
+/** Session lookup failures stay distinct from access denial and never echo the original message. */
+async function resolveSession(options: RegisterDesignToolsOptions, lookup: SessionLookup): Promise<SessionLookupOutcome> {
   try {
-    return await options.session(lookup)
+    return { ok: true, resolution: await options.session(lookup) }
   } catch {
-    return { status: "denied" }
+    return { ok: false }
+  }
+}
+
+function infrastructureFailure(command: EditorCommand, messages: EditorMessages): ToolResult {
+  const error = {
+    code: "editor.infrastructure-failed" as const,
+    reason: { source: "policy" as const, phase: "authorize" as const },
+  }
+  return {
+    content: [{ type: "text", text: errorMessage(messages, error.code, "editor.config-invalid") }],
+    structuredContent: { ok: false, command, error },
+    isError: true,
   }
 }
 
@@ -83,7 +99,9 @@ export async function registerDesignTools(server: DesignMcpServer, options: Regi
         ...(extra?.authInfo === undefined ? {} : { authInfo: extra.authInfo }),
         ...(extra?.sessionId === undefined ? {} : { sessionId: extra.sessionId }),
       }
-      const resolution = await resolveSession(options, lookup)
+      const outcome = await resolveSession(options, lookup)
+      if (!outcome.ok) return infrastructureFailure(canonical, fallbackMessages)
+      const resolution = outcome.resolution
       if (resolution.status !== "valid") return resolutionFailure(canonical, resolution.status, fallbackMessages)
       const parsed = envelopeFromArgs(args)
       if (!parsed.ok) {
@@ -107,7 +125,9 @@ export async function registerDesignTools(server: DesignMcpServer, options: Regi
         ...(request.authInfo === undefined ? {} : { authInfo: request.authInfo }),
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
       }
-      const resolution = await resolveSession(options, lookup)
+      const outcome = await resolveSession(options, lookup)
+      if (!outcome.ok) return toolNames.filter(name => !CANONICAL.has(name))
+      const resolution = outcome.resolution
       if (resolution.status !== "valid") return toolNames.filter(name => !CANONICAL.has(name))
       const visible = visibleNames(resolution.session.toolCatalog())
       return toolNames.filter(name => !CANONICAL.has(name) || visible.has(name))

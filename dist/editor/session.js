@@ -8,7 +8,7 @@ import { checkStoredVersions } from "../core/versions.js";
 import { ENVELOPE_SCHEMA, buildToolCatalog, commandDefinition, isEditorCommand, isSensitiveVariant, toolNameOf, variantConfigured, variantForInput, } from "./commands.js";
 import { designOptions } from "./options.js";
 import { extractValidUserLayer, resolveEditorPreferences, validateUserPatch } from "./preferences.js";
-import { bindingHash, createTokenAuthority, validateConfirmationSecret } from "./tokens.js";
+import { bindingHash, contentHash, createTokenAuthority, stableStringify, validateConfirmationSecret } from "./tokens.js";
 const USER_EDITABLE_KEYS = [
     "locale", "theme", "motion", "editorDensity", "editorPanel", "previewTheme", "previewMotion",
     "previewDefaultWidth", "previewCompare", "historyDepth", "undoAfterSave", "leaveWithUnsaved",
@@ -377,6 +377,7 @@ export async function createEditorSession(ports) {
     const undoStack = [];
     const redoStack = [];
     let localRevision = 0;
+    let manifestSerialized = stableStringify(manifest);
     function dirtyNow() {
         if (config === null)
             return false;
@@ -405,6 +406,36 @@ export async function createEditorSession(ports) {
         return stateSnapshot;
     }
     buildStateSnapshot(false);
+    function syncManifest() {
+        const serialized = stableStringify(manifest);
+        if (serialized === manifestSerialized)
+            return false;
+        manifestSerialized = serialized;
+        if (config === null)
+            return false;
+        resolution = computeResolution(config);
+        if (baseline !== null)
+            baselineResolution = computeResolution(baseline);
+        if (published !== null) {
+            published = deepFreeze({
+                revision: published.revision,
+                config: published.config,
+                resolution: computeResolution(published.config),
+            });
+        }
+        if (initialConfigValue !== null)
+            initialResolution = computeResolution(initialConfigValue);
+        for (const entry of undoStack)
+            entry.resolution = computeResolution(entry.config);
+        for (const entry of redoStack)
+            entry.resolution = computeResolution(entry.config);
+        buildStateSnapshot(false);
+        return true;
+    }
+    function refreshManifest() {
+        if (syncManifest() && isLive())
+            notifyListeners();
+    }
     const toolCatalogSnapshot = deepFreeze(buildToolCatalog(ports.tools));
     // Session lifecycle and queue.
     let closed = "none";
@@ -582,20 +613,29 @@ export async function createEditorSession(ports) {
     function invalidCommand(command, why) {
         return commandFailure(command, "editor.invalid-command", { reason: why });
     }
-    async function checkConfirmation(command, input, bindingState, summary, envelope, task) {
+    async function checkConfirmation(command, input, bindingState, summary, envelope, task, presented) {
+        const manifestDigest = await contentHash(manifest);
+        const summaryDigest = await contentHash(summary);
+        const presentedDigest = presented === undefined ? undefined : await contentHash(presented);
         const binding = await bindingHash({
             kind: "command",
             sessionKey,
             command,
-            input,
-            state: bindingState,
+            input: { input, discard: envelope.discard === true },
+            state: {
+                ...bindingState,
+                manifest: manifestDigest,
+                summary: summaryDigest,
+                ...(presentedDigest === undefined ? {} : { presented: presentedDigest }),
+            },
             localRevision,
         });
         if (!isLive())
             return { kind: "result", result: expiredCommand(command, task.writeDelivered) };
         if (envelope.confirmation === undefined) {
             try {
-                const challenge = await tokenAuthority.create(challengeMode, binding, ttlMs, clock);
+                const now = clock.now().getTime();
+                const challenge = await tokenAuthority.create(challengeMode, binding, ttlMs, now);
                 if (!isLive())
                     return { kind: "result", result: expiredCommand(command, task.writeDelivered) };
                 return {
@@ -611,7 +651,8 @@ export async function createEditorSession(ports) {
             return { kind: "result", result: expiredCommand(command, task.writeDelivered) };
         let consumed;
         try {
-            consumed = await tokenAuthority.consume(challengeMode, envelope.confirmation, binding, clock);
+            const now = clock.now().getTime();
+            consumed = await tokenAuthority.consume(challengeMode, envelope.confirmation, binding, now);
         }
         catch {
             return { kind: "result", result: commandFailure(command, "editor.infrastructure-failed", { source: "confirmation", phase: "authorize" }) };
@@ -687,6 +728,7 @@ export async function createEditorSession(ports) {
         });
     }
     async function executeTask(task, command, rawInput, rawEnvelope) {
+        refreshManifest();
         const startedAt = readClockTime(clock, ports.telemetry !== undefined);
         const finish = (result) => {
             if (!isLive())
@@ -1411,7 +1453,11 @@ export async function createEditorSession(ports) {
                     const summary = await issueSummary(command, { draftVersion: expectedDraftVersion, head }, startFrozen, migrated.value.config, { losses });
                     if (!isLive())
                         return expiredCommand(command, task.writeDelivered);
-                    const gate = await checkConfirmation(command, input, { draftVersion: expectedDraftVersion, head, config: { persisted: startFrozen, working: config } }, summary, envelope, task);
+                    const gate = await checkConfirmation(command, input, { draftVersion: expectedDraftVersion, head, config: { persisted: startFrozen, working: config } }, summary, envelope, task, {
+                        plan: planned.value.steps,
+                        destination: migrated.value.config,
+                        losses,
+                    });
                     if (gate.kind === "result")
                         return finish(gate.result);
                     if (!isLive())
@@ -1448,7 +1494,16 @@ export async function createEditorSession(ports) {
     async function executeKnown(command, input, envelope) {
         return enqueue(writeDelivered => expiredCommand(command, writeDelivered), task => executeTask(task, command, input, envelope));
     }
+    function leaveClockNow() {
+        try {
+            return clock.now().getTime();
+        }
+        catch {
+            throw new TypeError("Clock failure");
+        }
+    }
     async function leaveOperation(task, request, kind) {
+        refreshManifest();
         const startedAt = readClockTime(clock, ports.telemetry !== undefined);
         if (!isLive())
             return expiredLeave(task.writeDelivered);
@@ -1476,19 +1531,28 @@ export async function createEditorSession(ports) {
             draftVersion: draftDesc?.draftVersion ?? null,
             changes: leaveChanges,
         };
+        const leaveManifestDigest = await contentHash(manifest);
+        const leaveSummaryDigest = await contentHash(stateForLeave);
         const binding = await bindingHash({
             kind: "leave",
             sessionKey,
             intent: request.intent,
-            state: { draftVersion: stateForLeave.draftVersion, head, config },
+            state: {
+                draftVersion: stateForLeave.draftVersion,
+                head,
+                config,
+                manifest: leaveManifestDigest,
+                summary: leaveSummaryDigest,
+            },
             localRevision,
         });
         if (!isLive())
             return expiredLeave(task.writeDelivered);
         if (isRecord(request.decision) && typeof request.decision.confirmation === "string") {
+            const now = leaveClockNow();
             let consumed;
             try {
-                consumed = await tokenAuthority.consume(challengeMode, request.decision.confirmation, binding, clock);
+                consumed = await tokenAuthority.consume(challengeMode, request.decision.confirmation, binding, now);
             }
             catch {
                 throw new TypeError("Confirmation store failure");
@@ -1510,9 +1574,10 @@ export async function createEditorSession(ports) {
                 task.closeGraceful = true;
             return deepFreeze({ status: "allowed" });
         }
+        const now = leaveClockNow();
         let challenge;
         try {
-            challenge = await tokenAuthority.create(challengeMode, binding, ttlMs, clock);
+            challenge = await tokenAuthority.create(challengeMode, binding, ttlMs, now);
         }
         catch {
             throw new TypeError("Confirmation store failure");
@@ -1567,6 +1632,8 @@ export async function createEditorSession(ports) {
             return executeKnown(command, input, envelope);
         },
         state() {
+            if (closed === "none")
+                syncManifest();
             return stateSnapshot;
         },
         preferences() {
@@ -1576,6 +1643,7 @@ export async function createEditorSession(ports) {
             return enqueue(writeDelivered => expiredPreferences(writeDelivered), async (task) => {
                 if (!isLive())
                     return expiredPreferences(task.writeDelivered);
+                refreshManifest();
                 const validation = validateUserPatch(patch, {
                     host: preferenceInput?.host,
                     ...(preferenceInput?.organization === undefined ? {} : { organization: preferenceInput.organization }),
@@ -1630,6 +1698,7 @@ export async function createEditorSession(ports) {
             return enqueue(writeDelivered => expiredPreferences(writeDelivered), async (task) => {
                 if (!isLive())
                     return expiredPreferences(task.writeDelivered);
+                refreshManifest();
                 if (typeof reduced !== "boolean")
                     throw new TypeError("reduced must be a boolean");
                 systemReducedMotion = reduced;
@@ -1647,6 +1716,7 @@ export async function createEditorSession(ports) {
             return enqueue(writeDelivered => expiredPreferences(writeDelivered), async (task) => {
                 if (!isLive())
                     return expiredPreferences(task.writeDelivered);
+                refreshManifest();
                 if (theme !== null && theme !== "light" && theme !== "dark")
                     throw new TypeError("theme must be light, dark or null");
                 inheritedTheme = theme ?? undefined;

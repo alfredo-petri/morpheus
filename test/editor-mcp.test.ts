@@ -364,7 +364,7 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
     }
   })
 
-  it("maps session lookup rejections to localized denied results without leaking the original message in call and list", async () => {
+  it("maps session lookup rejections to localized infrastructure failures in call and stays restrictive in list", async () => {
     const spy = spyRepository(await seedDraft())
     const policy = allowPolicy()
     const harness = await makeEditor({
@@ -386,12 +386,12 @@ describe("C11/C12: real MCP SDK 2.6.0 parity", () => {
       world.setReject(sentinel)
       const call = await world.client.callTool({ name: "design_state", arguments: {} })
       expect(call.isError).toBe(true)
-      expect(textOf(call)).toBe(editorMessages["pt-BR"]["error.publication.unauthorized"])
+      expect(textOf(call)).toBe(editorMessages["pt-BR"]["error.editor.infrastructure-failed"])
       expect(JSON.stringify(call)).not.toContain(sentinel)
       expect(call.structuredContent).toEqual({
         ok: false,
         command: "design.state",
-        error: { code: "publication.unauthorized", reason: { action: "draft.read" } },
+        error: { code: "editor.infrastructure-failed", reason: { source: "policy", phase: "authorize" } },
       })
       expect(spy.calls).toEqual([])
       expect(policy.calls).toEqual([])

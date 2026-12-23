@@ -251,13 +251,14 @@ try {
   const deniedCall = await client.callTool({ name: "design_options", arguments: {} })
   assert.equal(deniedCall.isError, true)
   const deniedText = (deniedCall.content as { text?: string }[])[0]?.text ?? ""
-  assert.equal(deniedText, editorMessages.en["error.publication.unauthorized"])
+  assert.equal(deniedText, editorMessages.en["error.editor.infrastructure-failed"])
   assert.ok(!JSON.stringify(deniedCall).includes(sentinel))
-  const deniedStructured = deniedCall.structuredContent as { ok: boolean; command: string; error: { code: string; reason: { action: string } } }
+  const deniedStructured = deniedCall.structuredContent as { ok: boolean; command: string; error: { code: string; reason: { source: string; phase: string } } }
   assert.equal(deniedStructured.ok, false)
   assert.equal(deniedStructured.command, "design.options")
-  assert.equal(deniedStructured.error.code, "publication.unauthorized")
-  assert.equal(deniedStructured.error.reason.action, "draft.read")
+  assert.equal(deniedStructured.error.code, "editor.infrastructure-failed")
+  assert.equal(deniedStructured.error.reason.source, "policy")
+  assert.equal(deniedStructured.error.reason.phase, "authorize")
   assert.equal(policyCalls, 0)
   const deniedList = await client.listTools()
   assert.ok(!deniedList.tools.some(tool => (DESIGN_TOOL_NAMES as readonly string[]).includes(tool.name)))
