@@ -168,6 +168,8 @@ for (const [path, language] of [["/en/", "en"], ["/pt-BR/", "pt-BR"]] as const) 
       expectColor(reason.color, paletteFor.text)
       expectColor(reason.background, paletteFor.background)
       expect(contrastRatio(channels(reason.color), channels(reason.background))).toBeGreaterThanOrEqual(4.5)
+      // Theme toggling starts the duration-morpheus color transitions; wait for them so axe samples final colors.
+      await expect.poll(() => page.evaluate(() => document.getAnimations().every(animation => animation.playState === "finished"))).toBe(true)
 
       const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
       expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([])
