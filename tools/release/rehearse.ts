@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { assertBundleBudget, formatReport, measurePackage } from "../bundle/measure.ts"
-import { dependencyCountFailures, ENTRY_POINTS, EXAMPLES, hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
+import { dependencyCountFailures, ENTRY_POINTS, EXAMPLES, hasReleaseHeading, parseRehearsalArgs, REACT_EXAMPLES, readExample } from "./lib.ts"
 
 const root = join(import.meta.dirname, "../..")
 const { keep, source } = parseRehearsalArgs(process.argv.slice(2))
@@ -72,10 +72,13 @@ try {
     }, null, 2)}\n`)
     return dir
   }
-  const writeExamples = (dir: string) => {
+  const writeExamples = (dir: string, includeReact: boolean) => {
     const examples = tree.filter(file => /^examples\/[^/]+\.ts$/.test(file))
-    check(JSON.stringify(examples.sort()) === JSON.stringify(Object.keys(EXAMPLES).sort()), `examples in ${tag} differ from the rehearsal markers`)
-    for (const file of examples) writeFileSync(join(dir, file.slice("examples/".length)), readExample(remote, tag, file))
+    check(JSON.stringify(examples.sort()) === JSON.stringify(Object.keys({ ...EXAMPLES, ...REACT_EXAMPLES }).sort()), `examples in ${tag} differ from the rehearsal markers`)
+    for (const file of examples) {
+      if (!includeReact && Object.hasOwn(REACT_EXAMPLES, file)) continue
+      writeFileSync(join(dir, file.slice("examples/".length)), readExample(remote, tag, file))
+    }
   }
   const writeMcpCheck = (dir: string) => {
     writeFileSync(join(dir, "mcp-check.ts"), `import assert from "node:assert/strict"
@@ -339,11 +342,13 @@ void mkdtempSync; void tmpdir; void join; void write
     } else {
       const installedReact = JSON.parse(readFileSync(join(dir, "node_modules/react/package.json"), "utf8"))
       check(installedReact.version === react, `expected react ${react}, installed ${installedReact.version}`)
-      check(!existsSync(join(dir, "node_modules/react-dom")), "0.7.0 ./react must not require react-dom")
+      const installedReactDom = JSON.parse(readFileSync(join(dir, "node_modules/react-dom/package.json"), "utf8"))
+      check(installedReactDom.version === react, `expected react-dom ${react}, installed ${installedReactDom.version}`)
     }
     run(dir, "pnpm", ["exec", "tsc", "-p", "."])
     if (runExamples) {
-      for (const [file, marker] of Object.entries(EXAMPLES)) {
+      const examples = react === null ? EXAMPLES : { ...EXAMPLES, ...REACT_EXAMPLES }
+      for (const [file, marker] of Object.entries(examples)) {
         const output = execFileSync(process.execPath, [file.slice("examples/".length)],
           { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, DATABASE_URL: database } })
         check(output.includes(marker), `${label}: ${file} did not print ${marker}`)
@@ -352,12 +357,12 @@ void mkdtempSync; void tmpdir; void join; void write
     for (const checkFile of consumer.checks ?? []) {
       execFileSync(process.execPath, [checkFile], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, DATABASE_URL: database } })
     }
-    report.push(`${label}: types checked${runExamples ? `, ${Object.keys(EXAMPLES).length} examples ran with their markers` : ""}${(consumer.checks ?? []).length > 0 ? `, ${(consumer.checks ?? []).length} extra check(s)` : ""}`)
+    report.push(`${label}: types checked${runExamples ? `, ${Object.keys(consumer.react === null ? EXAMPLES : { ...EXAMPLES, ...REACT_EXAMPLES }).length} examples ran with their markers` : ""}${(consumer.checks ?? []).length > 0 ? `, ${(consumer.checks ?? []).length} extra check(s)` : ""}`)
   }
 
   // Consumer without React: React is never installed; ./react is only an optional peer.
   const baseDir = prepare("consumer")
-  writeExamples(baseDir)
+  writeExamples(baseDir, false)
   writeMcpCheck(baseDir)
   addDev(baseDir, ["typescript", "@types/node", "pg", "@types/pg"])
   run(baseDir, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`])
@@ -412,9 +417,9 @@ void mkdtempSync; void tmpdir; void join; void write
   const reactConsumers: Consumer[] = []
   for (const [major, version] of Object.entries(REACT_VERSIONS)) {
     const dir = prepare(`consumer-react-${major}`)
-    writeExamples(dir)
+    writeExamples(dir, true)
     addDev(dir, ["typescript", "@types/node", "pg", "@types/pg", "@types/react", "@types/react-dom"])
-    run(dir, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`, `react@${version}`])
+    run(dir, "pnpm", ["add", store, source ? `${source}#${tag}` : `git+file://${remote}#${tag}`, `react@${version}`, `react-dom@${version}`])
     writeFileSync(join(dir, "react-check.ts"), `import { createElement } from "react"
 import type { DesignResolution } from "@alfredo-petri/morpheus/core"
 import { MorpheusSurface, useMorpheus, useSectionVariant } from "@alfredo-petri/morpheus/react"

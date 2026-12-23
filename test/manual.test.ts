@@ -148,3 +148,18 @@ it("documents the selector compound rules and the zero specificity of :where(...
   expect(spec).toContain("especificidade zero")
   expect(spec).toMatch(/compound\s*=\s*"&"\s*\(/)
 })
+
+it("documents Server Components guidance and the React 18 SSR stylesheet recipe, and runs the React example", async () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  const react = rendering.slice(rendering.indexOf("## React"), rendering.indexOf("## Astro"))
+  expect(react).toContain("Server Components")
+  expect(react).toContain('"use client"')
+  expect(react).toContain("React 18")
+  expect(react).toMatch(/<style[^>]*>\{css\}|surfaceStyleSheet|toCssText/)
+  const tokens = marked.lexer(readFileSync("docs/rendering.md", "utf8"))
+  const example = tokens.find((token): token is Tokens.Code => token.type === "code" && token.text.includes("react example:"))
+  expect(example?.lang).toBe("ts")
+  expect(`${example?.text}\n`).toBe(readFileSync("examples/react.ts", "utf8"))
+  await expect(import("../examples/react.ts")).resolves.toBeDefined()
+  expect(rendering).toContain("26.15.1")
+})

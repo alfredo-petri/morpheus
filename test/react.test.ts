@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { StrictMode, createElement } from "react"
+import { StrictMode, createElement, useLayoutEffect, useRef } from "react"
 import type { ReactNode } from "react"
 import { act, cleanup, render } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -336,4 +336,63 @@ describe("MorpheusSurface", () => {
     }
   })
 
+
+  it("gives distinct error messages from useMorpheus and useSectionVariant", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    const messages: string[] = []
+    function Bare() { useMorpheus(); return null }
+    function Missing() { useSectionVariant("missing"); return null }
+    for (const element of [
+      createElement(Bare),
+      createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "reduced" }, createElement(Missing)),
+    ]) {
+      let caught: unknown
+      try {
+        render(element)
+      } catch (error) {
+        caught = error
+      }
+      expect(caught).toBeInstanceOf(Error)
+      const message = (caught as Error).message
+      expect(message.length).toBeGreaterThan(0)
+      messages.push(message)
+    }
+    expect(messages[0]).toMatch(/useMorpheus.*MorpheusSurface/)
+    expect(messages[1]).toMatch(/useSectionVariant/)
+    expect(messages[0]).not.toBe(messages[1])
+    consoleError.mockRestore()
+  })
+
+  it("keeps variables visible to children's layout effects across updates and unmount", () => {
+    installMedia({ [REDUCED]: false, [DARK]: false })
+    const seen: string[] = []
+    function Child({ label }: { label: string }) {
+      useMorpheus()
+      const ref = useRef<HTMLSpanElement>(null)
+      useLayoutEffect(() => {
+        const surface = ref.current?.parentElement as HTMLElement
+        seen.push(`${label}:setup:${surface.style.getPropertyValue("--morpheus-color-background")}`)
+        return () => {
+          seen.push(`${label}:cleanup:${surface.style.getPropertyValue("--morpheus-color-background")}`)
+        }
+      })
+      return createElement("span", { ref }, label)
+    }
+    const tree = (theme: "light" | "dark") => createElement(MorpheusSurface, { resolution: editorial, theme, motion: "full" },
+      createElement(Child, { label: theme }))
+    const view = render(tree("light"))
+    const surface = surfaceOf(view.container)
+    seen.length = 0
+    view.rerender(tree("dark"))
+    view.unmount()
+    const light = editorial.tokens.color.light.background.$value.hex
+    const dark = editorial.tokens.color.dark.background.$value.hex
+    expect(seen).toEqual([
+      `light:cleanup:${light}`,
+      `dark:setup:${light}`,
+      `dark:cleanup:${dark}`,
+    ])
+    expect(surface.style.getPropertyValue("--morpheus-color-background")).toBe("")
+    expect(surface.hasAttribute("data-morpheus-pattern")).toBe(false)
+  })
 })

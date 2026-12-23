@@ -1,6 +1,6 @@
 import { controlProperty } from "../core/own.js";
 function fail() {
-    throw TypeError("attributes");
+    throw TypeError();
 }
 /**
  * Surface attributes derived from a resolution: active pattern and one
@@ -8,17 +8,18 @@ function fail() {
  * and IDs that cannot form a distinct attribute name before emitting anything.
  */
 export function surfaceAttributes(resolution) {
-    if (!resolution || typeof resolution !== "object" || !resolution.pattern || !resolution.controls)
+    if (!resolution?.pattern || !resolution.controls)
         fail();
     const attributes = { "data-morpheus-pattern": resolution.pattern.id };
-    for (const [id, control] of Object.entries(resolution.controls)) {
+    for (const id in resolution.controls) {
+        const control = resolution.controls[id];
         if (control.kind !== "choice")
             continue;
         const property = controlProperty(id);
         if (!property)
             fail();
         const name = `data-morpheus-control-${property.slice(19)}`;
-        if (Object.hasOwn(attributes, name))
+        if (name in attributes)
             fail();
         attributes[name] = control.value;
     }

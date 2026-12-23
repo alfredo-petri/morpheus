@@ -14,13 +14,10 @@ export interface StyleTarget {
   removeProperty(name: string): unknown
 }
 
-const GENERIC = new Set([
-  "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math", "emoji", "fangsong",
-  "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded",
-])
+const GENERIC = "serif sans-serif monospace cursive fantasy system-ui math emoji fangsong ui-serif ui-sans-serif ui-monospace ui-rounded".split(" ")
 
 const fontList = (families: readonly string[]) =>
-  families.map(name => (GENERIC.has(name) ? name : `"${name}"`)).join(", ")
+  families.map(name => (GENERIC.includes(name) ? name : `"${name}"`)).join(", ")
 
 /** Variables for one theme and motion preference (browser runtime, no Zod or contrast work). */
 export function cssVariablesFor(
@@ -30,19 +27,21 @@ export function cssVariablesFor(
 ): CssVariables {
   const { tokens } = resolution
   const colors = tokens.color[theme]
+  const raw = (token: { readonly $value: { readonly value: number } }): number => token.$value.value
   const variables: Record<string, string> = {
     "--morpheus-font-heading": fontList(tokens.font.heading.$value),
     "--morpheus-font-body": fontList(tokens.font.body.$value),
-    "--morpheus-radius": `${tokens.radius.$value.value}px`,
-    "--morpheus-color-background": colors.background.$value.hex,
-    "--morpheus-color-text": colors.text.$value.hex,
-    "--morpheus-color-brand": colors.brand.$value.hex,
-    "--morpheus-color-on-brand": colors.onBrand.$value.hex,
-    "--morpheus-color-focus": colors.focus.$value.hex,
-    ...(motion === null ? {} : { "--morpheus-duration": motion === "reduced" ? "0ms" : `${tokens.duration.$value.value}ms` }),
+    "--morpheus-radius": `${raw(tokens.radius)}px`,
   }
-  for (const [step, token] of Object.entries(tokens.space)) variables[`--morpheus-space-${step}`] = `${token.$value.value}px`
-  for (const [id, control] of Object.entries(resolution.controls)) {
+  for (const [role, token] of Object.entries(colors)) {
+    variables[`--morpheus-color-${role.replace(/[A-Z]/g, "-$&").toLowerCase()}`] = token.$value.hex
+  }
+  if (motion !== null) variables["--morpheus-duration"] = motion === "reduced" ? "0ms" : `${raw(tokens.duration)}ms`
+  for (const step in tokens.space) {
+    variables[`--morpheus-space-${step}`] = `${raw(tokens.space[step as keyof typeof tokens.space]!)}px`
+  }
+  for (const id in resolution.controls) {
+    const control = resolution.controls[id]!
     if (control.kind !== "range") continue
     const name = controlProperty(id)
     if (!name) throw TypeError()
@@ -65,6 +64,6 @@ export function buildCssVariables(resolution: DesignResolution): CssVariableSets
 
 /** Replace the variables of one surface: set `next` and remove names only `previous` had. */
 export function applyCssVariables(target: StyleTarget, next: CssVariables, previous: CssVariables = {}): void {
-  for (const name of Object.keys(previous)) if (!Object.hasOwn(next, name)) target.removeProperty(name)
-  for (const [name, value] of Object.entries(next)) target.setProperty(name, value)
+  for (const name of Object.keys(previous)) if (!(name in next)) target.removeProperty(name)
+  for (const name of Object.keys(next)) target.setProperty(name, next[name as `--morpheus-${string}`]!)
 }

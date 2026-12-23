@@ -3,7 +3,7 @@ import { globSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
-import { dependencyCountFailures, ENTRY_POINTS, EXAMPLES, hasReleaseHeading, parseRehearsalArgs, readExample } from "./lib.ts"
+import { dependencyCountFailures, ENTRY_POINTS, EXAMPLES, hasReleaseHeading, parseRehearsalArgs, REACT_EXAMPLES, readExample } from "./lib.ts"
 
 it("rejects a source with a fragment, because the rehearsal appends the tag itself", () => {
   expect(parseRehearsalArgs(["--source=git+https://example.com/morpheus.git"]))
@@ -55,10 +55,11 @@ it("dates every released version in the changelog", () => {
 
 it("gives every documented example its own marker and checks every exported entry point (C13)", () => {
   const root = join(import.meta.dirname, "../..")
-  expect(Object.keys(EXAMPLES).sort()).toEqual(globSync("examples/*.ts", { cwd: root }).sort())
-  for (const [file, marker] of Object.entries(EXAMPLES)) {
+  const all = { ...EXAMPLES, ...REACT_EXAMPLES }
+  expect(Object.keys(all).sort()).toEqual(globSync("examples/*.ts", { cwd: root }).sort())
+  for (const [file, marker] of Object.entries(all)) {
     expect(marker.length, file).toBeGreaterThan(0)
-    expect(Object.entries(EXAMPLES).filter(([, other]) => other === marker), file).toHaveLength(1)
+    expect(Object.entries(all).filter(([, other]) => other === marker), file).toHaveLength(1)
   }
   const pkg: { exports: Record<string, string | { types?: string; default?: string }> } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
   const declared = Object.values(pkg.exports).flatMap(target =>

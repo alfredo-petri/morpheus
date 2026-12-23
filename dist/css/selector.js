@@ -116,7 +116,7 @@ function parseWith(selector, simple, ampersands) {
             if (character === undefined)
                 break;
             if (character === "&") {
-                if (simple)
+                if (simple || count > 0)
                     fail();
                 seenAmpersands++;
                 position++;
@@ -134,7 +134,7 @@ function parseWith(selector, simple, ampersands) {
                 parsePseudo();
             }
             else if (TYPE_START.test(character)) {
-                if (simple)
+                if (simple || count > 0)
                     fail();
                 parseType();
             }

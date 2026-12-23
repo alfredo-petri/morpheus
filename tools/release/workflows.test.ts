@@ -35,3 +35,12 @@ it("fails the database tests without a database instead of skipping them (C16)",
   expect(result.status).not.toBe(0)
   expect(`${result.stdout}${result.stderr}`).toContain("MORPHEUS_TEST_DATABASE_URL is not set")
 }, 60_000)
+
+it("pins the Node runtime used for measurements through .node-version", () => {
+  const pinned = readFileSync(join(root, ".node-version"), "utf8").trim()
+  expect(pinned).toMatch(/^26\.\d+\.\d+$/)
+  const workflow = readFileSync(join(root, ".github/workflows/package.yml"), "utf8")
+  expect(workflow).not.toMatch(/node-version: 26\s*$/m)
+  expect(workflow.match(/node-version-file: \.node-version/g)).toHaveLength(4)
+  expect(readFileSync(join(root, ".github/workflows/docs.yml"), "utf8")).toContain("node-version-file: .node-version")
+})

@@ -83,6 +83,81 @@ For a shadcn/ui bridge, map the host variables to the Morpheus variables on the 
 - `system` follows `matchMedia("(prefers-color-scheme: dark)")` with a change listener; `inherit` reads the `dark` class on an ancestor through a `MutationObserver` without writing the class or storage.
 - Motion floor (React): server hydration and the first render write no full duration. After mount, the runtime reads `matchMedia("(prefers-reduced-motion: reduce)")` before paint and on every subscription (including when it returns from a hidden Activity): when the media does not request reduction and `motion` allows it, it applies the full map/duration so a React-only page without a stylesheet still has motion; when media requests reduction, or changes to request it, it applies `0ms` immediately. It observes changes in both directions and removes listeners on unmount. Use the explicit prop `motion="reduced"` for explicit non-media reduction in React, because the component's inline `--morpheus-duration` wins over the stylesheet's reduced selector/attribute. The media floor is enforced by the component in `matchMedia` and by the stylesheet `@media (prefers-reduced-motion: reduce)`. Without a stylesheet, server-rendered React markup cannot prevent a theme or motion flash; the component applies variables and attributes after mount.
 - No theme/motion selection in the editor changes the site's personal preference; the component has no storage side effects.
+- **Server Components:** `MorpheusSurface` uses hooks, so in a React Server Components environment import and render it from a Client Component marked with `"use client"` (you may still pass server-rendered children through it). The browser runtime does not run on the server; the server HTML contains no inline variables, `style` attribute or full duration.
+- **React 18 SSR style recipe:** React 18 has no `Activity` and `renderToString`/`renderToStaticMarkup` do not run layout effects. Emit the host-scoped stylesheet in the document head (with your nonce) using `toCssText(toCssVariables(resolution), scope)` or the Astro helper `surfaceStyleSheet`, and render `MorpheusSurface` with `theme="system"` or `theme="inherit"` so the stylesheet resolves the theme and the reduced-motion floor before hydration; the component applies the inline map after mount. For example:
+
+```tsx
+import { toCssText, toCssVariables } from "@alfredo-petri/morpheus/css"
+import { MorpheusSurface } from "@alfredo-petri/morpheus/react"
+
+const scope = {
+  surface: '[data-morpheus-org="example-org"][data-morpheus-surface="public"]',
+  dark: { media: { prefersColorScheme: "dark" as const } },
+  reducedMotion: { selector: '[data-morpheus-motion="reduced"]' },
+}
+const css = toCssText(toCssVariables(resolution), scope)
+// Render <style nonce={nonce}>{css}</style> in <head> and:
+const page = <MorpheusSurface resolution={resolution} theme="system" motion="system">…</MorpheusSurface>
+```
+
+- **React example:** this executable example renders the server markup with React and checks the host stylesheet recipe:
+
+```ts
+import assert from "node:assert/strict"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { resolveDesign, type DesignConfig, type DesignManifest, type HostCapabilities } from "@alfredo-petri/morpheus/core"
+import { toCssText, toCssVariables } from "@alfredo-petri/morpheus/css"
+import { MorpheusSurface } from "@alfredo-petri/morpheus/react"
+
+const manifest = {
+  patterns: [{
+    kind: "concrete",
+    id: "editorial",
+    version: "1.0.0",
+    controls: {},
+    constraints: [],
+    sections: { hero: { variants: ["typographic"], default: "typographic" } },
+  }],
+} as const satisfies DesignManifest
+
+const context = { organization: "example-org", surface: "public" } as const
+const capabilities: HostCapabilities = {
+  sections: [{ id: "intro", type: "hero" }],
+  renderers: { hero: ["typographic"] },
+  fonts: { editorial: { heading: ["Fraunces", "serif"], body: ["Inter", "sans-serif"] } },
+}
+const config: DesignConfig = {
+  schemaVersion: 1,
+  context,
+  identity: { brand: { l: 0.55, c: 0.15, h: 220 }, contrast: "standard", fonts: "editorial", space: 4, radius: 6, motion: 200 },
+  activePattern: "editorial",
+  patterns: { editorial: "1.0.0" },
+  preferences: { editorial: { controls: {} } },
+}
+const result = resolveDesign({ context, capabilities, manifest, config })
+if (!result.ok) throw new Error("example configuration must resolve")
+const resolution = result.value
+
+const scope = {
+  surface: '[data-morpheus-org="example-org"][data-morpheus-surface="public"]',
+  dark: { media: { prefersColorScheme: "dark" as const } },
+  reducedMotion: { selector: '[data-morpheus-motion="reduced"]' },
+}
+const css = toCssText(toCssVariables(resolution), scope)
+assert.match(css, /@media \(prefers-reduced-motion: reduce\)/)
+
+const markup = renderToStaticMarkup(createElement(MorpheusSurface, {
+  resolution,
+  theme: "system",
+  motion: "full",
+}, createElement("span", null, "content")))
+assert.match(markup, />content</)
+assert.doesNotMatch(markup, /style=|--morpheus-duration|200ms/)
+console.log(`react example: server markup without inline styles and ${css.length}-character stylesheet`)
+```
+
+Balance is measured on the pinned Node 26.15.1 runtime with esbuild ESM minified and gzip -9, as in the CI workflow; check the report printed by `pnpm test:bundle`.
 
 ## Astro
 
