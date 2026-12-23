@@ -48,5 +48,7 @@ it("pins the Node runtime used for measurements through .node-version", () => {
   const workflow = readFileSync(join(root, ".github/workflows/package.yml"), "utf8")
   expect(workflow).not.toMatch(/node-version: 26\s*$/m)
   expect(workflow.match(/node-version-file: \.node-version/g)).toHaveLength(4)
-  expect(readFileSync(join(root, ".github/workflows/docs.yml"), "utf8")).toContain("node-version-file: .node-version")
+  const docsWorkflow = readFileSync(join(root, ".github/workflows/docs.yml"), "utf8")
+  expect(docsWorkflow).toContain("node-version-file: .node-version")
+  expect(docsWorkflow).toContain("fetch-depth: 0")
 })
