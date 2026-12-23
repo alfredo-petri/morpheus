@@ -139,14 +139,15 @@ it("documents the design MCP guide, tool table, skill and example verbatim and r
   expect(read("docs/design-mcp.md")).toContain("SkillCatalog.reload()")
 })
 
-it("documents the selector compound rules and the zero specificity of :where(... &)", () => {
+it("documents the selector compound rules and why :where(.dark) & is recommended", () => {
   const rendering = readFileSync("docs/rendering.md", "utf8")
-  expect(rendering).toMatch(/type selector[^\n]*start of a compound/i)
-  expect(rendering).toMatch(/&[^\n]*(first|start) of a compound|ambersand[^\n]*(first|start)/i)
-  expect(rendering).toContain("zero specificity")
+  expect(rendering).toMatch(/type selector is allowed only at the start of a compound/i)
+  expect(rendering).toMatch(/prefix-`&` form[^\n]*throws when the surface starts with a type/i)
+  expect(rendering).toContain("zeroes its specificity")
+  expect(rendering).toContain("Use `:where(.dark) &`, not `:where(.dark &)`")
   const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
-  expect(spec).toContain("especificidade zero")
-  expect(spec).toMatch(/compound\s*=\s*"&"\s*\(/)
+  expect(spec).toContain("zera a especificidade")
+  expect(spec).toMatch(/compound\s*=\s*type\s*\(\s*"&"/)
 })
 
 it("documents Server Components guidance and the React 18 SSR stylesheet recipe, and runs the React example", async () => {
@@ -222,4 +223,23 @@ it("documents migrate disabled-variant ordering, confirmation reuse and approval
   expect(editor).toMatch(/\| `editor\.confirmation-reused` \|[^\n]*request a new challenge/i)
   const telemetry = editor.slice(editor.indexOf("## Telemetry and snapshots"))
   expect(telemetry).toMatch(/has\(name\)|toolCatalog\(\)\.has/i)
+})
+
+it("documents selector prefix& compatibility, dark specificity, SSR attributes and cleanup limits", () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  expect(rendering).toMatch(/prefix-`?&`?[^\n]*keeps the 0\.8\.0 CSS/i)
+  expect(rendering).toContain("Use `:where(.dark) &`, not `:where(.dark &)`")
+  expect(rendering).toContain("dangerouslySetInnerHTML")
+  expect(rendering).toContain("data-morpheus-org")
+  expect(rendering).toContain("data-morpheus-surface")
+  expect(rendering).toMatch(/theme="inherit"[^\n]*still follows an ancestor `\.dark`/)
+  const reactSection = section("docs/rendering.md", "React").map(token => token.raw).join("")
+  for (const term of ["mount", "StrictMode", "`as`", "passive effect"]) {
+    expect(reactSection.toLowerCase(), term).toContain(term.toLowerCase())
+  }
+  const core = readFileSync("docs/core.md", "utf8")
+  expect(core).toMatch(/only the five known roles.*background.*text.*brand.*onBrand.*focus/s)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).not.toContain("opção travada na organização")
+  expect(spec).toContain("literal entra na 0.9.0")
 })
