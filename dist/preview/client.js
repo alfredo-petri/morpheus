@@ -107,7 +107,7 @@ export function createPreviewHost(frame, binding, options) {
         const staleLoads = current !== null && !current.loaded ? 1 : 0;
         retire();
         const next = {
-            nonce, target, staleLoads, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, abandoned: false, loaded: false,
+            nonce, target, staleLoads, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, pendingError: null, submitted: resolve !== undefined, abandoned: false, loaded: false,
             timer: window.setTimeout(() => {
                 next.expired = true;
                 const { resolve: settle } = next;
@@ -171,11 +171,14 @@ export function createPreviewHost(frame, binding, options) {
                 if (message.type !== "morpheus:focus-editor")
                     accept(current, error);
             }
-            else if (message.type === "morpheus:focus-editor")
-                notify(() => callbacks.onFocusEditor?.());
+            else if (message.type === "morpheus:focus-editor") {
+                if (current.answer === "ready")
+                    notify(() => callbacks.onFocusEditor?.());
+            }
             else if (!error) {
                 // A successful reload after an error page restores the channel and announces readiness.
                 const recovered = current.answer !== "ready";
+                current.pendingError = null;
                 if (recovered)
                     current.answer = "ready";
                 again(current);
@@ -185,11 +188,18 @@ export function createPreviewHost(frame, binding, options) {
             else if (silence !== undefined && current.answer === "ready") {
                 // The iframe reloaded and the new document is an error page: stop delivering updates.
                 current.answer = error.code;
+                current.pendingError = null;
                 clearSilence();
                 report(error);
             }
             else {
                 // An error page repeats its own code when it connects again; any other error happened later.
+                // A reasonless error after the document load may be the error page of a reload whose load event
+                // arrives after its message; the next load confirms it and stops updates without a false history.
+                if (current.answer === "ready" && !error.reason && current.loaded && !current.submitted)
+                    current.pendingError = error;
+                else
+                    current.pendingError = null;
                 if (error.code === current.answer && !error.reason)
                     again(current);
                 report(error);
@@ -212,6 +222,12 @@ export function createPreviewHost(frame, binding, options) {
             return;
         if (current.staleLoads > 0) {
             current.staleLoads--;
+            return;
+        }
+        if (current.pendingError !== null && current.answer === "ready" && current.loaded) {
+            current.answer = current.pendingError.code;
+            current.pendingError = null;
+            clearSilence();
             return;
         }
         if (!current.loaded)

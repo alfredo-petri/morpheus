@@ -405,3 +405,18 @@ it("documents the delivered 0.9.0 editor and preview docs and the integrated spe
   expect(spec).not.toMatch(/prévia neste PR; UI do editor no seguinte/)
   expect((spec.match(/verifySession\(request: PreviewServerRequest & \{ readonly expectedContext: DesignContext \}\)/g) ?? []).length).toBe(1)
 })
+
+
+it("documents the visual editor, preview binding export and validators as delivered 0.9.0 state (round 4 item 13)", () => {
+  const core = readFileSync("docs/core.md", "utf8")
+  expect(core).not.toContain("Not available yet: the visual React editor")
+  expect(core).not.toContain("The visual editor is planned for v0.9.0")
+  expect(core).toContain("editor-ui.md")
+  const design = readFileSync("docs/design.md", "utf8")
+  expect(design).not.toContain("remain planned for v0.9.0")
+  expect(design).not.toContain("visual editor, preview and React editor components are planned for v0.9.0")
+  expect(design).toContain("editor-ui.md")
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).not.toContain("will be exported as `validateEditorPreviewBinding(binding)`")
+  expect(preview).toMatch(/exported as `validateEditorPreviewBinding\(binding\)` from `\.\/react\/editor`/i)
+})

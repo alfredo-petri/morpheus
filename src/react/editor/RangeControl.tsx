@@ -76,17 +76,18 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     committedRef.current = bounded
     displayRef.current = bounded
     setDisplay(bounded)
+    const syncWithValue = () => {
+      const current = valueRef.current
+      displayRef.current = current
+      pendingRef.current = current
+      committedRef.current = current
+      setDisplay(current)
+    }
     const settle = (ok: boolean) => {
       inFlightRef.current--
-      // Responses of older keys never move the thumb of a newer optimistic value.
-      if (request !== requestRef.current) return
-      if (!ok) {
-        const current = valueRef.current
-        displayRef.current = current
-        pendingRef.current = current
-        committedRef.current = current
-        setDisplay(current)
-      }
+      // Responses of older keys never snap the thumb; once every response settles the control
+      // converges to the session value of the newest prop snapshot.
+      if ((request === requestRef.current && !ok) || inFlightRef.current === 0) syncWithValue()
     }
     Promise.resolve(commitRef.current(bounded)).then(settle).catch(() => settle(false))
   }

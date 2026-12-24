@@ -110,6 +110,7 @@ interface SessionOptions {
   readonly policy?: PublicationPolicy
   readonly sessionId?: string
   readonly manifest?: typeof referenceManifest
+  readonly capabilities?: typeof capabilities
 }
 
 async function makeSession(options: SessionOptions = {}) {
@@ -135,7 +136,7 @@ async function makeSession(options: SessionOptions = {}) {
     }
   }
   const session = await createEditorSession({
-    publication, policy, clock, context, actor: "ana", sessionId: options.sessionId ?? "tab-1", capabilities, manifest,
+    publication, policy, clock, context, actor: "ana", sessionId: options.sessionId ?? "tab-1", capabilities: options.capabilities ?? capabilities, manifest,
     ...(options.savedDraft || options.published ? {} : options.config === undefined ? {} : { initialConfig: options.config }),
     ...(options.preferences === undefined ? {} : { preferences: options.preferences }),
     ...(options.labels === undefined ? {} : { labels: options.labels }),
@@ -255,6 +256,7 @@ describe("DesignEditor controls and single owner state (C14, C17)", () => {
       },
     })
     const view = await renderEditor(session)
+    const initial = session.state().config
     expect(view.container.firstElementChild?.getAttribute("lang")).toBe("en")
     const ranges = view.container.querySelectorAll<HTMLInputElement>("input[type=range]")
     expect(ranges.length).toBeGreaterThanOrEqual(4)
@@ -296,13 +298,22 @@ describe("DesignEditor controls and single owner state (C14, C17)", () => {
     expect(view.container.textContent).toContain("Bento")
     expect(session.state().config?.preferences.editorial?.controls?.readingWidth).toBe(72)
 
-    // Undo through the keyboard shortcut until the start.
+    // Undo through the keyboard shortcut until the start restores the initial configuration.
     const undo = vi.spyOn(session, "execute")
     const root = view.container.firstElementChild as HTMLElement
     act(() => { root.focus() })
-    fireEvent.keyDown(root, { key: "z", ctrlKey: true })
-    await waitFor(() => expect(undo.mock.calls.some(call => call[0] === "design.undo")).toBe(true))
-    expect(session.state().canUndo).toBe(true)
+    let undoCount = 0
+    while (session.state().canUndo && undoCount < 10) {
+      const before = session.state().localRevision
+      fireEvent.keyDown(root, { key: "z", ctrlKey: true })
+      await waitFor(() => expect(session.state().localRevision).toBeGreaterThan(before))
+      undoCount++
+    }
+    expect(undoCount).toBeGreaterThan(1)
+    expect(session.state().canUndo).toBe(false)
+    expect(session.state().config).toEqual(initial)
+    expect(session.state().config?.activePattern).toBe("editorial")
+    expect(undo.mock.calls.filter(call => call[0] === "design.undo").length).toBe(undoCount)
   })
 
   it("uses the resolved catalog from session.preferences() in English, pt-BR and host additions", async () => {
@@ -1569,7 +1580,7 @@ describe("DesignEditor round 3 findings", () => {
     expect(view.container.textContent).not.toContain("#99")
   })
 
-  it("adds five delayed keyboard steps in RangeControl and ignores stale responses (item 6)", async () => {
+  it("adds five delayed keyboard steps in RangeControl and converges to the session value (item 6, round 4 item 7)", async () => {
     const calls: number[] = []
     const resolvers: Array<(ok: boolean) => void> = []
     const view = render(createElement(RangeControl, {
@@ -1592,7 +1603,29 @@ describe("DesignEditor round 3 findings", () => {
       for (const resolve of resolvers.slice(1)) resolve(true)
       await Promise.resolve()
     })
+    // The prop remains the session value 70: once the delayed responses settle, the thumb follows it.
+    await waitFor(() => expect(input.value).toBe("70"))
+  })
+
+  it("converges to a newer value prop that arrives before delayed RangeControl responses (round 4 item 7)", async () => {
+    const resolvers: Array<(ok: boolean) => void> = []
+    const onCommit = () => new Promise<boolean>(resolve => { resolvers.push(resolve) })
+    const tree = (value: number) => createElement(RangeControl, {
+      label: "Width", value, min: 0, max: 100, step: 1, unit: "px", onCommit,
+    })
+    const view = render(tree(70))
+    const input = view.getByLabelText("Width") as HTMLInputElement
+    input.focus()
+    act(() => {
+      for (let index = 0; index < 5; index++) fireEvent.keyDown(input, { key: "ArrowRight" })
+    })
     expect(input.value).toBe("75")
+    view.rerender(tree(60))
+    await act(async () => {
+      for (const resolve of resolvers) resolve(true)
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(input.value).toBe("60"))
   })
 
   it("resolves every requestLeave on a second request, another dialog and unmount (item 7)", async () => {
@@ -1708,6 +1741,238 @@ describe("DesignEditor round 3 findings", () => {
     await act(async () => { await Promise.resolve() })
     expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toEqual([])
     expect(session.state().config?.identity.fonts).toBe("serif-sans")
+  })
+})
+
+describe("DesignEditor round 4 findings", () => {
+  it("closes a discard dialog on session switch and sends no commands to the new session (item 1)", async () => {
+    const { session: sessionA } = await makeSession({ config: profiles, savedDraft: true, sessionId: "tab-a" })
+    const { session: sessionB } = await makeSession({ config: profiles, savedDraft: true, sessionId: "tab-b" })
+    await sessionA.execute("design.setControl", { control: "readingWidth", value: 70 })
+    await sessionB.execute("design.setControl", { control: "readingWidth", value: 66 })
+    const view = await renderEditor(sessionA)
+    fireEvent.change(screen.getByLabelText("Preset ID"), { target: { value: "editorial-focus" } })
+    fireEvent.change(screen.getByLabelText("Preset version"), { target: { value: "1.0.0" } })
+    fireEvent.click(button(view.container, "Apply preset"))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Discard unsaved changes?")
+    const beforeB = sessionB.state()
+    expect(beforeB.dirty).toBe(true)
+    const executeB = vi.spyOn(sessionB, "execute")
+    view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(view.container.textContent).not.toContain("Discard unsaved changes?"))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(executeB.mock.calls.filter(call => call[0] !== "design.options")).toEqual([])
+    expect(sessionB.state().dirty).toBe(true)
+    expect(sessionB.state().config).toEqual(beforeB.config)
+    expect(sessionB.state().config?.preferences.editorial?.controls?.readingWidth).toBe(66)
+  })
+
+  it("closes a sensitive confirmation dialog on session switch and sends no commands to the new session (item 1)", async () => {
+    const { session: sessionA } = await makeSession({ config: profiles, savedDraft: true, sessionId: "tab-a", tools: { sensitive: { publish: true } } })
+    const { session: sessionB } = await makeSession({ config: profiles, savedDraft: true, sessionId: "tab-b" })
+    await sessionB.execute("design.setControl", { control: "readingWidth", value: 66 })
+    const view = await renderEditor(sessionA)
+    fireEvent.click(button(view.container, "Publish"))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Confirm this action")
+    const beforeB = sessionB.state()
+    const executeB = vi.spyOn(sessionB, "execute")
+    view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(executeB.mock.calls.filter(call => call[0] !== "design.options")).toEqual([])
+    expect(sessionB.state()).toMatchObject({ dirty: true, config: beforeB.config })
+  })
+
+  it("serializes Save after pending identity edits (item 3)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const original = session.execute.bind(session)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    const execute = vi.spyOn(session, "execute").mockImplementation(async (command, input, envelope) => {
+      const result = await original(command, input, envelope)
+      if (command === "design.setIdentity" && !held) {
+        held = true
+        await gate
+      }
+      return result
+    })
+    const view = await renderEditor(session)
+    const spacing = screen.getByLabelText("Spacing") as HTMLInputElement
+    for (let index = 0; index < 8; index++) fireEvent.keyDown(spacing, { key: "ArrowRight" })
+    await waitFor(() => expect(session.state().config?.identity.space).toBe(5))
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(1)
+    fireEvent.click(button(view.container, "Save"))
+    release()
+    await waitFor(() => expect(session.state().config?.identity.space).toBe(12))
+    await waitFor(() => expect(session.state().dirty).toBe(false))
+    expect(session.state().baseline?.identity.space).toBe(12)
+  })
+
+  it("serializes Undo after pending identity edits (item 3)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const original = session.execute.bind(session)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    const execute = vi.spyOn(session, "execute").mockImplementation(async (command, input, envelope) => {
+      const result = await original(command, input, envelope)
+      if (command === "design.setIdentity" && !held) {
+        held = true
+        await gate
+      }
+      return result
+    })
+    const view = await renderEditor(session)
+    const spacing = screen.getByLabelText("Spacing") as HTMLInputElement
+    for (let index = 0; index < 8; index++) fireEvent.keyDown(spacing, { key: "ArrowRight" })
+    await waitFor(() => expect(session.state().config?.identity.space).toBe(5))
+    await waitFor(() => expect(button(view.container, "Undo").getAttribute("aria-disabled")).toBeNull())
+    fireEvent.click(button(view.container, "Undo"))
+    release()
+    await waitFor(() => expect(session.state().config?.identity.space).toBe(11))
+    expect(execute.mock.calls.filter(call => call[0] === "design.undo")).toHaveLength(1)
+  })
+
+  it("resyncs working preview with config after a Published navigation timeout, with or without a late answer (item 5)", async () => {
+    for (const late of [false, true]) {
+      const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+      restoreMedia = media.restore
+      const frames = installIframeWindows()
+      const forms = spyForms()
+      const realSetTimeout = window.setTimeout.bind(window)
+      const realClearTimeout = window.clearTimeout.bind(window)
+      let nextTimer = 100000
+      const timers = new Map<number, () => void>()
+      const setTimeoutSpy = vi.spyOn(window, "setTimeout").mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+        if (timeout === 30_000 && typeof handler === "function") {
+          const id = nextTimer++
+          timers.set(id, () => { timers.delete(id); (handler as (...values: unknown[]) => void)(...args) })
+          return id as unknown as number
+        }
+        return realSetTimeout(handler, timeout, ...args)
+      }) as typeof window.setTimeout)
+      const clearTimeoutSpy = vi.spyOn(window, "clearTimeout").mockImplementation(((id?: number) => {
+        if (typeof id === "number" && timers.delete(id)) return
+        realClearTimeout(id)
+      }) as typeof window.clearTimeout)
+      try {
+        const { session } = await makeSession({ config: profiles, savedDraft: true })
+        const view = await renderEditor(session)
+        const iframe = view.container.querySelector("iframe")!
+        await fireReady(iframe)
+        fireEvent.click(screen.getByRole("radio", { name: "Published" }))
+        await waitFor(() => expect(forms.submissions).toHaveLength(1))
+        const publishedNonce = forms.submissions[0]!.fields.nonce
+        expect(forms.submissions[0]!.action).toBe(`${PREVIEW}/published`)
+        expect([...timers.values()]).toHaveLength(1)
+        await act(async () => {
+          for (const fire of [...timers.values()]) fire()
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        if (late) await fireReady(iframe, publishedNonce)
+        const spacing = screen.getByLabelText("Spacing") as HTMLInputElement
+        fireEvent.keyDown(spacing, { key: "ArrowRight" })
+        await waitFor(() => expect(forms.submissions).toHaveLength(2))
+        expect(forms.submissions[1]!.action).toBe(`${PREVIEW}/preview`)
+        expect(forms.submissions[1]!.fields.config).toContain('"space":5')
+        expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true)
+        await fireReady(iframe, forms.submissions[1]!.fields.nonce)
+        await waitFor(() => expect(view.container.firstElementChild?.getAttribute("data-preview-status")).toBe("ready"))
+      } finally {
+        setTimeoutSpy.mockRestore()
+        clearTimeoutSpy.mockRestore()
+        forms.restore()
+        frames.restore()
+        cleanup()
+        restoreMedia?.()
+        restoreMedia = undefined
+      }
+    }
+  })
+
+  it("preserves a focused brand hex draft when config changes (item 8)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    const input = screen.getByLabelText("Brand color code") as HTMLInputElement
+    input.focus()
+    fireEvent.change(input, { target: { value: "#1a73e8" } })
+    expect(input.value).toBe("#1a73e8")
+    await act(async () => {
+      const result = await session.execute("design.setControl", { control: "readingWidth", value: 70 })
+      expect(result.ok).toBe(true)
+    })
+    await waitFor(() => expect(session.state().config?.preferences.editorial?.controls?.readingWidth).toBe(70))
+    await act(async () => { await Promise.resolve() })
+    expect(input.value).toBe("#1a73e8")
+  })
+
+  it("distinguishes two sections of the same type by their IDs (item 9)", async () => {
+    const duplicateSections = {
+      ...capabilities,
+      sections: [...capabilities.sections, { id: "updates", type: "articles" }],
+    }
+    const { session } = await makeSession({ config: profiles, capabilities: duplicateSections })
+    const view = await renderEditor(session)
+    const articles = screen.getByRole("group", { name: "Articles (notes)" })
+    const updates = screen.getByRole("group", { name: "Articles (updates)" })
+    expect(articles).toBeTruthy()
+    expect(updates).toBeTruthy()
+    expect(articles).not.toBe(updates)
+    expect(view.container.querySelectorAll("ul.me-list").length).toBeGreaterThanOrEqual(0)
+  })
+
+  it("keeps the last hex value when returning to the original color while a command is pending (item 10)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const original = session.execute.bind(session)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    const execute = vi.spyOn(session, "execute").mockImplementation(async (command, input, envelope) => {
+      if (command === "design.setIdentity" && !held) {
+        held = true
+        await gate
+      }
+      return original(command, input, envelope)
+    })
+    const view = await renderEditor(session)
+    const input = screen.getByLabelText("Brand color code") as HTMLInputElement
+    const originalHex = input.value
+    fireEvent.change(input, { target: { value: "#1a73e8" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(1))
+    fireEvent.change(input, { target: { value: originalHex } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    release()
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    await waitFor(() => expect(session.state().config?.identity.brand).toEqual(profiles.identity.brand))
+    expect(input.value.toLowerCase()).toBe(originalHex.toLowerCase())
+  })
+
+  it("passes the session manifest to diffDesign so Hybrid source profile changes are effective (item 11)", async () => {
+    const hybridConfig = {
+      ...profiles,
+      activePattern: "hybrid",
+      patterns: { editorial: "1.0.0", product: "1.0.0", hybrid: "1.0.0" },
+      preferences: {
+        ...profiles.preferences,
+        editorial: { controls: { readingWidth: 72, motion: "subtle" } },
+      },
+    }
+    const { session } = await makeSession({ config: hybridConfig, savedDraft: true })
+    expect((await session.execute("design.setPattern", { pattern: "editorial", version: "1.0.0" })).ok).toBe(true)
+    expect((await session.execute("design.setControl", { control: "motion", value: "none" })).ok).toBe(true)
+    expect((await session.execute("design.setPattern", { pattern: "hybrid", version: "1.0.0" })).ok).toBe(true)
+    const view = await renderEditor(session)
+    await waitFor(() => {
+      const row = [...view.container.querySelectorAll("li")].find(item => item.textContent?.includes("preferences.editorial.controls.motion"))
+      expect(row?.textContent).toContain("Shown on the site")
+      expect(row?.textContent).not.toContain("Saved for later")
+    })
   })
 })
 

@@ -235,7 +235,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const dialogStateRef = useRef<DialogState | null>(null)
   const leaveResolversRef = useRef<Array<(result: LeaveResult) => void>>([])
   const mountedRef = useRef(true)
-  const identityChainRef = useRef<Promise<boolean>>(Promise.resolve(true))
+  const commandChainRef = useRef<Promise<boolean>>(Promise.resolve(true))
   const hexPendingRef = useRef<{ readonly key: string; readonly promise: Promise<boolean> } | null>(null)
   const lastSessionRef = useRef(session)
   const stateRef = useRef(state)
@@ -269,6 +269,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const [historyDraft, setHistoryDraft] = useState(() => String(preferences.values.historyDepth))
   const [historyError, setHistoryError] = useState<string | null>(null)
   const historyInputRef = useRef<HTMLInputElement | null>(null)
+  const hexInputRef = useRef<HTMLInputElement | null>(null)
   const scopeClass = editorScopeFor(state.published?.resolution ?? null)
 
   const [mediaReduced, setMediaReduced] = useState(false)
@@ -291,6 +292,11 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     initialBinding: binding,
     structuralSignature: () => structuralSignature(sessionRef.current.state().config),
     localeSignature: () => sessionRef.current.preferences().locale,
+    publishedSignature: () => {
+      const current = sessionRef.current.state()
+      const effective = sessionRef.current.preferences().effective
+      return JSON.stringify([current.published?.revision ?? null, current.published?.resolution ?? null, effective.previewTheme, effective.previewMotion])
+    },
     needsInitialSubmit: () => {
       const current = sessionRef.current.state()
       return current.config !== null && (current.dirty || current.origin === "empty")
@@ -331,6 +337,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   useBrowserLayoutEffect(() => {
     if (lastSessionRef.current === session) return
     lastSessionRef.current = session
+    setDialog(null)
+    dialogOpenerRef.current = null
     setComparison(null)
     setRevisions(null)
     setRevisionsLoading(false)
@@ -338,6 +346,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     setError(null)
     setStatusKey(null)
     settleLeaveRequests({ status: "cancelled" })
+    commandChainRef.current = Promise.resolve(true)
+    hexPendingRef.current = null
   }, [session])
 
   useEffect(() => {
@@ -393,6 +403,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }, [session, state.config, state.localRevision])
 
   useEffect(() => {
+    if (typeof document !== "undefined" && document.activeElement === hexInputRef.current) return
     if (state.config) setHexDraft(toSrgbHex(state.config.identity.brand))
     setHexError(null)
   }, [state.config])
@@ -418,7 +429,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   // Structural and locale changes are coordinated serially through PreviewHost.
   useEffect(() => {
     coordinator.sync()
-  }, [coordinator, structural, locale])
+  }, [coordinator, structural, locale, effectivePreviewTheme, effectivePreviewMotion, state.published])
 
   // The editor content behind a modal dialog is inert and hidden from assistive technology.
   useBrowserLayoutEffect(() => {
@@ -593,6 +604,19 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     return result
   }
 
+  async function runSerializedCommand(command: EditorCommand, input: unknown, envelope?: CommandEnvelope): Promise<ExecuteResult | null> {
+    const targetSession = sessionRef.current
+    let result: ExecuteResult | null = null
+    const run = commandChainRef.current.then(async () => {
+      if (sessionRef.current !== targetSession) return false
+      result = await runCommand(command, input, envelope)
+      return result !== null && result.ok
+    }).catch(() => false)
+    commandChainRef.current = run
+    await run
+    return sessionRef.current === targetSession ? result : null
+  }
+
   function requestLeaveFlow(request: LeaveRequest): Promise<LeaveResult> {
     const targetSession = sessionRef.current
     return new Promise<LeaveResult>(resolve => {
@@ -636,11 +660,11 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       return
     }
     if (current.kind === "discard") {
-      await runCommand(current.command, current.input, { ...(current.envelope ?? {}), discard: true })
+      await runSerializedCommand(current.command, current.input, { ...(current.envelope ?? {}), discard: true })
       return
     }
     if (current.kind === "confirm") {
-      await runCommand(current.command, current.input, { ...(current.envelope ?? {}), confirmation: current.token })
+      await runSerializedCommand(current.command, current.input, { ...(current.envelope ?? {}), confirmation: current.token })
       return
     }
     if (current.kind === "leave") {
@@ -662,7 +686,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     const wasDirty = stateRef.current.dirty
     const leave = await requestLeaveFlow({ intent: "reload" })
     if (leave.status === "allowed") {
-      await runCommand("design.reload", {}, wasDirty ? { discard: true } : undefined)
+      await runSerializedCommand("design.reload", {}, wasDirty ? { discard: true } : undefined)
     } else if (leave.status === "stale") {
       setError({ code: "editor.confirmation-stale" })
     }
@@ -692,7 +716,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
 
   async function commitIdentity(patch: IdentityPatch): Promise<boolean> {
     const targetSession = sessionRef.current
-    const run = identityChainRef.current.then(async () => {
+    const run = commandChainRef.current.then(async () => {
       if (sessionRef.current !== targetSession) return false
       const config = targetSession.state().config
       if (!config) return false
@@ -701,7 +725,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       const result = await runCommand("design.setIdentity", { identity })
       return sessionRef.current === targetSession && result !== null && result.ok
     }).catch(() => false)
-    identityChainRef.current = run
+    commandChainRef.current = run
     return run
   }
 
@@ -716,21 +740,22 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     const currentConfig = targetSession.state().config
     if (!currentConfig) return
     const currentHex = toSrgbHex(currentConfig.identity.brand)
-    if (normalized === currentHex.toLowerCase()) {
+    const pending = hexPendingRef.current
+    const returnsToCurrent = normalized === currentHex.toLowerCase()
+    if (returnsToCurrent && (!pending || pending.key === normalized)) {
       setHexError(null)
       return
     }
-    const pending = hexPendingRef.current
     if (pending && pending.key === normalized) {
       await pending.promise
       return
     }
-    const brand = parsed.value
+    const brand = returnsToCurrent ? currentConfig.identity.brand : parsed.value
     const promise: Promise<boolean> = commitIdentity(identity => ({ ...identity, brand })).then(ok => {
       if (sessionRef.current !== targetSession) return ok
       if (ok) setStatusKey("result.ok")
       const latest = targetSession.state().config
-      if (latest) setHexDraft(toSrgbHex(latest.identity.brand))
+      if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise)) setHexDraft(toSrgbHex(latest.identity.brand))
       if (ok) setHexError(null)
       return ok
     })
@@ -818,11 +843,11 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }
 
   async function handleApplyPreset(): Promise<void> {
-    await runCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode })
+    await runSerializedCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode })
   }
 
   async function handleRestoreValue(value: number | string): Promise<void> {
-    await runCommand("design.restore", { revision: value, ...(revisionReplace ? { replace: true } : {}) })
+    await runSerializedCommand("design.restore", { revision: value, ...(revisionReplace ? { replace: true } : {}) })
   }
 
   async function handleRestore(): Promise<void> {
@@ -927,7 +952,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
               onValueChange={value => {
                 const chosen = control.values.find(option => String(option.value) === value)
                 if (!chosen || !chosen.allowed) return
-                void runCommand("design.setControl", { control: id, value: chosen.value })
+                void runSerializedCommand("design.setControl", { control: id, value: chosen.value })
               }}
             />
           )
@@ -936,13 +961,16 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
           <RangeControl
             key={id}
             label={label}
-            value={Number(control.effective)}
+            value={(() => {
+              const stored = state.config?.preferences?.[state.config.activePattern]?.controls?.[id]
+              return typeof stored === "number" ? stored : Number(control.effective)
+            })()}
             min={control.min}
             max={control.max}
             step={control.step}
             unit={control.unit}
             onCommit={async value => {
-              const result = await runCommand("design.setControl", { control: id, value })
+              const result = await runSerializedCommand("design.setControl", { control: id, value })
               return result !== null && result.ok
             }}
           />
@@ -973,6 +1001,14 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     value: pattern,
     label: patternLabel(messages, preferences.labels, pattern),
   }))
+  const sectionTypeCounts = new Map<string, number>()
+  for (const section of Object.values(options?.sections ?? {})) {
+    sectionTypeCounts.set(section.type, (sectionTypeCounts.get(section.type) ?? 0) + 1)
+  }
+  const sectionName = (id: string, type: string): string => {
+    const base = sectionLabel(messages, type)
+    return (sectionTypeCounts.get(type) ?? 0) > 1 ? `${base} (${id})` : base
+  }
 
   const suspendedView = options && options.suspended.length > 0 ? (
     <div className="me-stack">
@@ -983,9 +1019,11 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             {Object.entries(bucket.controls ?? {}).map(([id, value]) => (
               <li key={`c-${id}`}>{`${controlLabel(messages, preferences.labels, bucket.pattern, id)}: ${enumLabel(messages, String(value))}`}</li>
             ))}
-            {Object.entries(bucket.sections ?? {}).map(([id, value]) => (
-              <li key={`s-${id}`}>{`${sectionLabel(messages, value.type)}: ${variantLabel(messages, preferences.labels, value.variant, value.type)}`}</li>
-            ))}
+            {Object.entries(bucket.sections ?? {}).map(([id, value]) => {
+              const repeated = Object.values(bucket.sections ?? {}).filter(item => item.type === value.type).length > 1
+              const name = repeated ? `${sectionLabel(messages, value.type)} (${id})` : sectionLabel(messages, value.type)
+              return <li key={`s-${id}`}>{`${name}: ${variantLabel(messages, preferences.labels, value.variant, value.type)}`}</li>
+            })}
           </ul>
         </div>
       ))}
@@ -1060,9 +1098,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     : null
   const unsavedChanges = useMemo(() => {
     if (!state.config || !state.baseline) return []
-    const diff = diffDesign(state.baseline, state.config)
+    const diff = diffDesign(state.baseline, state.config, session.manifest === undefined ? undefined : { manifest: session.manifest })
     return diff.ok ? diff.value : []
-  }, [state.config, state.baseline])
+  }, [state.config, state.baseline, session.manifest])
 
   const modesOptions: EditorSlotOption[] = [
     { value: "working", label: t("ui.work") },
@@ -1123,8 +1161,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         const key = event.key.toLowerCase()
         if (key !== "z") return
         event.preventDefault()
-        if (event.shiftKey) void runCommand("design.redo", {})
-        else void runCommand("design.undo", {})
+        if (event.shiftKey) void runSerializedCommand("design.redo", {})
+        else void runSerializedCommand("design.undo", {})
       }}
     >
       <style dangerouslySetInnerHTML={{ __html: css }} />
@@ -1146,19 +1184,19 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         ) : null}
         <div ref={actionBarRef} className="me-actions" role="toolbar" aria-label={t("editor.title")}>
           <div className="me-action-group">
-            <ButtonSlot label={t("editor.undo")} disabled={!state.canUndo} onAction={() => { void runCommand("design.undo", {}) }}>{t("editor.undo")}</ButtonSlot>
-            <ButtonSlot label={t("editor.redo")} disabled={!state.canRedo} onAction={() => { void runCommand("design.redo", {}) }}>{t("editor.redo")}</ButtonSlot>
-            <ButtonSlot label={t("editor.reset")} onAction={() => { void runCommand("design.reset", {}) }}>{t("editor.reset")}</ButtonSlot>
+            <ButtonSlot label={t("editor.undo")} disabled={!state.canUndo} onAction={() => { void runSerializedCommand("design.undo", {}) }}>{t("editor.undo")}</ButtonSlot>
+            <ButtonSlot label={t("editor.redo")} disabled={!state.canRedo} onAction={() => { void runSerializedCommand("design.redo", {}) }}>{t("editor.redo")}</ButtonSlot>
+            <ButtonSlot label={t("editor.reset")} onAction={() => { void runSerializedCommand("design.reset", {}) }}>{t("editor.reset")}</ButtonSlot>
           </div>
           <div className="me-action-group">
-            <ButtonSlot label={t("editor.save")} onAction={() => { void runCommand("design.save", {}) }}>{t("editor.save")}</ButtonSlot>
+            <ButtonSlot label={t("editor.save")} onAction={() => { void runSerializedCommand("design.save", {}) }}>{t("editor.save")}</ButtonSlot>
             <ButtonSlot label={t("editor.reload")} onAction={() => { void handleReload() }}>{t("editor.reload")}</ButtonSlot>
             <span className="me-primary-action">
-              <ButtonSlot label={t("editor.publish")} onAction={() => { void runCommand("design.publish", {}) }}>{t("editor.publish")}</ButtonSlot>
+              <ButtonSlot label={t("editor.publish")} onAction={() => { void runSerializedCommand("design.publish", {}) }}>{t("editor.publish")}</ButtonSlot>
             </span>
           </div>
           <div className="me-action-group">
-            <ButtonSlot label={t("editor.migrate")} onAction={() => { void runCommand("design.migrate", {}) }}>{t("editor.migrate")}</ButtonSlot>
+            <ButtonSlot label={t("editor.migrate")} onAction={() => { void runSerializedCommand("design.migrate", {}) }}>{t("editor.migrate")}</ButtonSlot>
             <ButtonSlot label={t("editor.leave")} onAction={() => { void handleLeave() }}>{t("editor.leave")}</ButtonSlot>
           </div>
         </div>
@@ -1180,6 +1218,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 <div className="me-field">
                   <label htmlFor={`${instanceId}-hex`}>{t("ui.brandHex")}</label>
                   <input
+                    ref={hexInputRef}
                     id={`${instanceId}-hex`}
                     type="text"
                     value={hexDraft}
@@ -1297,7 +1336,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   const manifestVersion = sessionRef.current.manifest?.patterns.find(item => item.id === pattern)?.version
                   const version = config?.patterns[pattern] ?? manifestVersion
                   if (version === undefined) return
-                  void runCommand("design.setPattern", { pattern, version })
+                  void runSerializedCommand("design.setPattern", { pattern, version })
                 }}
               />
             ) : null}
@@ -1323,7 +1362,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
               return (
                 <RadioSlot
                   key={id}
-                  label={sectionLabel(messages, section.type)}
+                  label={sectionName(id, section.type)}
                   value={encode(section.pattern, section.effective)}
                   options={optionsList}
                   onValueChange={encoded => {
@@ -1331,7 +1370,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                     try { parsed = JSON.parse(encoded) as { pattern: string | null; variant: string } } catch { return }
                     const chosen = section.values.find(option => (option.pattern ?? null) === parsed.pattern && option.variant === parsed.variant)
                     if (!chosen || !chosen.allowed) return
-                    void runCommand("design.setSection", { section: id, variant: chosen.variant, ...(chosen.pattern ? { pattern: chosen.pattern } : {}) })
+                    void runSerializedCommand("design.setSection", { section: id, variant: chosen.variant, ...(chosen.pattern ? { pattern: chosen.pattern } : {}) })
                   }}
                 />
               )

@@ -48,21 +48,6 @@ export const enBase = {
     "error.editor.nothing-to-redo": "There is nothing to redo.",
     "error.editor.unsaved-changes": "There are unsaved changes.",
     "error.editor.infrastructure-failed": "The editor could not complete that action. Please try again.",
-    "error.preview.origin-rejected": "The preview origin was rejected.",
-    "error.preview.session-invalid": "The preview session is invalid or expired.",
-    "error.preview.csrf-invalid": "The preview security token is invalid.",
-    "error.preview.unauthorized": "Preview access is not authorized.",
-    "error.preview.invalid-authorization": "The preview authorization is invalid or already used.",
-    "error.preview.read-denied": "Reading the preview data is not authorized.",
-    "error.preview.compare-denied": "Comparing the preview is not authorized.",
-    "error.preview.locale-unavailable": "The preview language is unavailable for this session.",
-    "error.preview.config-invalid": "The preview request or design is invalid.",
-    "error.preview.snapshot-invalid": "The preview data could not be read.",
-    "error.preview.draft-not-found": "There is no preview draft to show.",
-    "error.preview.published-not-found": "There is no published preview to show.",
-    "error.preview.superseded": "The preview changed before it finished loading.",
-    "error.preview.timeout": "The preview did not answer in time.",
-    "error.preview.disposed": "The preview was closed.",
     "label.pattern.editorial": "Technical Editorial",
     "label.pattern.product": "Product Engineering",
     "label.pattern.hybrid": "Hybrid",
@@ -119,6 +104,23 @@ export const enBase = {
     "editor.leave": "Leave",
     "result.ok": "Done.",
     "focus-editor": "Focus the editor controls",
+};
+export const previewEn = {
+    "error.preview.origin-rejected": "The preview origin was rejected.",
+    "error.preview.session-invalid": "The preview session is invalid or expired.",
+    "error.preview.csrf-invalid": "The preview security token is invalid.",
+    "error.preview.unauthorized": "Preview access is not authorized.",
+    "error.preview.invalid-authorization": "The preview authorization is invalid or already used.",
+    "error.preview.read-denied": "Reading the preview data is not authorized.",
+    "error.preview.compare-denied": "Comparing the preview is not authorized.",
+    "error.preview.locale-unavailable": "The preview language is unavailable for this session.",
+    "error.preview.config-invalid": "The preview request or design is invalid.",
+    "error.preview.snapshot-invalid": "The preview data could not be read.",
+    "error.preview.draft-not-found": "There is no preview draft to show.",
+    "error.preview.published-not-found": "There is no published preview to show.",
+    "error.preview.superseded": "The preview changed before it finished loading.",
+    "error.preview.timeout": "The preview did not answer in time.",
+    "error.preview.disposed": "The preview was closed.",
 };
 export const uiEn = {
     "ui.brand": "Brand color",
@@ -251,4 +253,4 @@ export const uiEn = {
     "ui.locked": "Locked by the host",
     "ui.saveFirst": "Save your changes before publishing.",
 };
-export const en = { ...enBase, ...uiEn };
+export const en = { ...enBase, ...previewEn, ...uiEn };

@@ -48,21 +48,6 @@ export declare const enBase: {
     readonly "error.editor.nothing-to-redo": "There is nothing to redo.";
     readonly "error.editor.unsaved-changes": "There are unsaved changes.";
     readonly "error.editor.infrastructure-failed": "The editor could not complete that action. Please try again.";
-    readonly "error.preview.origin-rejected": "The preview origin was rejected.";
-    readonly "error.preview.session-invalid": "The preview session is invalid or expired.";
-    readonly "error.preview.csrf-invalid": "The preview security token is invalid.";
-    readonly "error.preview.unauthorized": "Preview access is not authorized.";
-    readonly "error.preview.invalid-authorization": "The preview authorization is invalid or already used.";
-    readonly "error.preview.read-denied": "Reading the preview data is not authorized.";
-    readonly "error.preview.compare-denied": "Comparing the preview is not authorized.";
-    readonly "error.preview.locale-unavailable": "The preview language is unavailable for this session.";
-    readonly "error.preview.config-invalid": "The preview request or design is invalid.";
-    readonly "error.preview.snapshot-invalid": "The preview data could not be read.";
-    readonly "error.preview.draft-not-found": "There is no preview draft to show.";
-    readonly "error.preview.published-not-found": "There is no published preview to show.";
-    readonly "error.preview.superseded": "The preview changed before it finished loading.";
-    readonly "error.preview.timeout": "The preview did not answer in time.";
-    readonly "error.preview.disposed": "The preview was closed.";
     readonly "label.pattern.editorial": "Technical Editorial";
     readonly "label.pattern.product": "Product Engineering";
     readonly "label.pattern.hybrid": "Hybrid";
@@ -119,6 +104,23 @@ export declare const enBase: {
     readonly "editor.leave": "Leave";
     readonly "result.ok": "Done.";
     readonly "focus-editor": "Focus the editor controls";
+};
+export declare const previewEn: {
+    readonly "error.preview.origin-rejected": "The preview origin was rejected.";
+    readonly "error.preview.session-invalid": "The preview session is invalid or expired.";
+    readonly "error.preview.csrf-invalid": "The preview security token is invalid.";
+    readonly "error.preview.unauthorized": "Preview access is not authorized.";
+    readonly "error.preview.invalid-authorization": "The preview authorization is invalid or already used.";
+    readonly "error.preview.read-denied": "Reading the preview data is not authorized.";
+    readonly "error.preview.compare-denied": "Comparing the preview is not authorized.";
+    readonly "error.preview.locale-unavailable": "The preview language is unavailable for this session.";
+    readonly "error.preview.config-invalid": "The preview request or design is invalid.";
+    readonly "error.preview.snapshot-invalid": "The preview data could not be read.";
+    readonly "error.preview.draft-not-found": "There is no preview draft to show.";
+    readonly "error.preview.published-not-found": "There is no published preview to show.";
+    readonly "error.preview.superseded": "The preview changed before it finished loading.";
+    readonly "error.preview.timeout": "The preview did not answer in time.";
+    readonly "error.preview.disposed": "The preview was closed.";
 };
 export declare const uiEn: {
     readonly "ui.brand": "Brand color";
@@ -381,6 +383,21 @@ export declare const en: {
     readonly "ui.preview.restoreFocus": "Return to the editor";
     readonly "ui.locked": "Locked by the host";
     readonly "ui.saveFirst": "Save your changes before publishing.";
+    readonly "error.preview.origin-rejected": "The preview origin was rejected.";
+    readonly "error.preview.session-invalid": "The preview session is invalid or expired.";
+    readonly "error.preview.csrf-invalid": "The preview security token is invalid.";
+    readonly "error.preview.unauthorized": "Preview access is not authorized.";
+    readonly "error.preview.invalid-authorization": "The preview authorization is invalid or already used.";
+    readonly "error.preview.read-denied": "Reading the preview data is not authorized.";
+    readonly "error.preview.compare-denied": "Comparing the preview is not authorized.";
+    readonly "error.preview.locale-unavailable": "The preview language is unavailable for this session.";
+    readonly "error.preview.config-invalid": "The preview request or design is invalid.";
+    readonly "error.preview.snapshot-invalid": "The preview data could not be read.";
+    readonly "error.preview.draft-not-found": "There is no preview draft to show.";
+    readonly "error.preview.published-not-found": "There is no published preview to show.";
+    readonly "error.preview.superseded": "The preview changed before it finished loading.";
+    readonly "error.preview.timeout": "The preview did not answer in time.";
+    readonly "error.preview.disposed": "The preview was closed.";
     readonly "error.schema.invalid": "The value does not match the expected schema.";
     readonly "error.schema.unsupported-version": "The stored data uses a version newer than this library supports.";
     readonly "error.context.invalid": "The organization or surface is invalid.";
@@ -430,21 +447,6 @@ export declare const en: {
     readonly "error.editor.nothing-to-redo": "There is nothing to redo.";
     readonly "error.editor.unsaved-changes": "There are unsaved changes.";
     readonly "error.editor.infrastructure-failed": "The editor could not complete that action. Please try again.";
-    readonly "error.preview.origin-rejected": "The preview origin was rejected.";
-    readonly "error.preview.session-invalid": "The preview session is invalid or expired.";
-    readonly "error.preview.csrf-invalid": "The preview security token is invalid.";
-    readonly "error.preview.unauthorized": "Preview access is not authorized.";
-    readonly "error.preview.invalid-authorization": "The preview authorization is invalid or already used.";
-    readonly "error.preview.read-denied": "Reading the preview data is not authorized.";
-    readonly "error.preview.compare-denied": "Comparing the preview is not authorized.";
-    readonly "error.preview.locale-unavailable": "The preview language is unavailable for this session.";
-    readonly "error.preview.config-invalid": "The preview request or design is invalid.";
-    readonly "error.preview.snapshot-invalid": "The preview data could not be read.";
-    readonly "error.preview.draft-not-found": "There is no preview draft to show.";
-    readonly "error.preview.published-not-found": "There is no published preview to show.";
-    readonly "error.preview.superseded": "The preview changed before it finished loading.";
-    readonly "error.preview.timeout": "The preview did not answer in time.";
-    readonly "error.preview.disposed": "The preview was closed.";
     readonly "label.pattern.editorial": "Technical Editorial";
     readonly "label.pattern.product": "Product Engineering";
     readonly "label.pattern.hybrid": "Hybrid";
@@ -502,5 +504,5 @@ export declare const en: {
     readonly "result.ok": "Done.";
     readonly "focus-editor": "Focus the editor controls";
 };
-/** Extension keys added with the visual editor; optional so older complete host catalogs stay assignable. */
-export type EditorMessages = Readonly<Record<keyof typeof enBase, string> & Partial<Record<keyof typeof uiEn, string>>>;
+/** Preview and visual-editor extension keys; optional so complete 0.8.1 host catalogs stay assignable. */
+export type EditorMessages = Readonly<Record<keyof typeof enBase, string> & Partial<Record<keyof typeof previewEn, string>> & Partial<Record<keyof typeof uiEn, string>>>;

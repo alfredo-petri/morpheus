@@ -561,6 +561,7 @@ describe("life of each document (preview round 1, item 1)", () => {
     ["a reload of the iframe that answers after its load event", ["get", "ready", "load", "load", "first ready", "wait"], [], true],
     ["Back to a mute page after a reload of the iframe", ["get", "ready", "load", "first ready", "load", "load", "wait"], [H], false],
     ["a page that connects after its load event reports Back to the old document (round 4 A2)", ["get", "load", "ready", "post", "load", "ready", "load", "wait"], [H], false],
+    ["a reload error page whose error precedes its load event stops updates without a false history warning (round 4 item 6)", ["get", "ready", "load", "refused", "load", "wait"], [E], false],
     ["chained submissions do not raise a false history warning (round 4 A2)", ["get", "ready", "post", "load", "post", "load", "ready", "load", "wait"], [], true],
     ["dispose while a mute page is being timed", ["get", "ready", "load", "load", "dispose", "wait"], [], false],
     ["dispose before the answer", ["get", "load", "dispose", "ready", "wait", "timeout"], [], false],

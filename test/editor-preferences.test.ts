@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { EDITOR_ERROR_CODES, editorMessages, formatDesignError, resolveEditorPreferences } from "../src/editor/index.ts"
+import { EDITOR_ERROR_CODES, editorMessages, formatDesignError, resolveEditorPreferences, type EditorMessages } from "../src/editor/index.ts"
 import { ERROR_CODES, MIGRATION_ERROR_CODES, PRESET_ERROR_CODES, type DesignError } from "../src/core/index.ts"
 import { PUBLICATION_ERROR_CODES } from "../src/publication/index.ts"
 import { makeEditor } from "./editor-helpers.ts"
+import { catalog081 } from "./catalog-081.ts"
 
 describe("C13: editor preferences layers and defaults", () => {
   it("resolves the recommended defaults without DOM or matchMedia", () => {
@@ -162,6 +163,28 @@ describe("C13: editor preferences layers and defaults", () => {
     expect(full.value.values.locale).toBe("es")
     expect(full.value.messages["focus-editor"]).toBe("ES Focus the editor controls")
     expect(full.value.diagnostics).toEqual([])
+  })
+
+  it("accepts the frozen 105-key 0.8.1 catalog as EditorMessages and uses it as fallback base for partial fr/ca (round 4 item 2)", () => {
+    const oldCatalog: EditorMessages = catalog081
+    expect(Object.keys(oldCatalog)).toHaveLength(105)
+    const result = resolveEditorPreferences({
+      host: { locale: "es" },
+      catalogs: {
+        es: catalog081,
+        fr: { "editor.save": "Enregistrer" },
+        ca: { "editor.save": "Desar" },
+      },
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.locale).toBe("es")
+    expect(result.value.messages["editor.save"]).toBe("ES: editor.save")
+    expect(result.value.catalogs.fr?.["editor.save"]).toBe("Enregistrer")
+    expect(result.value.catalogs.ca?.["editor.save"]).toBe("Desar")
+    expect(result.value.catalogs.fr?.["editor.undo"]).toBe("ES: editor.undo")
+    expect(result.value.catalogs.ca?.["editor.undo"]).toBe("ES: editor.undo")
+    expect(result.value.diagnostics.some(item => item.code === "locale-fallback" && item.reason?.issue === "missing-catalog")).toBe(false)
   })
 
   it("resolves obsolete previewDefaultWidth with a diagnostic and a permitted fallback", () => {

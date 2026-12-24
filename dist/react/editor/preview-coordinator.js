@@ -32,6 +32,8 @@ export class PreviewCoordinator {
     confirmed = null;
     confirmedSignature = null;
     confirmedLocale = "";
+    confirmedPublished = "";
+    needsResync = false;
     error = null;
     pendingResync = false;
     initialErrorHandled = false;
@@ -41,6 +43,7 @@ export class PreviewCoordinator {
         this.environment = {
             structuralSignature: options.structuralSignature,
             localeSignature: options.localeSignature ?? (() => ""),
+            publishedSignature: options.publishedSignature ?? (() => ""),
             needsInitialSubmit: options.needsInitialSubmit,
             preferPublishedOnReady: options.preferPublishedOnReady,
             onFocusEditor: options.onFocusEditor,
@@ -94,6 +97,8 @@ export class PreviewCoordinator {
         this.confirmed = null;
         this.confirmedSignature = null;
         this.confirmedLocale = "";
+        this.confirmedPublished = "";
+        this.needsResync = false;
         this.error = null;
         this.pendingResync = false;
         this.initialErrorHandled = false;
@@ -116,6 +121,8 @@ export class PreviewCoordinator {
         this.confirmed = null;
         this.confirmedSignature = null;
         this.confirmedLocale = "";
+        this.confirmedPublished = "";
+        this.needsResync = false;
         this.error = null;
         this.pendingResync = false;
         this.notify();
@@ -129,6 +136,8 @@ export class PreviewCoordinator {
                 this.host.update(update);
             }
             catch { /* PreviewHost keeps the last valid update */ }
+            if (this.needsResync && this.status !== "loading" && !this.active)
+                this.reconcile();
         }
     }
     hostReady(host) {
@@ -138,6 +147,8 @@ export class PreviewCoordinator {
         // owns the state transition. A ready without an active operation is the initial load or a reload.
         if (this.active)
             return;
+        if (this.needsResync)
+            return;
         if (this.status === "loading" || this.confirmed === null) {
             const binding = this.binding;
             if (!binding)
@@ -145,6 +156,7 @@ export class PreviewCoordinator {
             const initial = targetOf(binding, binding.initial.path, binding.initial.target);
             this.confirmed = initial;
             this.confirmedLocale = this.environment.localeSignature();
+            this.confirmedPublished = this.environment.publishedSignature();
             this.error = null;
             this.status = "ready";
             const canSync = initial.target.kind === "draft"
@@ -198,6 +210,7 @@ export class PreviewCoordinator {
             const initial = targetOf(binding, binding.initial.path, binding.initial.target);
             this.confirmed = initial;
             this.confirmedLocale = this.environment.localeSignature();
+            this.confirmedPublished = this.environment.publishedSignature();
             const canSubmit = initial.target.kind === "draft"
                 && binding.routeTargets[`POST ${initial.path}`]?.kind === "draft"
                 && this.environment.needsInitialSubmit();
@@ -218,6 +231,7 @@ export class PreviewCoordinator {
             const initial = targetOf(this.binding, this.binding.initial.path, this.binding.initial.target);
             this.confirmed = initial;
             this.confirmedLocale = this.environment.localeSignature();
+            this.confirmedPublished = this.environment.publishedSignature();
             this.desired = initial;
             this.confirmedSignature = null;
         }
@@ -279,7 +293,14 @@ export class PreviewCoordinator {
         }
         this.desired = desired;
         const locale = this.environment.localeSignature();
+        const published = this.environment.publishedSignature();
         const postTarget = this.binding.routeTargets[`POST ${confirmed.path}`];
+        if (this.needsResync) {
+            if (postTarget && postTarget.kind === confirmed.target.kind) {
+                this.startOperation("submit", confirmed, "sync");
+                return;
+            }
+        }
         if (confirmed.target.kind === "draft" && postTarget?.kind === "draft") {
             const signature = this.environment.structuralSignature();
             if (signature !== this.confirmedSignature || locale !== this.confirmedLocale) {
@@ -287,7 +308,8 @@ export class PreviewCoordinator {
                 return;
             }
         }
-        else if (confirmed.target.kind === "published" && postTarget?.kind === "published" && locale !== this.confirmedLocale) {
+        else if (confirmed.target.kind === "published" && postTarget?.kind === "published"
+            && (locale !== this.confirmedLocale || published !== this.confirmedPublished)) {
             this.startOperation("submit", confirmed, "sync");
             return;
         }
@@ -322,6 +344,7 @@ export class PreviewCoordinator {
             target,
             signature: this.environment.structuralSignature(),
             localeSignature: this.environment.localeSignature(),
+            publishedSignature: this.environment.publishedSignature(),
             reportedError: null,
         };
         this.active = operation;
@@ -358,6 +381,8 @@ export class PreviewCoordinator {
             this.confirmedSignature = operation.signature;
         }
         this.confirmedLocale = operation.localeSignature;
+        this.confirmedPublished = operation.publishedSignature;
+        this.needsResync = false;
         this.error = null;
         this.status = "ready";
         this.notify();
@@ -369,11 +394,21 @@ export class PreviewCoordinator {
     }
     failOperation(operation, error) {
         const reported = operation.reportedError;
+        const lost = reported === null && error.code === "preview.timeout";
         if (reported !== null || operation.reason === "resync" || operation.reason === "initial") {
             if (reported !== null)
                 this.confirmed = operation.target;
+            if (lost)
+                this.needsResync = this.confirmed !== null;
             this.desired = this.confirmed ?? operation.target;
             this.error = reported ?? error;
+            this.status = "stale";
+        }
+        else if (lost) {
+            this.error = error;
+            if (this.confirmed)
+                this.desired = this.confirmed;
+            this.needsResync = this.confirmed !== null;
             this.status = "stale";
         }
         else {

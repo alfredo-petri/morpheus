@@ -146,7 +146,7 @@ export function DesignEditor(props) {
     const dialogStateRef = useRef(null);
     const leaveResolversRef = useRef([]);
     const mountedRef = useRef(true);
-    const identityChainRef = useRef(Promise.resolve(true));
+    const commandChainRef = useRef(Promise.resolve(true));
     const hexPendingRef = useRef(null);
     const lastSessionRef = useRef(session);
     const stateRef = useRef(state);
@@ -180,6 +180,7 @@ export function DesignEditor(props) {
     const [historyDraft, setHistoryDraft] = useState(() => String(preferences.values.historyDepth));
     const [historyError, setHistoryError] = useState(null);
     const historyInputRef = useRef(null);
+    const hexInputRef = useRef(null);
     const scopeClass = editorScopeFor(state.published?.resolution ?? null);
     const [mediaReduced, setMediaReduced] = useState(false);
     const mediaReducedRef = useRef(mediaReduced);
@@ -199,6 +200,11 @@ export function DesignEditor(props) {
         initialBinding: binding,
         structuralSignature: () => structuralSignature(sessionRef.current.state().config),
         localeSignature: () => sessionRef.current.preferences().locale,
+        publishedSignature: () => {
+            const current = sessionRef.current.state();
+            const effective = sessionRef.current.preferences().effective;
+            return JSON.stringify([current.published?.revision ?? null, current.published?.resolution ?? null, effective.previewTheme, effective.previewMotion]);
+        },
         needsInitialSubmit: () => {
             const current = sessionRef.current.state();
             return current.config !== null && (current.dirty || current.origin === "empty");
@@ -239,6 +245,8 @@ export function DesignEditor(props) {
         if (lastSessionRef.current === session)
             return;
         lastSessionRef.current = session;
+        setDialog(null);
+        dialogOpenerRef.current = null;
         setComparison(null);
         setRevisions(null);
         setRevisionsLoading(false);
@@ -246,6 +254,8 @@ export function DesignEditor(props) {
         setError(null);
         setStatusKey(null);
         settleLeaveRequests({ status: "cancelled" });
+        commandChainRef.current = Promise.resolve(true);
+        hexPendingRef.current = null;
     }, [session]);
     useEffect(() => {
         mountedRef.current = true;
@@ -301,6 +311,8 @@ export function DesignEditor(props) {
         return () => { live = false; };
     }, [session, state.config, state.localRevision]);
     useEffect(() => {
+        if (typeof document !== "undefined" && document.activeElement === hexInputRef.current)
+            return;
         if (state.config)
             setHexDraft(toSrgbHex(state.config.identity.brand));
         setHexError(null);
@@ -325,7 +337,7 @@ export function DesignEditor(props) {
     // Structural and locale changes are coordinated serially through PreviewHost.
     useEffect(() => {
         coordinator.sync();
-    }, [coordinator, structural, locale]);
+    }, [coordinator, structural, locale, effectivePreviewTheme, effectivePreviewMotion, state.published]);
     // The editor content behind a modal dialog is inert and hidden from assistive technology.
     useBrowserLayoutEffect(() => {
         const content = contentRef.current;
@@ -516,6 +528,19 @@ export function DesignEditor(props) {
         setError(commandError);
         return result;
     }
+    async function runSerializedCommand(command, input, envelope) {
+        const targetSession = sessionRef.current;
+        let result = null;
+        const run = commandChainRef.current.then(async () => {
+            if (sessionRef.current !== targetSession)
+                return false;
+            result = await runCommand(command, input, envelope);
+            return result !== null && result.ok;
+        }).catch(() => false);
+        commandChainRef.current = run;
+        await run;
+        return sessionRef.current === targetSession ? result : null;
+    }
     function requestLeaveFlow(request) {
         const targetSession = sessionRef.current;
         return new Promise(resolve => {
@@ -561,11 +586,11 @@ export function DesignEditor(props) {
             return;
         }
         if (current.kind === "discard") {
-            await runCommand(current.command, current.input, { ...(current.envelope ?? {}), discard: true });
+            await runSerializedCommand(current.command, current.input, { ...(current.envelope ?? {}), discard: true });
             return;
         }
         if (current.kind === "confirm") {
-            await runCommand(current.command, current.input, { ...(current.envelope ?? {}), confirmation: current.token });
+            await runSerializedCommand(current.command, current.input, { ...(current.envelope ?? {}), confirmation: current.token });
             return;
         }
         if (current.kind === "leave") {
@@ -589,7 +614,7 @@ export function DesignEditor(props) {
         const wasDirty = stateRef.current.dirty;
         const leave = await requestLeaveFlow({ intent: "reload" });
         if (leave.status === "allowed") {
-            await runCommand("design.reload", {}, wasDirty ? { discard: true } : undefined);
+            await runSerializedCommand("design.reload", {}, wasDirty ? { discard: true } : undefined);
         }
         else if (leave.status === "stale") {
             setError({ code: "editor.confirmation-stale" });
@@ -624,7 +649,7 @@ export function DesignEditor(props) {
     }
     async function commitIdentity(patch) {
         const targetSession = sessionRef.current;
-        const run = identityChainRef.current.then(async () => {
+        const run = commandChainRef.current.then(async () => {
             if (sessionRef.current !== targetSession)
                 return false;
             const config = targetSession.state().config;
@@ -635,7 +660,7 @@ export function DesignEditor(props) {
             const result = await runCommand("design.setIdentity", { identity });
             return sessionRef.current === targetSession && result !== null && result.ok;
         }).catch(() => false);
-        identityChainRef.current = run;
+        commandChainRef.current = run;
         return run;
     }
     async function commitHex() {
@@ -650,23 +675,24 @@ export function DesignEditor(props) {
         if (!currentConfig)
             return;
         const currentHex = toSrgbHex(currentConfig.identity.brand);
-        if (normalized === currentHex.toLowerCase()) {
+        const pending = hexPendingRef.current;
+        const returnsToCurrent = normalized === currentHex.toLowerCase();
+        if (returnsToCurrent && (!pending || pending.key === normalized)) {
             setHexError(null);
             return;
         }
-        const pending = hexPendingRef.current;
         if (pending && pending.key === normalized) {
             await pending.promise;
             return;
         }
-        const brand = parsed.value;
+        const brand = returnsToCurrent ? currentConfig.identity.brand : parsed.value;
         const promise = commitIdentity(identity => ({ ...identity, brand })).then(ok => {
             if (sessionRef.current !== targetSession)
                 return ok;
             if (ok)
                 setStatusKey("result.ok");
             const latest = targetSession.state().config;
-            if (latest)
+            if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise))
                 setHexDraft(toSrgbHex(latest.identity.brand));
             if (ok)
                 setHexError(null);
@@ -763,10 +789,10 @@ export function DesignEditor(props) {
         }
     }
     async function handleApplyPreset() {
-        await runCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode });
+        await runSerializedCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode });
     }
     async function handleRestoreValue(value) {
-        await runCommand("design.restore", { revision: value, ...(revisionReplace ? { replace: true } : {}) });
+        await runSerializedCommand("design.restore", { revision: value, ...(revisionReplace ? { replace: true } : {}) });
     }
     async function handleRestore() {
         const parsed = Number(revisionNumber);
@@ -853,11 +879,14 @@ export function DesignEditor(props) {
                         const chosen = control.values.find(option => String(option.value) === value);
                         if (!chosen || !chosen.allowed)
                             return;
-                        void runCommand("design.setControl", { control: id, value: chosen.value });
+                        void runSerializedCommand("design.setControl", { control: id, value: chosen.value });
                     } }, id));
             }
-            return (_jsx(RangeControl, { label: label, value: Number(control.effective), min: control.min, max: control.max, step: control.step, unit: control.unit, onCommit: async (value) => {
-                    const result = await runCommand("design.setControl", { control: id, value });
+            return (_jsx(RangeControl, { label: label, value: (() => {
+                    const stored = state.config?.preferences?.[state.config.activePattern]?.controls?.[id];
+                    return typeof stored === "number" ? stored : Number(control.effective);
+                })(), min: control.min, max: control.max, step: control.step, unit: control.unit, onCommit: async (value) => {
+                    const result = await runSerializedCommand("design.setControl", { control: id, value });
                     return result !== null && result.ok;
                 } }, id));
         }) })) : state.config && !optionsError ? (_jsx("p", { className: "me-hint", role: "status", children: t("ui.loading") })) : (_jsx("p", { className: "me-hint", children: t("ui.noOptions") }));
@@ -877,7 +906,19 @@ export function DesignEditor(props) {
         value: pattern,
         label: patternLabel(messages, preferences.labels, pattern),
     }));
-    const suspendedView = options && options.suspended.length > 0 ? (_jsx("div", { className: "me-stack", children: options.suspended.map(bucket => (_jsxs("div", { children: [_jsx("h3", { children: patternLabel(messages, preferences.labels, bucket.pattern) }), _jsxs("ul", { className: "me-list", children: [Object.entries(bucket.controls ?? {}).map(([id, value]) => (_jsx("li", { children: `${controlLabel(messages, preferences.labels, bucket.pattern, id)}: ${enumLabel(messages, String(value))}` }, `c-${id}`))), Object.entries(bucket.sections ?? {}).map(([id, value]) => (_jsx("li", { children: `${sectionLabel(messages, value.type)}: ${variantLabel(messages, preferences.labels, value.variant, value.type)}` }, `s-${id}`)))] })] }, bucket.pattern))) })) : (_jsx("p", { className: "me-hint", children: t("ui.suspended.empty") }));
+    const sectionTypeCounts = new Map();
+    for (const section of Object.values(options?.sections ?? {})) {
+        sectionTypeCounts.set(section.type, (sectionTypeCounts.get(section.type) ?? 0) + 1);
+    }
+    const sectionName = (id, type) => {
+        const base = sectionLabel(messages, type);
+        return (sectionTypeCounts.get(type) ?? 0) > 1 ? `${base} (${id})` : base;
+    };
+    const suspendedView = options && options.suspended.length > 0 ? (_jsx("div", { className: "me-stack", children: options.suspended.map(bucket => (_jsxs("div", { children: [_jsx("h3", { children: patternLabel(messages, preferences.labels, bucket.pattern) }), _jsxs("ul", { className: "me-list", children: [Object.entries(bucket.controls ?? {}).map(([id, value]) => (_jsx("li", { children: `${controlLabel(messages, preferences.labels, bucket.pattern, id)}: ${enumLabel(messages, String(value))}` }, `c-${id}`))), Object.entries(bucket.sections ?? {}).map(([id, value]) => {
+                            const repeated = Object.values(bucket.sections ?? {}).filter(item => item.type === value.type).length > 1;
+                            const name = repeated ? `${sectionLabel(messages, value.type)} (${id})` : sectionLabel(messages, value.type);
+                            return _jsx("li", { children: `${name}: ${variantLabel(messages, preferences.labels, value.variant, value.type)}` }, `s-${id}`);
+                        })] })] }, bucket.pattern))) })) : (_jsx("p", { className: "me-hint", children: t("ui.suspended.empty") }));
     const summary = dialog?.kind === "confirm" ? dialog.summary : null;
     const dialogTitle = dialog?.kind === "confirm"
         ? t("ui.confirmation.title")
@@ -903,9 +944,9 @@ export function DesignEditor(props) {
     const unsavedChanges = useMemo(() => {
         if (!state.config || !state.baseline)
             return [];
-        const diff = diffDesign(state.baseline, state.config);
+        const diff = diffDesign(state.baseline, state.config, session.manifest === undefined ? undefined : { manifest: session.manifest });
         return diff.ok ? diff.value : [];
-    }, [state.config, state.baseline]);
+    }, [state.config, state.baseline, session.manifest]);
     const modesOptions = [
         { value: "working", label: t("ui.work") },
         { value: "published", label: t("ui.published") },
@@ -936,10 +977,10 @@ export function DesignEditor(props) {
                     return;
                 event.preventDefault();
                 if (event.shiftKey)
-                    void runCommand("design.redo", {});
+                    void runSerializedCommand("design.redo", {});
                 else
-                    void runCommand("design.undo", {});
-            }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("div", { ref: contentRef, children: [_jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-status me-inline", children: [_jsx("span", { className: state.dirty ? "me-badge me-badge-strong me-dirty" : "me-badge", children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { className: "me-badge", children: t(`ui.origin.${state.origin}`) }), _jsx("span", { className: "me-muted", children: published ? `${t("ui.revision")} ${published.revision}` : t("ui.noPublished") })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runCommand("design.reset", {}); }, children: t("editor.reset") })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx("span", { className: "me-primary-action", children: _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runCommand("design.publish", {}); }, children: t("editor.publish") }) })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewSync.error ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewSync.error.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewSync.error.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack me-main", children: [_jsxs(EditorSection, { id: `${instanceId}-identity`, title: t("ui.identity"), description: t("ui.identity.description"), defaultOpen: true, children: [identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-hex`, children: t("ui.brandHex") }), _jsx("input", { id: `${instanceId}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${instanceId}-hex-error` : undefined, onChange: event => setHexDraft(event.currentTarget.value), onBlur: () => { void commitHex(); }, onKeyDown: event => {
+                    void runSerializedCommand("design.undo", {});
+            }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("div", { ref: contentRef, children: [_jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-status me-inline", children: [_jsx("span", { className: state.dirty ? "me-badge me-badge-strong me-dirty" : "me-badge", children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { className: "me-badge", children: t(`ui.origin.${state.origin}`) }), _jsx("span", { className: "me-muted", children: published ? `${t("ui.revision")} ${published.revision}` : t("ui.noPublished") })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runSerializedCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runSerializedCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runSerializedCommand("design.reset", {}); }, children: t("editor.reset") })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runSerializedCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx("span", { className: "me-primary-action", children: _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runSerializedCommand("design.publish", {}); }, children: t("editor.publish") }) })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runSerializedCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewSync.error ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewSync.error.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewSync.error.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack me-main", children: [_jsxs(EditorSection, { id: `${instanceId}-identity`, title: t("ui.identity"), description: t("ui.identity.description"), defaultOpen: true, children: [identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-hex`, children: t("ui.brandHex") }), _jsx("input", { ref: hexInputRef, id: `${instanceId}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${instanceId}-hex-error` : undefined, onChange: event => setHexDraft(event.currentTarget.value), onBlur: () => { void commitHex(); }, onKeyDown: event => {
                                                                         if (event.key === "Enter") {
                                                                             event.preventDefault();
                                                                             void commitHex();
@@ -955,7 +996,7 @@ export function DesignEditor(props) {
                                                     const version = config?.patterns[pattern] ?? manifestVersion;
                                                     if (version === undefined)
                                                         return;
-                                                    void runCommand("design.setPattern", { pattern, version });
+                                                    void runSerializedCommand("design.setPattern", { pattern, version });
                                                 } })) : null }), _jsxs(EditorSection, { id: `${instanceId}-controls`, title: t("ui.controls"), description: t("ui.controls.description"), defaultOpen: true, children: [controlGroups, _jsxs("div", { className: "me-stack", children: [_jsx("h3", { children: t("ui.suspended") }), suspendedView] })] }), _jsx(EditorSection, { id: `${instanceId}-sections`, title: t("ui.sections"), description: t("ui.sections.description"), defaultOpen: true, children: options ? Object.entries(options.sections).map(([id, section]) => {
                                                 const encode = (pattern, variant) => JSON.stringify({ pattern: pattern ?? null, variant });
                                                 const optionsList = section.values.map(option => ({
@@ -964,7 +1005,7 @@ export function DesignEditor(props) {
                                                     disabled: !option.allowed,
                                                     reason: option.allowed ? undefined : optionReason(messages, locale, option),
                                                 }));
-                                                return (_jsx(RadioSlot, { label: sectionLabel(messages, section.type), value: encode(section.pattern, section.effective), options: optionsList, onValueChange: encoded => {
+                                                return (_jsx(RadioSlot, { label: sectionName(id, section.type), value: encode(section.pattern, section.effective), options: optionsList, onValueChange: encoded => {
                                                         let parsed;
                                                         try {
                                                             parsed = JSON.parse(encoded);
@@ -975,7 +1016,7 @@ export function DesignEditor(props) {
                                                         const chosen = section.values.find(option => (option.pattern ?? null) === parsed.pattern && option.variant === parsed.variant);
                                                         if (!chosen || !chosen.allowed)
                                                             return;
-                                                        void runCommand("design.setSection", { section: id, variant: chosen.variant, ...(chosen.pattern ? { pattern: chosen.pattern } : {}) });
+                                                        void runSerializedCommand("design.setSection", { section: id, variant: chosen.variant, ...(chosen.pattern ? { pattern: chosen.pattern } : {}) });
                                                     } }, id));
                                             }) : null }), _jsxs(EditorSection, { id: `${instanceId}-presets`, title: t("ui.presets"), description: t("ui.presets.description"), defaultOpen: false, children: [_jsxs("ul", { className: "me-form-list", children: [_jsxs("li", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-preset-id`, children: t("ui.presetId") }), _jsx("input", { id: `${instanceId}-preset-id`, type: "text", value: presetId, onChange: event => setPresetId(event.currentTarget.value) })] }), _jsxs("li", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-preset-version`, children: t("ui.presetVersion") }), _jsx("input", { id: `${instanceId}-preset-version`, type: "text", value: presetVersion, onChange: event => setPresetVersion(event.currentTarget.value) })] }), _jsx("li", { className: "me-field", children: _jsx(SelectSlot, { label: t("ui.presetMode"), value: presetMode, options: [{ value: "merge", label: t("ui.mode.merge") }, { value: "replace", label: t("ui.mode.replace") }], onValueChange: value => { if (value === "merge" || value === "replace")
                                                                     setPresetMode(value); } }) })] }), _jsx("div", { className: "me-actions", children: _jsx(ButtonSlot, { label: t("editor.applyPreset"), onAction: () => { void handleApplyPreset(); }, disabled: presetId === "" || presetVersion === "", children: t("editor.applyPreset") }) })] }), _jsxs(EditorSection, { id: `${instanceId}-revisions`, title: t("ui.revisions"), description: t("ui.revisions.description"), defaultOpen: false, onToggle: open => { if (open && !revisionsLoadedRef.current && !revisionsLoading)

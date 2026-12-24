@@ -51,21 +51,6 @@ const ptBRBase = {
     "error.editor.nothing-to-redo": "Não há nada para refazer.",
     "error.editor.unsaved-changes": "Há alterações não gravadas.",
     "error.editor.infrastructure-failed": "O editor não conseguiu concluir essa ação. Tente novamente.",
-    "error.preview.origin-rejected": "A origem da prévia foi recusada.",
-    "error.preview.session-invalid": "A sessão da prévia é inválida ou expirou.",
-    "error.preview.csrf-invalid": "O token de segurança da prévia é inválido.",
-    "error.preview.unauthorized": "O acesso à prévia não está autorizado.",
-    "error.preview.invalid-authorization": "A autorização da prévia é inválida ou já foi usada.",
-    "error.preview.read-denied": "A leitura dos dados da prévia não está autorizada.",
-    "error.preview.compare-denied": "A comparação da prévia não está autorizada.",
-    "error.preview.locale-unavailable": "O idioma da prévia não está disponível para esta sessão.",
-    "error.preview.config-invalid": "A solicitação ou o design da prévia é inválido.",
-    "error.preview.snapshot-invalid": "Não foi possível ler os dados da prévia.",
-    "error.preview.draft-not-found": "Não há rascunho de prévia para exibir.",
-    "error.preview.published-not-found": "Não há prévia publicada para exibir.",
-    "error.preview.superseded": "A prévia mudou antes de terminar o carregamento.",
-    "error.preview.timeout": "A prévia não respondeu a tempo.",
-    "error.preview.disposed": "A prévia foi encerrada.",
     "label.pattern.editorial": "Edição técnica",
     "label.pattern.product": "Engenharia de produto",
     "label.pattern.hybrid": "Híbrido",
@@ -122,6 +107,23 @@ const ptBRBase = {
     "editor.leave": "Sair",
     "result.ok": "Concluído.",
     "focus-editor": "Focar os controles do editor",
+};
+const previewPtBR = {
+    "error.preview.origin-rejected": "A origem da prévia foi recusada.",
+    "error.preview.session-invalid": "A sessão da prévia é inválida ou expirou.",
+    "error.preview.csrf-invalid": "O token de segurança da prévia é inválido.",
+    "error.preview.unauthorized": "O acesso à prévia não está autorizado.",
+    "error.preview.invalid-authorization": "A autorização da prévia é inválida ou já foi usada.",
+    "error.preview.read-denied": "A leitura dos dados da prévia não está autorizada.",
+    "error.preview.compare-denied": "A comparação da prévia não está autorizada.",
+    "error.preview.locale-unavailable": "O idioma da prévia não está disponível para esta sessão.",
+    "error.preview.config-invalid": "A solicitação ou o design da prévia é inválido.",
+    "error.preview.snapshot-invalid": "Não foi possível ler os dados da prévia.",
+    "error.preview.draft-not-found": "Não há rascunho de prévia para exibir.",
+    "error.preview.published-not-found": "Não há prévia publicada para exibir.",
+    "error.preview.superseded": "A prévia mudou antes de terminar o carregamento.",
+    "error.preview.timeout": "A prévia não respondeu a tempo.",
+    "error.preview.disposed": "A prévia foi encerrada.",
 };
 const uiPtBR = {
     "ui.brand": "Cor da marca",
@@ -254,7 +256,7 @@ const uiPtBR = {
     "ui.locked": "Travado pelo host",
     "ui.saveFirst": "Grave suas alterações antes de publicar.",
 };
-const ptBR = { ...ptBRBase, ...uiPtBR };
+const ptBR = { ...ptBRBase, ...previewPtBR, ...uiPtBR };
 export const editorMessages = deepFreeze({ en, "pt-BR": ptBR });
 const messageLocale = (messages) => (messages === editorMessages["pt-BR"] ? "pt-BR" : "en");
 /** Localized text for one structured design, migration or preset error; never echoes free text. */

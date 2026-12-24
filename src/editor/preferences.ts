@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { deepFreeze, isRecord } from "../core/own.ts"
+import { enBase } from "./catalog-en.ts"
 import { editorMessages, type EditorMessages } from "./messages.ts"
 import type {
   EditorPreferenceKey,
@@ -326,7 +327,7 @@ export function resolveEditorPreferences(input: ResolvePreferencesInput): Prefer
     : hostLocale === "pt-BR"
       ? { ...editorMessages["pt-BR"] }
       : catalogsInspection.raw[hostLocale] ?? undefined
-  const baseKeys = Object.keys(editorMessages.en).filter(key => !key.startsWith("ui."))
+  const baseKeys = Object.keys(enBase)
   const hostComplete = hostCatalogRaw !== undefined
     && baseKeys.every(key => Object.hasOwn(hostCatalogRaw, key))
   const base = hostComplete && hostCatalogRaw ? { ...hostCatalogRaw } as EditorMessages : { ...editorMessages.en }

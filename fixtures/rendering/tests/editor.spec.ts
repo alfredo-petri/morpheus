@@ -638,6 +638,38 @@ test("neutral readable chrome for an unresolved published admin revision with ke
   })
 })
 
+test("published preview re-renders on a new publication and preview theme change (round 4 item 4)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    const posts = () => host.previewRequests().filter(request => request.method === "POST")
+    await page.getByRole("group", { name: "Preview target" }).getByLabel("Published").click()
+    await expectAligned(page, "initial published")
+    expect(posts()).toHaveLength(1)
+    // Change the draft, save and publish revision 2 while Published is the announced target.
+    await page.getByRole("group", { name: "Projects" }).getByLabel("Grid").click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().dirty)).toBe(true)
+    await page.getByRole("button", { name: "Save", exact: true }).click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().dirty)).toBe(false)
+    await page.getByRole("button", { name: "Publish", exact: true }).click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole("button", { name: "Confirm" }).click()
+    await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().head)).toBe(2)
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(2)
+    expect(posts()[1]!.url).toMatch(/^\/published$/)
+    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("grid")
+    await expect(page.getByRole("group", { name: "Preview target" }).getByLabel("Published")).toBeChecked()
+    // Changing preview theme on Published also POSTs without config and updates the rendered theme.
+    await page.getByRole("button", { name: "Editor settings", exact: true }).click()
+    await page.getByLabel("Preview theme").selectOption("dark")
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(3)
+    expect(posts()[2]!.url).toMatch(/^\/published$/)
+    await expect.poll(() => frameOf(page).locator("html").getAttribute("data-morpheus-theme"), { timeout: 8000 }).toBe("dark")
+    await expect(page.getByRole("group", { name: "Preview target" }).getByLabel("Published")).toBeChecked()
+  })
+})
+
 test("appearance improvements: collapsible sections, sticky preview, highlighted Publish, revision list and friendly copy (D-062)", async ({ browser }) => {
   await withHost(browser, { viewport: { width: 1280, height: 900 } }, async ({ host, page, signIn }) => {
     await signIn()
@@ -681,6 +713,24 @@ test("appearance improvements: collapsible sections, sticky preview, highlighted
 })
 
 test("axe WCAG 2.2, languages and themes on desktop and mobile (C14, C17)", async ({ browser }) => {
+  const analyze = (page: import("@playwright/test").Page) => new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
+    .analyze()
+  const expandSections = async (page: import("@playwright/test").Page) => {
+    while (await page.locator('button[aria-expanded="false"]').count() > 0) {
+      await page.locator('button[aria-expanded="false"]').first().click()
+    }
+    await expect(page.locator(".me-revision-list")).toBeVisible()
+  }
+  const expectDialogAxe = async (page: import("@playwright/test").Page, label: string) => {
+    await page.getByRole("button", { name: /Publish|Publicar/, exact: true }).click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toBeVisible()
+    const results = await analyze(page)
+    expect(results.violations, `${label} dialog: ${JSON.stringify(results.violations)}`).toEqual([])
+    await page.keyboard.press("Escape")
+    await expect(dialog).toBeHidden()
+  }
   for (const language of ["en", "pt-BR"] as const) {
     for (const theme of ["light", "dark"] as const) {
       await withHost(browser, { viewport: { width: 1280, height: 900 } }, async ({ host, page, signIn }) => {
@@ -690,9 +740,7 @@ test("axe WCAG 2.2, languages and themes on desktop and mobile (C14, C17)", asyn
         await expect(editorRoot(page)).toHaveAttribute("data-editor-theme", theme)
         await expect(frameOf(page).locator("html")).toHaveAttribute("lang", language)
         await expect(frameOf(page).locator("html")).toHaveAttribute("data-morpheus-theme", theme)
-        const results = await new AxeBuilder({ page })
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
-          .analyze()
+        const results = await analyze(page)
         expect(results.violations, `${language} ${theme}: ${JSON.stringify(results.violations)}`).toEqual([])
         // Contrast of the reason text in both themes is checked by axe; verify computed colors differ.
         const colors = await page.evaluate(() => {
@@ -700,6 +748,11 @@ test("axe WCAG 2.2, languages and themes on desktop and mobile (C14, C17)", asyn
           return { background: getComputedStyle(root).backgroundColor, color: getComputedStyle(root).color }
         })
         expect(colors.background).not.toBe(colors.color)
+        // Collapsed sections are hidden by default; open every one and check while visible.
+        await expandSections(page)
+        const expanded = await analyze(page)
+        expect(expanded.violations, `${language} ${theme} expanded sections: ${JSON.stringify(expanded.violations)}`).toEqual([])
+        await expectDialogAxe(page, `${language} ${theme}`)
       })
     }
   }
@@ -709,10 +762,14 @@ test("axe WCAG 2.2, languages and themes on desktop and mobile (C14, C17)", asyn
     await openEditor(page, host, "lang=pt-BR&theme=dark")
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(1)
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
-      .analyze()
+    const results = await analyze(page)
     expect(results.violations, JSON.stringify(results.violations)).toEqual([])
+    await expandSections(page)
+    const expanded = await analyze(page)
+    expect(expanded.violations, `mobile expanded sections: ${JSON.stringify(expanded.violations)}`).toEqual([])
+    await expectDialogAxe(page, "mobile")
+    const dialogOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(dialogOverflow).toBeLessThanOrEqual(1)
   })
 })
 

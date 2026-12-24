@@ -80,18 +80,21 @@ function setup(options: {
   readonly preferPublished?: boolean
   readonly structural?: string
   readonly locale?: string
+  readonly published?: string
 } = {}) {
   const route = options.route ?? binding
   let needsInitial = options.needsInitial ?? false
   let preferPublished = options.preferPublished ?? false
   let structural = options.structural ?? "s0"
   let locale = options.locale ?? "en"
+  let published = options.published ?? "p0"
   let focused = 0
   const snapshots: unknown[] = []
   const coordinator = new PreviewCoordinator({
     initialBinding: route,
     structuralSignature: () => structural,
     localeSignature: () => locale,
+    publishedSignature: () => published,
     needsInitialSubmit: () => needsInitial,
     preferPublishedOnReady: () => preferPublished,
     onFocusEditor: () => { focused++ },
@@ -104,6 +107,7 @@ function setup(options: {
     setPreferPublished: (value: boolean) => { preferPublished = value },
     setStructural: (value: string) => { structural = value },
     setLocale: (value: string) => { locale = value },
+    setPublished: (value: string) => { published = value },
     focusCount: () => focused,
     snapshot: () => coordinator.getSnapshot(),
   }
@@ -465,7 +469,7 @@ describe("preview coordinator transition table", () => {
         expect(ctx.host.pending[0]).toMatchObject({ kind: "navigate", path: "/published" })
         ctx.host.pending[0]!.deferred.resolve(refusal("preview.timeout"))
         await flush()
-        expect(ctx.snapshot()).toMatchObject({ status: "ready", desiredMode: "working", desiredPath: "/preview", confirmedMode: "working", confirmedPath: "/preview", error: { code: "preview.timeout" } })
+        expect(ctx.snapshot()).toMatchObject({ status: "stale", desiredMode: "working", desiredPath: "/preview", confirmedMode: "working", confirmedPath: "/preview", error: { code: "preview.timeout" } })
         expect(ctx.host.path()).toBe("/preview")
         // A late ready callback from the timed-out transition cannot move the confirmed target to published.
         ctx.coordinator.hostReady(ctx.host)
@@ -478,6 +482,56 @@ describe("preview coordinator transition table", () => {
         ctx.host.pending[1]!.deferred.resolve(success)
         await flush()
         expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "working", confirmedPath: "/preview" })
+      },
+    },
+    {
+      name: "published target: a new published revision or preview theme submits again without config (round 4 item 4)",
+      run: async () => {
+        const ctx = setup({ published: "rev1:editor" })
+        ctx.coordinator.attachHost(ctx.host, binding)
+        ctx.coordinator.hostReady(ctx.host)
+        ctx.coordinator.requestTarget("published")
+        ctx.host.pending[0]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "published" })
+        ctx.setPublished("rev2:editor")
+        ctx.coordinator.sync()
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.pending[1]).toMatchObject({ kind: "submit", path: "/published" })
+        ctx.host.pending[1]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot().status).toBe("ready")
+        ctx.setPublished("rev2:dark")
+        ctx.coordinator.sync()
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.pending[2]).toMatchObject({ kind: "submit", path: "/published" })
+        ctx.host.pending[2]!.deferred.resolve(success)
+        await flush()
+        ctx.coordinator.sync()
+        expect(ctx.host.calls.submit).toEqual([{ path: "/published" }, { path: "/published" }])
+      },
+    },
+    {
+      name: "navigation timeout followed by an identity visual update resubmits the working path with config (round 4 item 5)",
+      run: async () => {
+        const ctx = setup()
+        ctx.coordinator.attachHost(ctx.host, binding)
+        ctx.coordinator.hostReady(ctx.host)
+        ctx.coordinator.requestTarget("published")
+        ctx.host.pending[0]!.deferred.resolve(refusal("preview.timeout"))
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "stale", desiredMode: "working", confirmedMode: "working", error: { code: "preview.timeout" } })
+        expect(ctx.host.path()).toBe("/preview")
+        ctx.coordinator.updateVisual({ theme: "dark", motion: "full", variables: {}, rangeControls: {} } as unknown as PreviewUpdate)
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.calls.submit).toEqual([{ path: "/preview" }])
+        expect(ctx.host.pending[1]).toMatchObject({ kind: "submit", path: "/preview" })
+        ctx.host.pending[1]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "working", confirmedPath: "/preview" })
+        // A late ready callback cannot mark the timed-out page ready or change the target.
+        ctx.coordinator.hostReady(ctx.host)
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "working" })
       },
     },
     {

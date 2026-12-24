@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { deepFreeze, isRecord } from "../core/own.js";
+import { enBase } from "./catalog-en.js";
 import { editorMessages } from "./messages.js";
 const ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const LOCALE = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
@@ -301,7 +302,7 @@ export function resolveEditorPreferences(input) {
         : hostLocale === "pt-BR"
             ? { ...editorMessages["pt-BR"] }
             : catalogsInspection.raw[hostLocale] ?? undefined;
-    const baseKeys = Object.keys(editorMessages.en).filter(key => !key.startsWith("ui."));
+    const baseKeys = Object.keys(enBase);
     const hostComplete = hostCatalogRaw !== undefined
         && baseKeys.every(key => Object.hasOwn(hostCatalogRaw, key));
     const base = hostComplete && hostCatalogRaw ? { ...hostCatalogRaw } : { ...editorMessages.en };
