@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs"
 import { marked, type Tokens } from "marked"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { ERROR_CODES, MIGRATION_ERROR_CODES, PRESET_ERROR_CODES, resolveDesign } from "../src/core/index.ts"
 import { PUBLICATION_ACTIONS, PUBLICATION_ERROR_CODES } from "../src/publication/index.ts"
 import { DESIGN_COMMANDS, EDITOR_ERROR_CODES, type EditorPreferenceKey } from "../src/editor/index.ts"
 import { DESIGN_TOOL_NAMES } from "../src/mcp/index.ts"
 import { toCssVariables } from "../src/css/index.ts"
+import { PREVIEW_ACTIONS, PREVIEW_ERROR_CODES } from "../src/preview/index.ts"
 import { input, profiles } from "./fixtures.ts"
 
 const read = (path: string) => readFileSync(path, "utf8")
@@ -137,6 +138,67 @@ it("documents the design MCP guide, tool table, skill and example verbatim and r
   expect(firstColumn(section("docs/design-mcp.md", "Tool list")).sort()).toEqual([...DESIGN_TOOL_NAMES].sort())
   expect(read("docs/design-mcp.md")).toContain("dist/skills/morpheus-design/SKILL.md")
   expect(read("docs/design-mcp.md")).toContain("SkillCatalog.reload()")
+})
+
+it("documents the preview guide, tables and example verbatim and runs it (C20)", async () => {
+  const code = section("docs/preview.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/preview.ts"))
+  await expect(import("../examples/preview.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(preview.md)")
+  expect(firstColumn(section("docs/preview.md", "Error codes")).sort()).toEqual([...PREVIEW_ERROR_CODES].sort())
+  expect(firstColumn(section("docs/preview.md", "Policy actions")).sort()).toEqual([...PREVIEW_ACTIONS].sort())
+})
+
+it("documents the 0.9.0 literal reference manifest and the preview snapshot failure detail", () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  expect(rendering).toContain("referenceManifestLiteral")
+  expect(rendering).toMatch(/referenceManifestLiteral[^\n]*defineVariantClasses|defineVariantClasses[^\n]*referenceManifestLiteral/)
+  expect(rendering).toMatch(/referenceManifest` keeps its `DesignManifest` type|keeps its `DesignManifest` type/)
+  expect(readFileSync("docs/core.md", "utf8")).toContain("referenceManifestLiteral")
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/snapshot-invalid`?[^\n]*\{ read, issue: `?"?unavailable`?"? \}|issue: "unavailable"/)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).toContain("referenceManifestLiteral")
+})
+
+it("runs a preview recipe that keeps the context in the session, never the one of the route (round 1 item 2)", async () => {
+  vi.resetModules()
+  const log = vi.spyOn(console, "log").mockImplementation(() => {})
+  try {
+    await import("../examples/preview.ts")
+    // The last request asks for the route of another organization with a valid cookie.
+    expect(log.mock.calls.flat().join("\n")).toContain("other organization 403 preview.session-invalid with 0 reads")
+  } finally {
+    log.mockRestore()
+  }
+  for (const file of ["examples/preview.ts", "docs/preview.md", "fixtures/rendering/preview/host.ts"]) {
+    expect(read(file), file).not.toMatch(/context: expectedContext|\.\.\.expectedContext/)
+  }
+  expect(read("docs/preview.md")).toMatch(/never return `expectedContext`/i)
+})
+
+it("documents the preview host obligations, the contract details and the 0.9.0 preview entries (C15, C20)", () => {
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/Administrative session ends|administrative session ends|when the administrative session ends/i)
+  expect(preview).toMatch(/validate `Origin` and CSRF on every administrative endpoint/)
+  expect(preview).toMatch(/HttpOnly/)
+  expect(preview).toMatch(/no cookie per tab|shared by all tabs/i)
+  expect(preview).toMatch(/strict-origin-when-cross-origin[^\n]*no-referrer/)
+  expect(preview).toMatch(/color-scheme: light dark/)
+  expect(preview).toMatch(/`preview\.bootstrap-invalid`[^\n]*client-only|client-only[^\n]*`preview\.bootstrap-invalid`/i)
+  expect(preview).toMatch(/30000 ms/)
+  expect(preview).toMatch(/draft\.not-found[^\n]*revision\.not-found|revision\.not-found[^\n]*draft\.not-found/)
+  expect(preview).toMatch(/example of the service|exception to service parity/i)
+  expect(preview).toMatch(/submit[^\n]*action[^\n]*method/)
+  expect(preview).toMatch(/history/)
+  expect(preview).toMatch(/size of the POST body|size limit/)
+  expect(preview).toMatch(/morpheus:ready/)
+  expect(preview).toMatch(/rangeControls/)
+  expect(preview).toMatch(/static|without any framework|no framework/i)
+  const pkg: { exports: Record<string, unknown> } = JSON.parse(read("package.json"))
+  for (const entry of ["./preview", "./preview/server", "./preview/client"]) expect(pkg.exports).toHaveProperty(entry)
+  expect(read("aicontext/arquitetura.md")).toContain("docs/preview.md")
 })
 
 it("documents the selector compound rules and why :where(.dark) & is recommended", () => {
@@ -274,7 +336,7 @@ it("documents the final hydrated layout behavior, no transient map, and the 1600
   expect(react).toMatch(/resolved synchronously before the layout write|layout commit[^\n]*client mount and hydration[^\n]*before writing/i)
   expect(react).toMatch(/never writes a transient light map/i)
   expect(react).toMatch(/layout commit during hydration/i)
-  expect(rendering).toContain("`./react` ≤ 1.6 kB")
+  expect(rendering).toContain("`./react` ≤ 1.7 kB")
   const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
   const q23 = spec.slice(spec.indexOf("| Q23 |"), spec.indexOf("\n", spec.indexOf("| Q23 |")))
   expect(q23).toMatch(/Emenda 0\.8\.1/)
@@ -282,3 +344,9 @@ it("documents the final hydrated layout behavior, no transient map, and the 1600
   expect(q23).toMatch(/total[^\n]*6 kB inalterado|total[^\n]*6 kB.*mantido/i)
 })
 
+it("documents the Activity limit of the cleanup and the 1700 B React budget amendment", () => {
+  const cleanup = readFileSync("docs/rendering.md", "utf8").split("\n").find(line => line.startsWith("- **Cleanup guarantee and limits:**"))
+  expect(cleanup).toMatch(/`Activity`[^.;]*hidden[^.;]*(cleared|removed)/)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec.split("\n").find(line => line.startsWith("| Q23 "))).toMatch(/1700 B/)
+})

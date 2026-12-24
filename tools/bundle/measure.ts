@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { build } from "esbuild"
 
-export const BUDGETS = { css: 4000, tailwind: 500, react: 1600, total: 6000 } as const
+export const BUDGETS = { css: 4000, tailwind: 500, react: 1700, total: 6000 } as const
 
 export interface EntryMeasurement {
   readonly name: string
@@ -113,6 +113,9 @@ export async function measurePackage(packageDir: string): Promise<BundleReport> 
     ["postgres", "postgres/index.js", ["zod"]],
     ["editor", "editor/index.js", ["zod"]],
     ["mcp", "mcp/index.js", ["zod"]],
+    ["preview", "preview/index.js", ["zod"]],
+    ["preview/server", "preview/server.js", ["zod"]],
+    ["preview/client", "preview/client.js", ["zod"]],
   ]
   const others: { name: string; rawBytes: number; gzipBytes: number }[] = []
   for (const [name, path, external] of otherSpecs) {

@@ -1,7 +1,7 @@
 {
   "name": "@alfredo-petri/morpheus",
   "version": "0.8.1",
-  "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter, headless editor, design MCP tools and read-only MCP documentation server",
+  "description": "Framework-independent design core, CSS variable adapter, design publication with a PostgreSQL reference adapter, headless editor, design MCP tools, isolated design preview and read-only MCP documentation server",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -51,6 +51,18 @@
     "./mcp": {
       "types": "./dist/mcp/index.d.ts",
       "default": "./dist/mcp/index.js"
+    },
+    "./preview": {
+      "types": "./dist/preview/index.d.ts",
+      "default": "./dist/preview/index.js"
+    },
+    "./preview/server": {
+      "types": "./dist/preview/server.d.ts",
+      "default": "./dist/preview/server.js"
+    },
+    "./preview/client": {
+      "types": "./dist/preview/client.d.ts",
+      "default": "./dist/preview/client.js"
     }
   },
   "files": [

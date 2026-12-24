@@ -10,5 +10,5 @@
     "jsx": "preserve",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "playwright.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "preview/**/*.ts", "playwright.config.ts"]
 }

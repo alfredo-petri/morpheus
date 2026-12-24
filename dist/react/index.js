@@ -5,7 +5,8 @@ const Context = React.createContext(null);
 const DARK = "(prefers-color-scheme: dark)";
 const REDUCED = "(prefers-reduced-motion: reduce)";
 const useLayout = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
-const matchMedia = (query) => (globalThis.matchMedia ?? globalThis.window?.matchMedia)?.(query);
+const matchMedia = (query) => globalThis.matchMedia?.(query) ?? globalThis.window?.matchMedia?.(query);
+const hasDark = (element) => element.parentElement?.closest(".dark") != null;
 /** Browsers get media values synchronously; SSR writes no inline variable map. */
 function useMedia(query) {
     const [matches, setMatches] = React.useState(() => matchMedia(query)?.matches);
@@ -29,16 +30,17 @@ export function MorpheusSurface({ resolution, theme = "system", motion = "system
     const ref = React.useRef(null);
     const systemDark = useMedia(DARK);
     const reduced = useMedia(REDUCED);
-    const [inherited, setInherited] = React.useState(false);
+    const [inherited, refresh] = React.useReducer((count) => count + 1, 0);
     useLayout(() => {
         if (theme !== "inherit")
             return;
         const element = ref.current;
         if (!element)
             return;
-        const update = () => setInherited(element.parentElement?.closest(".dark") != null);
-        update();
-        const observer = new MutationObserver(update);
+        // Compared with the applied map, not with the last notice: a synchronous render may have read an
+        // ancestor that already changed back when this runs.
+        const observer = new MutationObserver(() => { if (hasDark(element) !== (applied.current.t === "dark"))
+            refresh(); });
         observer.observe(element.ownerDocument.documentElement, { attributes: true, attributeFilter: ["class"], subtree: true });
         return () => observer.disconnect();
     }, [theme, as]);
@@ -64,7 +66,7 @@ export function MorpheusSurface({ resolution, theme = "system", motion = "system
             return;
         const dark = theme === "dark"
             || (theme === "system" ? matchMedia(DARK)?.matches === true
-                : theme === "inherit" && element.parentElement?.closest(".dark") != null);
+                : theme === "inherit" && hasDark(element));
         const effectiveTheme = dark ? "dark" : "light";
         const reducedNow = matchMedia(REDUCED)?.matches;
         const effectiveMotion = motion === "reduced" || reducedNow

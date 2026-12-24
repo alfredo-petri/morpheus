@@ -39,6 +39,36 @@ describe("neutral preference signals", () => {
   })
 })
 
+describe("first system motion signal", () => {
+  const locked = () => makeEditor({
+    preferences: preferences({ host: { theme: "light", motion: "full" }, user: { theme: "dark", historyDepth: 7 }, lockedOptions: ["theme"] }),
+  })
+
+  it("keeps the snapshot, the diagnostics and the silence when no signal becomes no reduction", async () => {
+    const { session } = await locked()
+    const before = session.preferences()
+    expect(before.diagnostics).toHaveLength(1)
+    let heard = 0
+    session.subscribe(() => { heard++ })
+    const result = await session.updateSystemReducedMotion(false)
+    expect(result.ok && result.value).toBe(before)
+    expect(result.ok && result.diagnostics).toBe(before.diagnostics)
+    expect(session.preferences()).toBe(before)
+    expect(heard).toBe(0)
+  })
+
+  it("still applies and undoes a real reduction", async () => {
+    const { session } = await locked()
+    let heard = 0
+    session.subscribe(() => { heard++ })
+    await session.updateSystemReducedMotion(true)
+    expect(session.preferences().effective).toMatchObject({ motion: "reduced", previewMotion: "reduced" })
+    await session.updateSystemReducedMotion(false)
+    expect(session.preferences().effective).toMatchObject({ motion: "full", previewMotion: "full" })
+    expect(heard).toBe(2)
+  })
+})
+
 describe("non-neutral preference updates", () => {
   it("restores obsolete width and locale fallback diagnostics with notification and removes them when corrected", async () => {
     for (const width of [500, 1280]) {

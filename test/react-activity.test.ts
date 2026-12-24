@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Activity, createElement } from "react"
+import { Activity, createElement, useLayoutEffect, useRef } from "react"
 import { act, cleanup, render } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import type { DesignResolution, DesignResult } from "@alfredo-petri/morpheus/core"
@@ -77,5 +77,26 @@ describe("MorpheusSurface React 19 Activity", () => {
     const shown = surface()
     expect(shown.style.getPropertyValue("--morpheus-duration")).toBe("0ms")
     expect(shown.style.getPropertyValue("--morpheus-color-brand")).toBe(editorial.tokens.color.dark.brand.$value.hex)
+  })
+
+  it("clears the surface while hidden, so children see none in the commit that shows it again", () => {
+    restore = stubMedia().restore
+    const seen: string[] = []
+    const Child = () => {
+      const ref = useRef<HTMLSpanElement>(null)
+      useLayoutEffect(() => { seen.push(ref.current!.parentElement!.style.getPropertyValue("--morpheus-duration")) })
+      return createElement("span", { ref })
+    }
+    const tree = (mode: "visible" | "hidden") => createElement(Activity, {
+      mode, children: createElement(MorpheusSurface, { resolution: editorial, theme: "light", motion: "full" }, createElement(Child)),
+    })
+    const view = render(tree("visible"))
+    const duration = () => view.container.querySelector("span")!.parentElement!.style.getPropertyValue("--morpheus-duration")
+    view.rerender(tree("hidden"))
+    expect(duration()).toBe("")
+    seen.length = 0
+    view.rerender(tree("visible"))
+    expect(seen).toEqual([""])
+    expect(duration()).toBe("200ms")
   })
 })
