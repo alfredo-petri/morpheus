@@ -218,7 +218,7 @@ export function PreviewFrame({ options, working, onHost }: PreviewFrameProps) {
           title={options.title}
           sandbox="allow-scripts allow-forms allow-same-origin"
           referrerPolicy="no-referrer"
-          style={{ width: `${width}px`, height: "640px", colorScheme: "light dark" }}
+          style={{ width: `${width}px`, height: "min(640px, 55vh)", colorScheme: "light dark" }}
         />
       </div>
     </div>

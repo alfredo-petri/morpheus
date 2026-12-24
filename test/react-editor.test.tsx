@@ -283,7 +283,7 @@ describe("DesignEditor controls and single owner state (C14, C17)", () => {
       expect(blocked.getAttribute("aria-disabled")).toBe("true")
       const described = blocked.getAttribute("aria-describedby")
       expect(described).toBeTruthy()
-      expect(document.getElementById(described!)?.textContent).toContain("violates")
+      expect(document.getElementById(described!)?.textContent).toContain("not compatible")
     })
 
     // Section variant bento in Product, then back to Editorial: bento stays suspended and width returns.
@@ -509,18 +509,18 @@ describe("derived control limits and value labels (round 1 items 5, 6 and 13)", 
     }
     const { session } = await makeSession({ config: profiles, manifest })
     const view = await renderEditor(session)
-    const chroma = screen.getByLabelText("Brand chroma") as HTMLInputElement
+    const chroma = screen.getByLabelText("Color intensity") as HTMLInputElement
     expect(chroma.getAttribute("max")).toBe("0.5")
     expect(chroma.getAttribute("min")).toBe("0")
-    expect((screen.getByLabelText("Brand lightness") as HTMLInputElement).getAttribute("max")).toBe("1")
-    expect((screen.getByLabelText("Brand hue") as HTMLInputElement).getAttribute("max")).toBe("359")
-    const space = screen.getByLabelText("Spacing unit") as HTMLInputElement
+    expect((screen.getByLabelText("Color lightness") as HTMLInputElement).getAttribute("max")).toBe("1")
+    expect((screen.getByLabelText("Color hue") as HTMLInputElement).getAttribute("max")).toBe("359")
+    const space = screen.getByLabelText("Spacing") as HTMLInputElement
     expect(space.getAttribute("min")).toBe("2")
     expect(space.getAttribute("max")).toBe("16")
-    const radius = screen.getByLabelText("Corner radius") as HTMLInputElement
+    const radius = screen.getByLabelText("Corner rounding") as HTMLInputElement
     expect(radius.getAttribute("max")).toBe("10")
     expect(radius.getAttribute("min")).toBe("0")
-    const motionDuration = screen.getByLabelText("Motion duration") as HTMLInputElement
+    const motionDuration = screen.getByLabelText("Animation duration") as HTMLInputElement
     expect(motionDuration.getAttribute("min")).toBe("0")
     expect(motionDuration.getAttribute("max")).toBe("1000")
     void view
@@ -531,7 +531,7 @@ describe("derived control limits and value labels (round 1 items 5, 6 and 13)", 
     const { session } = await makeSession({ config })
     const view = await renderEditor(session)
     const execute = vi.spyOn(session, "execute")
-    const chroma = screen.getByLabelText("Brand chroma") as HTMLInputElement
+    const chroma = screen.getByLabelText("Color intensity") as HTMLInputElement
     expect(chroma.value).toBe("0.45")
     expect(chroma.getAttribute("max")).toBe("0.5")
     chroma.focus()
@@ -576,7 +576,7 @@ describe("derived control limits and value labels (round 1 items 5, 6 and 13)", 
     const config = withActive(profiles, "product")
     const { session } = await makeSession({ config })
     const view = await renderEditor(session)
-    await waitFor(() => expect(view.container.textContent).toContain("Suspended preferences"))
+    await waitFor(() => expect(view.container.textContent).toContain("Saved choices for other styles"))
     expect(view.container.textContent).not.toContain("The configuration is invalid.")
     await act(async () => { await session.updatePreferences({ locale: "pt-BR" }) })
     await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("pt-BR"))
@@ -661,7 +661,7 @@ describe("derived control limits and value labels (round 1 items 5, 6 and 13)", 
       ["Revision number", "4"],
       ["Revision limit", "25"],
       ["Before revision", "3"],
-      ["Brand hex color", "#0f0f0f"],
+      ["Brand color code", "#0f0f0f"],
       ["Initial preview width", "1280"],
       ["History depth", "25"],
     ] as const) {
@@ -1338,6 +1338,67 @@ describe("DesignEditor appearance fallback, accessibility and cleanup (C14, C17)
     expect(remove.mock.calls.filter(call => call[0] === "beforeunload").length).toBeGreaterThanOrEqual(1)
     expect(remove.mock.calls.filter(call => call[0] === "message").length).toBeGreaterThanOrEqual(1)
     expect(cleared.mock.calls.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe("DesignEditor appearance improvements (D-062)", () => {
+  it("collapses advanced sections by default and toggles them with an accessible button", async () => {
+    const { session } = await makeSession({ config: profiles, published: true, savedDraft: true })
+    const view = await renderEditor(session)
+    const identity = view.getByRole("button", { name: "Brand and style" })
+    expect(identity.getAttribute("aria-expanded")).toBe("true")
+    expect(view.container.textContent).toContain("Color intensity")
+    expect(view.container.textContent).not.toContain("Brand chroma")
+    const presets = view.getByRole("button", { name: "Presets" })
+    expect(presets.getAttribute("aria-expanded")).toBe("false")
+    expect(presets.tagName).toBe("BUTTON")
+    const panel = view.container.querySelector(`#${presets.getAttribute("aria-controls")}`) as HTMLElement
+    expect(panel.hidden).toBe(true)
+    expect(presets.getAttribute("aria-controls")).toBe(panel.id)
+    fireEvent.click(presets)
+    expect(presets.getAttribute("aria-expanded")).toBe("true")
+    expect(panel.hidden).toBe(false)
+    expect(panel.querySelector("ul.me-form-list")).toBeTruthy()
+    expect(within(panel).getByLabelText("Preset ID")).toBeTruthy()
+  })
+
+  it("highlights Publish and keeps the preview sticky with reduced motion safe styles", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    const publish = button(view.container, "Publish")
+    expect(publish.closest(".me-primary-action")).toBeTruthy()
+    const style = view.container.querySelector("style")!.textContent ?? ""
+    expect(style).toContain(".me-primary-action button")
+    expect(style).toMatch(/\.me-preview \{[^}]*position: sticky/)
+    expect(style).toMatch(/@media \(max-width: 1024px\)/)
+    expect(style).toContain("--morpheus-duration: 0ms")
+  })
+
+  it("loads and renders a selectable revision list when the revision history opens", async () => {
+    const { session } = await makeSession({ config: profiles, published: true, savedDraft: true })
+    const view = await renderEditor(session)
+    const toggle = view.getByRole("button", { name: "Revision history" })
+    const execute = vi.spyOn(session, "execute")
+    fireEvent.click(toggle)
+    await waitFor(() => expect(view.container.querySelector(".me-revision-list")).toBeTruthy())
+    expect(execute.mock.calls.some(call => call[0] === "design.revisions" && (call[1] as { limit?: number }).limit === 10)).toBe(true)
+    const list = view.container.querySelector(".me-revision-list") as HTMLElement
+    expect(list.textContent).toContain("#1")
+    fireEvent.click(within(list).getByRole("button", { name: "Restore revision #1" }))
+    await waitFor(() => expect(execute.mock.calls.some(call => call[0] === "design.restore" && (call[1] as { revision?: number }).revision === 1)).toBe(true))
+  })
+
+  it("uses friendlier copy in both languages and exposes section descriptions", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    expect(view.container.textContent).toContain("Brand and style")
+    expect(view.container.textContent).toContain("Set the color, fonts, spacing and motion that shape your brand.")
+    expect(view.container.textContent).not.toContain("Origin:")
+    await act(async () => { await session.updatePreferences({ locale: "pt-BR" }) })
+    await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("pt-BR"))
+    expect(view.container.textContent).toContain("Marca e estilo")
+    expect(view.container.textContent).toContain("Intensidade da cor")
+    expect(view.container.textContent).toContain("Defina a cor, as fontes, o espaçamento e o movimento da sua marca.")
   })
 })
 

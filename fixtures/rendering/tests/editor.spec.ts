@@ -202,7 +202,7 @@ test("editor keyboard flow, blocked values with reasons, one command per gesture
     await expect(compact).toHaveAttribute("aria-disabled", "true")
     const described = await compact.getAttribute("aria-describedby")
     expect(described).toBeTruthy()
-    await expect(page.locator(`#${described!.split(" ")[0]}`)).toContainText(/violates/i)
+    await expect(page.locator(`#${described!.split(" ")[0]}`)).toContainText(/not compatible/i)
     await page.getByRole("group", { name: "Preview effects" }).getByLabel("Off").click()
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.controls?.previewEffects)).toBe("off")
     await expect(compact).not.toHaveAttribute("aria-disabled")
@@ -213,7 +213,7 @@ test("editor keyboard flow, blocked values with reasons, one command per gesture
     // Back to Editorial through the select, keys restore width and suspend product choices.
     await page.locator('select').filter({ hasText: "Technical Editorial" }).selectOption("editorial")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("editorial")
-    await expect(page.getByText("Suspended preferences")).toBeVisible()
+    await expect(page.getByText("Saved choices for other styles")).toBeVisible()
     await expect(page.locator("main")).toContainText("Bento")
     await expect(page.getByLabel("Reading width")).toHaveValue("72")
 
@@ -638,6 +638,48 @@ test("neutral readable chrome for an unresolved published admin revision with ke
   })
 })
 
+test("appearance improvements: collapsible sections, sticky preview, highlighted Publish, revision list and friendly copy (D-062)", async ({ browser }) => {
+  await withHost(browser, { viewport: { width: 1280, height: 900 } }, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    const identity = page.getByRole("button", { name: "Brand and style", exact: true })
+    await expect(identity).toHaveAttribute("aria-expanded", "true")
+    const presets = page.getByRole("button", { name: "Presets", exact: true })
+    await expect(presets).toHaveAttribute("aria-expanded", "false")
+    await presets.focus()
+    await page.keyboard.press("Space")
+    await expect(presets).toHaveAttribute("aria-expanded", "true")
+    const presetsPanel = await presets.getAttribute("aria-controls")
+    await expect(page.locator(`#${presetsPanel} .me-form-list`)).toBeVisible()
+
+    const preview = page.locator("aside.me-preview")
+    expect(await preview.evaluate(element => getComputedStyle(element).position)).toBe("sticky")
+    const publish = page.getByRole("button", { name: "Publish", exact: true })
+    const undo = page.getByRole("button", { name: "Undo", exact: true })
+    const publishBackground = await publish.evaluate(element => getComputedStyle(element).backgroundColor)
+    const undoBackground = await undo.evaluate(element => getComputedStyle(element).backgroundColor)
+    expect(publishBackground).not.toBe(undoBackground)
+    expect(publishBackground).toBe("rgb(0, 126, 154)")
+
+    const revisions = page.getByRole("button", { name: "Revision history", exact: true })
+    await revisions.focus()
+    await page.keyboard.press("Enter")
+    await expect(page.locator(".me-revision-list")).toBeVisible()
+    await expect(page.locator(".me-revision-list li")).toContainText("#1")
+    await expect(page.locator("body")).not.toContainText("Suspended preferences")
+  })
+
+  await withHost(browser, { viewport: { width: 390, height: 844 } }, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=pt-BR&theme=dark")
+    const preview = page.locator("aside.me-preview")
+    const main = page.locator("main")
+    expect((await preview.boundingBox())!.y).toBeLessThan((await main.boundingBox())!.y)
+    await expect(page.getByRole("button", { name: "Marca e estilo", exact: true })).toBeVisible()
+    await expect(page.getByText("Intensidade da cor")).toBeVisible()
+  })
+})
+
 test("axe WCAG 2.2, languages and themes on desktop and mobile (C14, C17)", async ({ browser }) => {
   for (const language of ["en", "pt-BR"] as const) {
     for (const theme of ["light", "dark"] as const) {
@@ -689,11 +731,12 @@ test("the compare panel shows the service result and lists unsaved work apart (C
   await withHost(browser, {}, async ({ host, page, signIn }) => {
     await signIn()
     await openEditor(page, host)
-    await page.getByRole("button", { name: "Compare" }).click()
+    await page.getByRole("button", { name: "What changed", exact: true }).click()
+    await page.getByRole("button", { name: "Compare", exact: true }).click()
     await expect(page.locator("main")).toContainText("activePattern")
     await expect(page.locator("main")).toContainText("identity.brand.h")
     await page.locator('select').filter({ hasText: "Technical Editorial" }).selectOption("editorial")
-    await expect(page.locator("main")).toContainText("Working changes (not saved)")
+    await expect(page.locator("main")).toContainText("Changes not saved yet")
   })
 })
 
@@ -762,7 +805,7 @@ test("hostile pass A: UI edit, Back, delayed MCP, target switch, server error an
       await route.continue()
     })
     await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
-    await expect(page.getByRole("alert").filter({ hasText: /infrastructure failed/i })).toBeVisible()
+    await expect(page.getByRole("alert").filter({ hasText: /could not complete/i })).toBeVisible()
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.preferences.product?.sections?.work?.variant)).toBe("grid")
     await expectAligned(page, "after server error")
     await context.unroute("**/editor/rpc")
@@ -832,7 +875,7 @@ test("hostile pass B: delayed navigation, edit while pending, Back from Publishe
       await route.continue()
     })
     await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
-    await expect(page.getByRole("alert").filter({ hasText: /infrastructure failed/i })).toBeVisible()
+    await expect(page.getByRole("alert").filter({ hasText: /could not complete/i })).toBeVisible()
     await expectAligned(page, "after server error while published")
     await context.unroute("**/editor/rpc")
 
@@ -922,7 +965,7 @@ test("hostile pass C: delayed MCP mutation, Back before releasing response, targ
       await route.continue()
     })
     await page.getByRole("group", { name: "Projects" }).getByLabel("Bento").click()
-    await expect(page.getByRole("alert").filter({ hasText: /infrastructure failed/i })).toBeVisible()
+    await expect(page.getByRole("alert").filter({ hasText: /could not complete/i })).toBeVisible()
     await context.unroute("**/editor/rpc")
     await expectAligned(page, "final alignment")
     const posts = (await previewPostsOf(host)).length

@@ -245,7 +245,7 @@ describeCompat("compatibility with the published 0.8.0 dist", () => {
 
   // Everything 0.9.0 adds to the entries of 0.8.0. Any other difference is a change of contract.
   const ADDED_EXPORTS = { core: ["referenceManifestLiteral"], css: [], astro: [], publication: [], editor: [] } as const
-  const ADDED_ENTRIES = ["./preview", "./preview/client", "./preview/server"]
+  const ADDED_ENTRIES = ["./preview", "./preview/client", "./preview/server", "./react/editor"]
 
   it("adds only the listed runtime exports and keeps the referenceManifest value", () => {
     for (const key of ["core", "css", "astro", "publication", "editor"] as const) {

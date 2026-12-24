@@ -1,5 +1,6 @@
-import { editorMessages, formatDesignError } from "../../editor/messages.js";
-const FALLBACKS = editorMessages.en;
+import { en } from "../../editor/catalog-en.js";
+import { formatDesignErrorWithMessages as formatDesignError } from "../../editor/format-error.js";
+const FALLBACKS = en;
 const FALLBACK_TABLE = FALLBACKS;
 export function messageFor(messages, key, fallbackKey) {
     const table = messages;

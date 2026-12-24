@@ -1,11 +1,11 @@
 import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
 } from "react"
-import type { ReactElement } from "react"
+import type { ReactElement, ReactNode } from "react"
 import type { DesignConfig, DesignChange, Identity } from "../../core/types.ts"
 import { diffDesign } from "../../core/diff.ts"
 import { fromSrgbHex, toSrgbHex } from "../../core/color.ts"
-import { formatDesignError } from "../../editor/messages.ts"
+import { formatDesignErrorWithMessages as formatDesignError } from "../../editor/format-error.ts"
 import type {
   CommandEnvelope,
   CommandError,
@@ -143,6 +143,51 @@ function focusableInside(root: Element | null): HTMLElement[] {
     .filter(element => !element.hasAttribute("disabled") && element.getAttribute("aria-hidden") !== "true")
 }
 
+function formatPublishedAt(locale: string, iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  try {
+    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date)
+  } catch {
+    return iso
+  }
+}
+
+function EditorSection(props: {
+  readonly id: string
+  readonly title: string
+  readonly description?: string
+  readonly defaultOpen?: boolean
+  readonly onToggle?: (open: boolean) => void
+  readonly children: ReactNode
+}) {
+  const { id, title, description, defaultOpen = true, onToggle, children } = props
+  const [open, setOpen] = useState(defaultOpen)
+  const panelId = `${id}-panel`
+  return (
+    <section className="me-section" aria-labelledby={id} data-open={open ? "true" : "false"}>
+      <h2 id={id}>
+        <button
+          type="button"
+          className="me-section-toggle"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => {
+            const next = !open
+            setOpen(next)
+            onToggle?.(next)
+          }}
+        >
+          <span>{title}</span>
+          <span className="me-chevron" aria-hidden="true">▾</span>
+        </button>
+      </h2>
+      {description ? <p className="me-hint me-section-description">{description}</p> : null}
+      <div id={panelId} className="me-section-body" hidden={!open}>{children}</div>
+    </section>
+  )
+}
+
 function renderChangeList(messages: EditorMessages, changes: readonly DesignChange[]): string[] {
   return changes.map(change => {
     const kind = messageFor(messages, `ui.kind.${change.kind}`, "ui.kind.changed")
@@ -201,6 +246,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const [statusKey, setStatusKey] = useState<string | null>(null)
   const [comparison, setComparison] = useState<readonly DesignChange[] | null>(null)
   const [revisions, setRevisions] = useState<readonly { readonly number: number; readonly publishedAt: string; readonly actor: string; readonly restoredFrom: number | null }[] | null>(null)
+  const [revisionsLoading, setRevisionsLoading] = useState(false)
+  const revisionsLoadedRef = useRef(false)
   const [presetId, setPresetId] = useState("")
   const [presetVersion, setPresetVersion] = useState("")
   const [presetMode, setPresetMode] = useState<"merge" | "replace">("merge")
@@ -695,10 +742,14 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     await runCommand("design.applyPreset", { preset: { id: presetId, version: presetVersion }, mode: presetMode })
   }
 
+  async function handleRestoreValue(value: number | string): Promise<void> {
+    await runCommand("design.restore", { revision: value, ...(revisionReplace ? { replace: true } : {}) })
+  }
+
   async function handleRestore(): Promise<void> {
     const parsed = Number(revisionNumber)
     const value = Number.isFinite(parsed) ? parsed : revisionNumber as unknown as number
-    await runCommand("design.restore", { revision: value, ...(revisionReplace ? { replace: true } : {}) })
+    await handleRestoreValue(value)
   }
 
   async function handleCompare(): Promise<void> {
@@ -711,13 +762,20 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }
 
   async function handleRevisions(): Promise<void> {
-    const limit = Number(revisionLimit)
-    const before = revisionBefore.trim() === "" ? undefined : Number(revisionBefore)
-    const result = await runCommand("design.revisions", { limit: Number.isFinite(limit) ? limit : 0, ...(before !== undefined && Number.isFinite(before) ? { before } : {}) })
-    if (result?.ok && result.command === "design.revisions") {
-      setRevisions(result.value.map(item => ({ number: item.number, publishedAt: item.publishedAt, actor: item.actor, restoredFrom: item.restoredFrom })))
-    } else if (result && !result.ok) {
-      setRevisions(null)
+    if (revisionsLoading) return
+    setRevisionsLoading(true)
+    try {
+      const limit = Number(revisionLimit)
+      const before = revisionBefore.trim() === "" ? undefined : Number(revisionBefore)
+      const result = await runCommand("design.revisions", { limit: Number.isFinite(limit) ? limit : 0, ...(before !== undefined && Number.isFinite(before) ? { before } : {}) })
+      if (result?.ok && result.command === "design.revisions") {
+        setRevisions(result.value.map(item => ({ number: item.number, publishedAt: item.publishedAt, actor: item.actor, restoredFrom: item.restoredFrom })))
+      } else if (result && !result.ok) {
+        setRevisions(null)
+      }
+    } finally {
+      revisionsLoadedRef.current = true
+      setRevisionsLoading(false)
     }
   }
 
@@ -832,7 +890,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       {options.suspended.map(bucket => (
         <div key={bucket.pattern}>
           <h3>{patternLabel(messages, preferences.labels, bucket.pattern)}</h3>
-          <ul>
+          <ul className="me-list">
             {Object.entries(bucket.controls ?? {}).map(([id, value]) => (
               <li key={`c-${id}`}>{`${controlLabel(messages, preferences.labels, bucket.pattern, id)}: ${enumLabel(messages, String(value))}`}</li>
             ))}
@@ -989,23 +1047,31 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
           </div>
         ) : null}
         <h1>{t("editor.title")}</h1>
-        <p className="me-inline">
-          <span className={state.dirty ? "me-dirty" : undefined}>{state.dirty ? t("ui.dirty") : t("ui.saved")}</span>
-          <span>{`${t("ui.origin")}: ${t(`ui.origin.${state.origin}`)}`}</span>
-          <span>{`${t("ui.revision")}: ${published?.revision ?? "—"}`}</span>
+        <p className="me-status me-inline">
+          <span className={state.dirty ? "me-badge me-badge-strong me-dirty" : "me-badge"}>{state.dirty ? t("ui.dirty") : t("ui.saved")}</span>
+          <span className="me-badge">{t(`ui.origin.${state.origin}`)}</span>
+          <span className="me-muted">{published ? `${t("ui.revision")} ${published.revision}` : t("ui.noPublished")}</span>
         </p>
         {publishedInvalid && publishedErrorText ? (
           <div role="alert" className="me-error">{publishedErrorText}</div>
         ) : null}
         <div ref={actionBarRef} className="me-actions" role="toolbar" aria-label={t("editor.title")}>
-          <ButtonSlot label={t("editor.undo")} disabled={!state.canUndo} onAction={() => { void runCommand("design.undo", {}) }}>{t("editor.undo")}</ButtonSlot>
-          <ButtonSlot label={t("editor.redo")} disabled={!state.canRedo} onAction={() => { void runCommand("design.redo", {}) }}>{t("editor.redo")}</ButtonSlot>
-          <ButtonSlot label={t("editor.reset")} onAction={() => { void runCommand("design.reset", {}) }}>{t("editor.reset")}</ButtonSlot>
-          <ButtonSlot label={t("editor.save")} onAction={() => { void runCommand("design.save", {}) }}>{t("editor.save")}</ButtonSlot>
-          <ButtonSlot label={t("editor.reload")} onAction={() => { void handleReload() }}>{t("editor.reload")}</ButtonSlot>
-          <ButtonSlot label={t("editor.publish")} onAction={() => { void runCommand("design.publish", {}) }}>{t("editor.publish")}</ButtonSlot>
-          <ButtonSlot label={t("editor.migrate")} onAction={() => { void runCommand("design.migrate", {}) }}>{t("editor.migrate")}</ButtonSlot>
-          <ButtonSlot label={t("editor.leave")} onAction={() => { void handleLeave() }}>{t("editor.leave")}</ButtonSlot>
+          <div className="me-action-group">
+            <ButtonSlot label={t("editor.undo")} disabled={!state.canUndo} onAction={() => { void runCommand("design.undo", {}) }}>{t("editor.undo")}</ButtonSlot>
+            <ButtonSlot label={t("editor.redo")} disabled={!state.canRedo} onAction={() => { void runCommand("design.redo", {}) }}>{t("editor.redo")}</ButtonSlot>
+            <ButtonSlot label={t("editor.reset")} onAction={() => { void runCommand("design.reset", {}) }}>{t("editor.reset")}</ButtonSlot>
+          </div>
+          <div className="me-action-group">
+            <ButtonSlot label={t("editor.save")} onAction={() => { void runCommand("design.save", {}) }}>{t("editor.save")}</ButtonSlot>
+            <ButtonSlot label={t("editor.reload")} onAction={() => { void handleReload() }}>{t("editor.reload")}</ButtonSlot>
+            <span className="me-primary-action">
+              <ButtonSlot label={t("editor.publish")} onAction={() => { void runCommand("design.publish", {}) }}>{t("editor.publish")}</ButtonSlot>
+            </span>
+          </div>
+          <div className="me-action-group">
+            <ButtonSlot label={t("editor.migrate")} onAction={() => { void runCommand("design.migrate", {}) }}>{t("editor.migrate")}</ButtonSlot>
+            <ButtonSlot label={t("editor.leave")} onAction={() => { void handleLeave() }}>{t("editor.leave")}</ButtonSlot>
+          </div>
         </div>
         <div role="status" aria-live="polite" className="me-hint">{statusKey ? t(statusKey) : ""}</div>
         {errorText ? <div role="alert" className="me-error">{errorText}{displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""}</div> : null}
@@ -1017,9 +1083,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       </header>
 
       <div className="me-layout">
-        <main className="me-stack">
-          <section aria-labelledby={`${instanceId}-identity`} className="me-stack">
-            <h2 id={`${instanceId}-identity`}>{t("ui.identity")}</h2>
+        <main className="me-stack me-main">
+          <EditorSection id={`${instanceId}-identity`} title={t("ui.identity")} description={t("ui.identity.description")} defaultOpen={true}>
             {identity ? (
               <fieldset>
                 <legend>{t("ui.brand")}</legend>
@@ -1127,10 +1192,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 />
               </fieldset>
             ) : null}
-          </section>
+</EditorSection>
 
-          <section aria-labelledby={`${instanceId}-pattern`} className="me-stack">
-            <h2 id={`${instanceId}-pattern`}>{t("ui.pattern")}</h2>
+          <EditorSection id={`${instanceId}-pattern`} title={t("ui.pattern")} description={t("ui.pattern.description")} defaultOpen={true}>
             {state.config ? (
               <SelectSlot
                 label={t("ui.pattern")}
@@ -1143,19 +1207,17 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 }}
               />
             ) : null}
-          </section>
+</EditorSection>
 
-          <section aria-labelledby={`${instanceId}-controls`} className="me-stack">
-            <h2 id={`${instanceId}-controls`}>{t("ui.controls")}</h2>
+          <EditorSection id={`${instanceId}-controls`} title={t("ui.controls")} description={t("ui.controls.description")} defaultOpen={true}>
             {controlGroups}
             <div className="me-stack">
               <h3>{t("ui.suspended")}</h3>
               {suspendedView}
             </div>
-          </section>
+</EditorSection>
 
-          <section aria-labelledby={`${instanceId}-sections`} className="me-stack">
-            <h2 id={`${instanceId}-sections`}>{t("ui.sections")}</h2>
+          <EditorSection id={`${instanceId}-sections`} title={t("ui.sections")} description={t("ui.sections.description")} defaultOpen={true}>
             {options ? Object.entries(options.sections).map(([id, section]) => {
               const encode = (pattern: string | undefined, variant: string) => JSON.stringify({ pattern: pattern ?? null, variant })
               const optionsList: EditorSlotOption[] = section.values.map(option => ({
@@ -1180,77 +1242,112 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 />
               )
             }) : null}
-          </section>
+</EditorSection>
 
-          <section aria-labelledby={`${instanceId}-presets`} className="me-stack">
-            <h2 id={`${instanceId}-presets`}>{t("ui.presets")}</h2>
-            <div className="me-field">
-              <label htmlFor={`${instanceId}-preset-id`}>{t("ui.presetId")}</label>
-              <input id={`${instanceId}-preset-id`} type="text" value={presetId} onChange={event => setPresetId(event.currentTarget.value)} />
+          <EditorSection id={`${instanceId}-presets`} title={t("ui.presets")} description={t("ui.presets.description")} defaultOpen={false}>
+            <ul className="me-form-list">
+              <li className="me-field">
+                <label htmlFor={`${instanceId}-preset-id`}>{t("ui.presetId")}</label>
+                <input id={`${instanceId}-preset-id`} type="text" value={presetId} onChange={event => setPresetId(event.currentTarget.value)} />
+              </li>
+              <li className="me-field">
+                <label htmlFor={`${instanceId}-preset-version`}>{t("ui.presetVersion")}</label>
+                <input id={`${instanceId}-preset-version`} type="text" value={presetVersion} onChange={event => setPresetVersion(event.currentTarget.value)} />
+              </li>
+              <li className="me-field">
+                <SelectSlot
+                  label={t("ui.presetMode")}
+                  value={presetMode}
+                  options={[{ value: "merge", label: t("ui.mode.merge") }, { value: "replace", label: t("ui.mode.replace") }]}
+                  onValueChange={value => { if (value === "merge" || value === "replace") setPresetMode(value) }}
+                />
+              </li>
+            </ul>
+            <div className="me-actions">
+              <ButtonSlot label={t("editor.applyPreset")} onAction={() => { void handleApplyPreset() }} disabled={presetId === "" || presetVersion === ""}>{t("editor.applyPreset")}</ButtonSlot>
             </div>
-            <div className="me-field">
-              <label htmlFor={`${instanceId}-preset-version`}>{t("ui.presetVersion")}</label>
-              <input id={`${instanceId}-preset-version`} type="text" value={presetVersion} onChange={event => setPresetVersion(event.currentTarget.value)} />
-            </div>
-            <SelectSlot
-              label={t("ui.presetMode")}
-              value={presetMode}
-              options={[{ value: "merge", label: t("ui.mode.merge") }, { value: "replace", label: t("ui.mode.replace") }]}
-              onValueChange={value => { if (value === "merge" || value === "replace") setPresetMode(value) }}
-            />
-            <ButtonSlot label={t("editor.applyPreset")} onAction={() => { void handleApplyPreset() }} disabled={presetId === "" || presetVersion === ""}>{t("editor.applyPreset")}</ButtonSlot>
-          </section>
+</EditorSection>
 
-          <section aria-labelledby={`${instanceId}-revisions`} className="me-stack">
-            <h2 id={`${instanceId}-revisions`}>{t("ui.revisions")}</h2>
-            <div className="me-field">
-              <label htmlFor={`${instanceId}-revision-number`}>{t("ui.revisionNumber")}</label>
-              <input id={`${instanceId}-revision-number`} type="text" value={revisionNumber} onChange={event => setRevisionNumber(event.currentTarget.value)} />
-            </div>
-            <label>
-              <input type="checkbox" checked={revisionReplace} onChange={event => setRevisionReplace(event.currentTarget.checked)} />
-              <span>{t("ui.revisionReplace")}</span>
-            </label>
-            <ButtonSlot label={t("editor.restore")} onAction={() => { void handleRestore() }}>{t("editor.restore")}</ButtonSlot>
-            <div className="me-field">
-              <label htmlFor={`${instanceId}-revision-limit`}>{t("ui.revisions.limit")}</label>
-              <input id={`${instanceId}-revision-limit`} type="number" min={1} max={200} value={revisionLimit} onChange={event => setRevisionLimit(event.currentTarget.value)} />
-            </div>
-            <div className="me-field">
-              <label htmlFor={`${instanceId}-revision-before`}>{t("ui.revisions.before")}</label>
-              <input id={`${instanceId}-revision-before`} type="number" min={1} value={revisionBefore} onChange={event => setRevisionBefore(event.currentTarget.value)} />
-            </div>
-            <ButtonSlot label={t("editor.revisions")} onAction={() => { void handleRevisions() }}>{t("editor.revisions")}</ButtonSlot>
-            {revisions ? (
-              <ul>
+          <EditorSection
+            id={`${instanceId}-revisions`}
+            title={t("ui.revisions")}
+            description={t("ui.revisions.description")}
+            defaultOpen={false}
+            onToggle={open => { if (open && !revisionsLoadedRef.current && !revisionsLoading) void handleRevisions() }}
+          >
+            {revisionsLoading ? <p className="me-hint" role="status">{t("ui.revisions.loading")}</p> : null}
+            {revisions === null ? null : revisions.length === 0 ? (
+              <p className="me-hint">{t("ui.revisions.empty")}</p>
+            ) : (
+              <ul className="me-list me-revision-list">
                 {revisions.map(item => (
-                  <li key={item.number}>{`#${item.number} · ${item.publishedAt} · ${item.actor}${item.restoredFrom === null ? "" : ` · ${item.restoredFrom}`}`}</li>
+                  <li key={item.number}>
+                    <div className="me-list-main">
+                      <span className="me-badge">{`#${item.number}`}</span>
+                      <span>{formatPublishedAt(locale, item.publishedAt)}</span>
+                      <span className="me-muted">{`${t("ui.revisions.by")} ${item.actor}`}</span>
+                      {item.restoredFrom === null ? null : (
+                        <span className="me-muted">{`${t("ui.revisions.restoredFrom")} #${item.restoredFrom}`}</span>
+                      )}
+                    </div>
+                    <ButtonSlot
+                      label={`${t("editor.restore")} #${item.number}`}
+                      onAction={() => { void handleRestoreValue(item.number) }}
+                    >
+                      {`${t("editor.restore")} #${item.number}`}
+                    </ButtonSlot>
+                  </li>
                 ))}
               </ul>
-            ) : null}
-          </section>
+            )}
+            <div className="me-actions">
+              <ButtonSlot label={t("editor.revisions")} onAction={() => { void handleRevisions() }}>{t("editor.revisions")}</ButtonSlot>
+            </div>
+            <h3>{t("ui.revisions.manual")}</h3>
+            <ul className="me-form-list">
+              <li className="me-field">
+                <label htmlFor={`${instanceId}-revision-number`}>{t("ui.revisionNumber")}</label>
+                <input id={`${instanceId}-revision-number`} type="text" value={revisionNumber} onChange={event => setRevisionNumber(event.currentTarget.value)} />
+              </li>
+              <li className="me-field">
+                <label>
+                  <input type="checkbox" checked={revisionReplace} onChange={event => setRevisionReplace(event.currentTarget.checked)} />
+                  <span>{t("ui.revisionReplace")}</span>
+                </label>
+              </li>
+              <li className="me-field">
+                <label htmlFor={`${instanceId}-revision-limit`}>{t("ui.revisions.limit")}</label>
+                <input id={`${instanceId}-revision-limit`} type="number" min={1} max={200} value={revisionLimit} onChange={event => setRevisionLimit(event.currentTarget.value)} />
+              </li>
+              <li className="me-field">
+                <label htmlFor={`${instanceId}-revision-before`}>{t("ui.revisions.before")}</label>
+                <input id={`${instanceId}-revision-before`} type="number" min={1} value={revisionBefore} onChange={event => setRevisionBefore(event.currentTarget.value)} />
+              </li>
+            </ul>
+            <div className="me-actions">
+              <ButtonSlot label={t("editor.restore")} onAction={() => { void handleRestore() }}>{t("editor.restore")}</ButtonSlot>
+            </div>
+</EditorSection>
 
-          <section aria-labelledby={`${instanceId}-compare`} className="me-stack">
-            <h2 id={`${instanceId}-compare`}>{t("editor.compare")}</h2>
+          <EditorSection id={`${instanceId}-compare`} title={t("ui.compare.title")} description={t("ui.compare.description")} defaultOpen={false}>
             <ButtonSlot label={t("ui.compare.run")} onAction={() => { void handleCompare() }}>{t("editor.compare")}</ButtonSlot>
             {comparison ? (
               <>
                 <h3>{t("ui.preview.compare")}</h3>
                 {comparison.length === 0 ? <p>{t("ui.summary.noChanges")}</p> : (
-                  <ul>{renderChangeList(messages, comparison).map((line, index) => <li key={index}>{line}</li>)}</ul>
+                  <ul className="me-list">{renderChangeList(messages, comparison).map((line, index) => <li key={index}>{line}</li>)}</ul>
                 )}
               </>
             ) : null}
             {unsavedChanges.length > 0 ? (
               <>
                 <h3>{t("ui.preview.changes")}</h3>
-                <ul>{renderChangeList(messages, unsavedChanges).map((line, index) => <li key={index}>{line}</li>)}</ul>
+                <ul className="me-list">{renderChangeList(messages, unsavedChanges).map((line, index) => <li key={index}>{line}</li>)}</ul>
               </>
             ) : null}
-          </section>
+</EditorSection>
 
-          <section aria-labelledby={`${instanceId}-preferences`} className="me-stack">
-            <h2 id={`${instanceId}-preferences`}>{t("ui.preferences")}</h2>
+          <EditorSection id={`${instanceId}-preferences`} title={t("ui.preferences")} description={t("ui.preferences.description")} defaultOpen={false}>
             {optionSelect("locale", "pref.locale", preferences.availableLocales, preferences.locale, locked("locale"), value => { void handleUpdatePreference("locale", value) })}
             {optionSelect("theme", "pref.theme", ["light", "dark", "system", "inherit"], preferences.values.theme, locked("theme"), value => { void handleUpdatePreference("theme", value) })}
             {optionSelect("motion", "pref.motion", ["full", "reduced", "system"], preferences.values.motion, locked("motion"), value => { void handleUpdatePreference("motion", value) })}
@@ -1332,7 +1429,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
             <div className="me-stack">
               <h3>{t("ui.preferences.diagnostics")}</h3>
               {preferences.diagnostics.length === 0 ? <p className="me-hint">{t("ui.preferences.diagnostics.empty")}</p> : (
-                <ul>
+                <ul className="me-list">
                   {preferences.diagnostics.map((diagnostic, index) => (
                     <li key={index}>
                       {`${messageFor(messages, `diagnostic.${diagnostic.code}`)} · ${t(`pref.layer.${diagnostic.layer}`)}${diagnostic.option ? ` · ${t(`pref.${diagnostic.option}`)}` : ""}`}
@@ -1341,8 +1438,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 </ul>
               )}
             </div>
-          </section>
-        </main>
+</EditorSection>
+
+                  </main>
 
         <aside className="me-stack me-preview" aria-labelledby={`${instanceId}-preview`}>
           <h2 id={`${instanceId}-preview`}>{t("editor.preview")}</h2>

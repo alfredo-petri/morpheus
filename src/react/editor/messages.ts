@@ -1,9 +1,10 @@
-import { editorMessages, formatDesignError } from "../../editor/messages.ts"
+import { en } from "../../editor/catalog-en.ts"
+import { formatDesignErrorWithMessages as formatDesignError } from "../../editor/format-error.ts"
 import type { EditorError, EditorMessages, HostManifestLabels } from "../../editor/index.ts"
 
 type MessageTable = Readonly<Record<string, string | undefined>>
 
-const FALLBACKS: EditorMessages = editorMessages.en
+const FALLBACKS: EditorMessages = en
 const FALLBACK_TABLE = FALLBACKS as MessageTable
 
 export function messageFor(messages: EditorMessages, key: string, fallbackKey?: string): string {
