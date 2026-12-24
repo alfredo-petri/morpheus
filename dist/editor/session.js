@@ -757,7 +757,9 @@ export async function createEditorSession(ports) {
     function nextPreferences(next) {
         const merged = { ...preferences, ...next };
         const { user, systemReducedMotion, inheritedTheme } = merged;
-        const unchanged = sameData({ user, systemReducedMotion, inheritedTheme }, { user: preferences.user, systemReducedMotion: preferences.systemReducedMotion, inheritedTheme: preferences.inheritedTheme });
+        // Without a signal nothing is reduced, exactly as with `false`.
+        const inputs = (from) => ({ user: from.user, reduced: from.systemReducedMotion === true, inheritedTheme: from.inheritedTheme });
+        const unchanged = sameData(inputs(merged), inputs(preferences));
         if (unchanged) {
             return { value: deepFreeze({ ok: true, value: preferences.resolved, diagnostics: preferences.resolved.diagnostics }) };
         }
