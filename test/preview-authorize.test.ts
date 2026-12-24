@@ -81,7 +81,7 @@ describe("createPreviewServer configuration (C15)", () => {
     expect(create(overrides)).toThrow(TypeError)
   })
 
-  it.each([".evil.example", "@evil.example", "//evil.example", "/\\evil.example", "", "preview", "/a//b", "/a?b", "/a#b", "/a@b", "/a\tb"])("rejects the route path %j", path => {
+  it.each(["//preview.example.com:4443/preview", "//preview.example.com/preview", ".evil.example", "@evil.example", "//evil.example", "/\\evil.example", "", "preview", "/a//b", "/a?b", "/a#b", "/a@b", "/a\tb"])("rejects the route path %j", path => {
     expect(create({ routes: [route({ path })] })).toThrow(TypeError)
   })
 

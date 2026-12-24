@@ -123,9 +123,24 @@ describe("connectPreview handshake (C15)", () => {
   it("refuses unusable options without sending anything", () => {
     for (const overrides of [{ editorOrigin: "*" }, { editorOrigin: "http://editor.example.com" }, { editorOrigin: undefined }, { apply: null }, { allowedVariables: ["--other"] }, { allowedVariables: ["--morpheus-control-x"] }, { allowedRangeControls: ["--morpheus-radius"] }]) {
       bootstrap()
+      const slot = slots[SLOT]
       expect(() => connectPreview({ editorOrigin: EDITOR, allowedVariables, allowedRangeControls, apply: () => {}, ...overrides } as never)).toThrow(TypeError)
+      expect(slots[SLOT], JSON.stringify(overrides)).toBe(slot)
     }
     expect(sent).toEqual([])
+    // The page can still connect with the bootstrap it was given.
+    connect()
+    expect(sent).toHaveLength(1)
+  })
+
+  it("sends only the code and reason of a reported error", () => {
+    bootstrap()
+    const { connection } = connect()
+    connection.reportError({ code: "preview.config-invalid", reason: { field: "body" }, type: "morpheus:ready", nonce: "x".repeat(24), protocol: 1, config: profiles } as never)
+    expect(sent.at(-1)?.message).toEqual({ type: "morpheus:error", protocol: 1, nonce: LOAD, code: "preview.config-invalid", reason: { field: "body" } })
+    connection.reportError({ code: "preview.config-invalid", type: "morpheus:focus-editor" } as never)
+    expect(sent.at(-1)?.message).toEqual({ type: "morpheus:error", protocol: 1, nonce: LOAD, code: "preview.config-invalid" })
+    expect(() => connection.reportError(null as never)).toThrow(TypeError)
   })
 
   it("sends ready again only when the browser restores the page from its cache", () => {

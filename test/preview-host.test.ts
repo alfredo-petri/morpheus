@@ -57,7 +57,7 @@ describe("editor preview binding (C15, C17)", () => {
 
   it("refuses unusable frames, getters and timeouts", () => {
     const options: PreviewHostOptions = { document, window, getWorkingConfig: () => null, getWorkingLocale: () => "en", getWorkingTheme: () => "dark", getWorkingMotion: () => "full" }
-    const frame = { name: "preview", postMessage: () => {}, contentWindow: null }
+    const frame = { name: "preview", postMessage: () => {}, contentWindow: window }
     // A name such as _top would submit the working configuration outside the iframe.
     for (const name of ["", "_top", "_blank", "_self"]) expect(() => createPreviewHost({ ...frame, name }, binding, options)).toThrow(TypeError)
     for (const timeoutMs of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) expect(() => createPreviewHost(frame, binding, { ...options, timeoutMs })).toThrow(TypeError)
@@ -468,5 +468,101 @@ describe("browser history (round 19 item 8)", () => {
     void preview.host.submitStructural()
     preview.message("ready", LOAD)
     expect(preview.errors).toEqual([])
+  })
+})
+
+describe("life of each document (preview round 1, item 1)", () => {
+  // One letter-like step per browser event. `mute load` is a document that loads and never speaks.
+  type Step = "get" | "post" | "load" | "ready" | "refused" | "runtime" | "first ready" | "timeout" | "wait" | "dispose"
+  const T = "preview.timeout", H = "preview.superseded", E = "preview.config-invalid"
+  it.each<[string, Step[], string[], boolean]>([
+    ["a load that answers before its load event", ["get", "ready", "load", "wait"], [], true],
+    ["a load that answers after its load event", ["get", "load", "ready", "wait"], [], true],
+    ["GET after a mute load", ["get", "load", "timeout", "get", "ready", "load", "wait"], [T], true],
+    ["GET after a mute load, answering late", ["get", "load", "timeout", "get", "load", "ready", "wait"], [T], true],
+    ["POST after a mute load", ["get", "load", "timeout", "post", "ready", "load", "wait"], [T], true],
+    ["POST after a mute POST", ["get", "ready", "load", "post", "load", "timeout", "post", "ready", "load", "wait"], [], true],
+    ["GET after a mute POST", ["get", "ready", "load", "post", "load", "timeout", "get", "ready", "load", "wait"], [], true],
+    ["two mute loads and a good one", ["get", "load", "timeout", "get", "load", "timeout", "post", "ready", "load", "wait"], [T, T], true],
+    ["a load replaced before its load event", ["get", "post", "load", "ready", "load", "wait"], [], true],
+    ["a mute document that answers after the timeout", ["get", "load", "timeout", "ready", "wait"], [T], true],
+    ["Back to a mute page", ["get", "ready", "load", "post", "ready", "load", "load", "wait", "wait"], [H], false],
+    ["Back to a mute page after a mute load", ["get", "load", "timeout", "post", "ready", "load", "load", "wait", "wait"], [T, H], false],
+    ["Back to a mute page after a runtime error", ["get", "ready", "load", "post", "ready", "load", "runtime", "load", "wait", "wait"], [E, H], false],
+    ["Back to a mute page after several runtime errors", ["get", "ready", "load", "runtime", "runtime", "load", "wait", "wait"], [E, E, H], false],
+    ["a runtime error before the load event", ["get", "ready", "runtime", "load", "wait"], [E], true],
+    ["Back to a mute page after an error page", ["get", "ready", "load", "post", "refused", "load", "load", "wait"], [E, H], false],
+    ["Back to the first GET", ["get", "ready", "load", "post", "ready", "load", "first ready", "load", "wait"], [H], false],
+    ["Back to the first GET, whose load event comes first", ["get", "ready", "load", "post", "ready", "load", "load", "first ready", "wait"], [H], false],
+    ["Back and a new submission", ["get", "ready", "load", "post", "ready", "load", "load", "wait", "post", "ready", "load", "wait"], [H], true],
+    ["a new submission while a mute page is being timed", ["get", "ready", "load", "load", "post", "ready", "load", "wait"], [], true],
+    ["a reload of the iframe itself", ["get", "ready", "load", "first ready", "load", "wait"], [], true],
+    ["a reload of the iframe that answers after its load event", ["get", "ready", "load", "load", "first ready", "wait"], [], true],
+    ["Back to a mute page after a reload of the iframe", ["get", "ready", "load", "first ready", "load", "load", "wait"], [H], false],
+    ["dispose while a mute page is being timed", ["get", "ready", "load", "load", "dispose", "wait"], [], false],
+    ["dispose before the answer", ["get", "load", "dispose", "ready", "wait", "timeout"], [], false],
+  ])("%s", (_name, steps, codes, connected) => {
+    const preview = previewHost()
+    let letter = 97
+    let first = ""
+    let current = ""
+    for (const step of steps) {
+      if (step === "get") {
+        current = correlation(String.fromCharCode(letter++))
+        first ||= current
+        preview.host.beginExternalLoad(current)
+      } else if (step === "post") {
+        void preview.host.submitStructural()
+        current = preview.nonce()
+      } else if (step === "load") preview.load()
+      else if (step === "ready") preview.message("ready", current)
+      else if (step === "refused") preview.message("error", current)
+      else if (step === "runtime") preview.message("error", current, { reason: { field: "section" } })
+      else if (step === "first ready") preview.message("ready", first)
+      else if (step === "dispose") preview.host.dispose()
+      else vi.advanceTimersByTime(step === "wait" ? 5000 : 30_000)
+    }
+    expect(preview.errors.map(error => (error as { code: string }).code)).toEqual(codes)
+    // The right document keeps its channel; any other one takes no update and moves no focus.
+    preview.sent.length = 0
+    preview.events.length = 0
+    preview.host.update(updateOf())
+    preview.message("focus-editor", current)
+    expect([preview.sent.length, preview.events]).toEqual(connected ? [1, ["focus"]] : [0, []])
+  })
+})
+
+describe("preview round 1 adjustments", () => {
+  it("drops the last update only for an accepted draft submission", () => {
+    const preview = previewHost()
+    preview.open()
+    const update = updateOf()
+    preview.host.update(update)
+    void preview.host.navigate({ path: "/published" })
+    preview.answer()
+    // The published page did not render the working design: the next draft document still needs it.
+    preview.host.beginExternalLoad(correlation("n"))
+    preview.message("ready", correlation("n"))
+    expect(preview.sent.map(item => item.message.update)).toEqual([update, update])
+    void preview.host.submitStructural()
+    preview.answer()
+    preview.host.beginExternalLoad(correlation("m"))
+    preview.message("ready", correlation("m"))
+    expect(preview.sent).toHaveLength(2)
+  })
+
+  it("refuses an iframe that is not mounted", () => {
+    const options: PreviewHostOptions = { document, window, getWorkingConfig: () => null, getWorkingLocale: () => "en", getWorkingTheme: () => "dark", getWorkingMotion: () => "full" }
+    const frame = { name: "preview", postMessage: () => {}, contentWindow: null }
+    expect(() => createPreviewHost(frame, binding, options)).toThrow(TypeError)
+    expect(() => createPreviewHost({ ...frame, contentWindow: undefined as never }, binding, options)).toThrow(TypeError)
+    expect(() => createPreviewHost({ ...frame, contentWindow: window }, binding, options)).not.toThrow()
+  })
+
+  it.each(["//preview.example.com:4443/preview", "//preview.example.com/preview", "//host/preview", "//host:4443/preview"])("refuses the path %s even when it leads back to the preview", path => {
+    for (const previewOrigin of [PREVIEW, "https://preview.example.com", "https://host", "https://host:4443"]) {
+      const value = bind({ previewOrigin, previewPaths: [path], routeTargets: { [`GET ${path}`]: { kind: "draft" } }, initial: { path, target: { kind: "draft" } } })
+      expect(validateEditorPreviewBinding(value), previewOrigin).toMatchObject({ ok: false, error: { reason: { field: "previewPaths" } } })
+    }
   })
 })
