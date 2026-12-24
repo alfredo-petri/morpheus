@@ -3,7 +3,7 @@ import { act, cleanup } from "@testing-library/react"
 import { createElement } from "react"
 import { hydrateRoot } from "react-dom/client"
 import { renderToStaticMarkup } from "react-dom/server"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { referenceManifest } from "@alfredo-petri/morpheus/core"
 import { createDesignPublication, createInMemoryDesignRepository } from "@alfredo-petri/morpheus/publication"
 import { createEditorSession } from "@alfredo-petri/morpheus/editor"
@@ -45,8 +45,31 @@ function stubMedia(matches: boolean) {
   }
 }
 
+let restoreFrames: (() => void) | undefined
+beforeEach(() => {
+  const windows = new WeakMap<HTMLIFrameElement, Window>()
+  const original = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow")
+  const fakeFor = (element: HTMLIFrameElement): Window => {
+    let found = windows.get(element)
+    if (!found) {
+      found = { postMessage: () => undefined, closed: false } as unknown as Window
+      windows.set(element, found)
+    }
+    return found
+  }
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
+    configurable: true,
+    get(this: HTMLIFrameElement) { return fakeFor(this) },
+  })
+  restoreFrames = () => {
+    if (original) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", original)
+    else delete (HTMLIFrameElement.prototype as unknown as { contentWindow?: unknown }).contentWindow
+  }
+})
 afterEach(() => {
   cleanup()
+  restoreFrames?.()
+  restoreFrames = undefined
   document.body.replaceChildren()
   vi.restoreAllMocks()
 })

@@ -84,10 +84,16 @@ function mediaStub(initial: Record<string, boolean> = {}) {
 }
 
 let restoreMedia: (() => void) | undefined
+let restoreFrames: (() => void) | undefined
+beforeEach(() => {
+  restoreFrames = installIframeWindows().restore
+})
 afterEach(() => {
   cleanup()
   restoreMedia?.()
   restoreMedia = undefined
+  restoreFrames?.()
+  restoreFrames = undefined
   vi.restoreAllMocks()
   document.body.replaceChildren()
 })

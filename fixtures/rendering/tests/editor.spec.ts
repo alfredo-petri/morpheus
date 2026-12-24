@@ -32,7 +32,9 @@ async function withHost(browser: Browser, options: HostOptions & { context?: Bro
       void target
       // Establish both host-only cookies through the request context so the editor page is the only
       // top-level history entry; Browser Back then traverses the iframe history in every engine.
-      const first = await context.request.get(`${host.editorOrigin}/login${query}`, { maxRedirects: 0, failOnStatusCode: false })
+      const first = await context.request.post(`${host.editorOrigin}/login${query}`, {
+        headers: { origin: host.editorOrigin }, maxRedirects: 0, failOnStatusCode: false,
+      })
       const location = first.headers().location
       if (!location) throw new Error("login did not redirect")
       const second = await context.request.get(location, { maxRedirects: 0, failOnStatusCode: false })

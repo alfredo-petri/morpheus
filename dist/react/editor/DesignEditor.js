@@ -170,7 +170,7 @@ export function DesignEditor(props) {
     });
     const [coordinator] = useState(() => new PreviewCoordinator({
         initialBinding: binding,
-        structuralSignature: () => structuralSignature(stateRef.current.config),
+        structuralSignature: () => structuralSignature(sessionRef.current.state().config),
         needsInitialSubmit: () => {
             const current = sessionRef.current.state();
             return current.config !== null && (current.dirty || current.origin === "empty");
@@ -426,6 +426,7 @@ export function DesignEditor(props) {
             return null;
         }
         if (result.ok) {
+            coordinator.sync();
             setStatusKey("result.ok");
             return result;
         }

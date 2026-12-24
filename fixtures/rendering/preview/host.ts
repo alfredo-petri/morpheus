@@ -539,7 +539,7 @@ ${bootstrap}
       editorOrigin: admin.editorOrigin,
       previewOrigin,
       previewPaths: ["/preview", "/published", "/compare"],
-      routeTargets: Object.fromEntries(routes.map(route => [`${route.method} ${route.path}`, route.target])),
+      routeTargets: Object.fromEntries(routes.filter(route => route.path !== "/other").map(route => [`${route.method} ${route.path}`, route.target])),
       csrf: { field: csrfField, token: csrfToken({ actor: admin.actor, sessionId: previewData.sessionId }) },
       initial: { path: url.searchParams.get("target") === "published" ? "/published" : "/preview", target: { kind: url.searchParams.get("target") === "published" ? "published" : "draft" } },
     }
