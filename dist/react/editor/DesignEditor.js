@@ -148,6 +148,9 @@ export function DesignEditor(props) {
     const mountedRef = useRef(true);
     const commandChainRef = useRef(Promise.resolve(true));
     const hexPendingRef = useRef(null);
+    const hexDirtyRef = useRef(false);
+    const widthDirtyRef = useRef(false);
+    const historyDirtyRef = useRef(false);
     const lastSessionRef = useRef(session);
     const stateRef = useRef(state);
     const preferencesRef = useRef(preferences);
@@ -251,11 +254,24 @@ export function DesignEditor(props) {
         setRevisions(null);
         setRevisionsLoading(false);
         revisionsLoadedRef.current = false;
+        setOptions(null);
+        setOptionsError(null);
         setError(null);
         setStatusKey(null);
         settleLeaveRequests({ status: "cancelled" });
         commandChainRef.current = Promise.resolve(true);
         hexPendingRef.current = null;
+        hexDirtyRef.current = false;
+        widthDirtyRef.current = false;
+        historyDirtyRef.current = false;
+        const nextState = session.state();
+        const nextPreferences = session.preferences();
+        setHexDraft(nextState.config ? toSrgbHex(nextState.config.identity.brand) : "#000000");
+        setHexError(null);
+        setWidthDraft(String(nextPreferences.values.previewDefaultWidth));
+        setWidthError(null);
+        setHistoryDraft(String(nextPreferences.values.historyDepth));
+        setHistoryError(null);
     }, [session]);
     useEffect(() => {
         mountedRef.current = true;
@@ -311,22 +327,25 @@ export function DesignEditor(props) {
         return () => { live = false; };
     }, [session, state.config, state.localRevision]);
     useEffect(() => {
-        if (typeof document !== "undefined" && document.activeElement === hexInputRef.current)
+        if (typeof document !== "undefined" && document.activeElement === hexInputRef.current && hexDirtyRef.current)
             return;
         if (state.config)
             setHexDraft(toSrgbHex(state.config.identity.brand));
+        hexDirtyRef.current = false;
         setHexError(null);
     }, [state.config]);
     useEffect(() => {
-        if (typeof document !== "undefined" && document.activeElement === widthInputRef.current)
+        if (typeof document !== "undefined" && document.activeElement === widthInputRef.current && widthDirtyRef.current)
             return;
         setWidthDraft(String(preferences.values.previewDefaultWidth));
+        widthDirtyRef.current = false;
         setWidthError(null);
     }, [preferences.values.previewDefaultWidth]);
     useEffect(() => {
-        if (typeof document !== "undefined" && document.activeElement === historyInputRef.current)
+        if (typeof document !== "undefined" && document.activeElement === historyInputRef.current && historyDirtyRef.current)
             return;
         setHistoryDraft(String(preferences.values.historyDepth));
+        historyDirtyRef.current = false;
         setHistoryError(null);
     }, [preferences.values.historyDepth]);
     // Latest visual update of the preview (variables, range controls, preview theme/motion).
@@ -568,20 +587,26 @@ export function DesignEditor(props) {
         const current = dialogStateRef.current;
         if (!current)
             return;
+        const targetSession = sessionRef.current;
         setDialog(null);
         if (action === "cancel") {
             if (current.kind === "leave") {
                 const resolvers = leaveResolversRef.current;
-                leaveResolversRef.current = [];
                 let result = { status: "cancelled" };
-                try {
-                    result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: "cancel" });
+                if (sessionRef.current === targetSession) {
+                    try {
+                        result = await targetSession.requestLeave({ intent: current.request.intent, decision: "cancel" });
+                    }
+                    catch {
+                        result = { status: "cancelled" };
+                    }
                 }
-                catch {
+                if (sessionRef.current !== targetSession)
                     result = { status: "cancelled" };
-                }
                 for (const resolve of resolvers)
                     resolve(result);
+                if (leaveResolversRef.current === resolvers)
+                    leaveResolversRef.current = [];
             }
             return;
         }
@@ -595,24 +620,35 @@ export function DesignEditor(props) {
         }
         if (current.kind === "leave") {
             const resolvers = leaveResolversRef.current;
-            leaveResolversRef.current = [];
-            let result;
-            try {
-                result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: { confirmation: current.token } });
+            let result = { status: "cancelled" };
+            if (sessionRef.current === targetSession) {
+                try {
+                    result = await targetSession.requestLeave({ intent: current.request.intent, decision: { confirmation: current.token } });
+                }
+                catch {
+                    result = { status: "expired", reason: { writeDelivered: false } };
+                }
             }
-            catch {
-                result = { status: "expired", reason: { writeDelivered: false } };
+            if (sessionRef.current !== targetSession) {
+                for (const resolve of resolvers)
+                    resolve({ status: "cancelled" });
+                return;
             }
             if (result.status === "stale")
                 setError({ code: "editor.confirmation-stale" });
             for (const resolve of resolvers)
                 resolve(result);
+            if (leaveResolversRef.current === resolvers)
+                leaveResolversRef.current = [];
         }
         void next;
     }
     async function handleReload() {
+        const targetSession = sessionRef.current;
         const wasDirty = stateRef.current.dirty;
         const leave = await requestLeaveFlow({ intent: "reload" });
+        if (sessionRef.current !== targetSession)
+            return;
         if (leave.status === "allowed") {
             await runSerializedCommand("design.reload", {}, wasDirty ? { discard: true } : undefined);
         }
@@ -621,7 +657,10 @@ export function DesignEditor(props) {
         }
     }
     async function handleLeave() {
+        const targetSession = sessionRef.current;
         const leave = await requestLeaveFlow({ intent: "close" });
+        if (sessionRef.current !== targetSession)
+            return;
         if (leave.status === "allowed")
             setStatusKey("result.ok");
         else if (leave.status === "stale")
@@ -678,6 +717,7 @@ export function DesignEditor(props) {
         const pending = hexPendingRef.current;
         const returnsToCurrent = normalized === currentHex.toLowerCase();
         if (returnsToCurrent && (!pending || pending.key === normalized)) {
+            hexDirtyRef.current = false;
             setHexError(null);
             return;
         }
@@ -692,8 +732,11 @@ export function DesignEditor(props) {
             if (ok)
                 setStatusKey("result.ok");
             const latest = targetSession.state().config;
-            if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise))
+            if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise)) {
                 setHexDraft(toSrgbHex(latest.identity.brand));
+                if (ok)
+                    hexDirtyRef.current = false;
+            }
             if (ok)
                 setHexError(null);
             return ok;
@@ -725,6 +768,7 @@ export function DesignEditor(props) {
             return;
         }
         if (parsed === preferencesRef.current.values.previewDefaultWidth) {
+            widthDirtyRef.current = false;
             setWidthError(null);
             return;
         }
@@ -733,7 +777,8 @@ export function DesignEditor(props) {
         try {
             const result = await sessionRef.current.updatePreferences({ previewDefaultWidth: parsed });
             if (result.ok) {
-                setWidthDraft(String(parsed));
+                setWidthDraft(String(result.value.values.previewDefaultWidth));
+                widthDirtyRef.current = false;
                 setWidthError(null);
                 setStatusKey("result.ok");
             }
@@ -765,6 +810,7 @@ export function DesignEditor(props) {
             return;
         }
         if (parsed === preferencesRef.current.values.historyDepth) {
+            historyDirtyRef.current = false;
             setHistoryError(null);
             return;
         }
@@ -774,6 +820,7 @@ export function DesignEditor(props) {
             const result = await sessionRef.current.updatePreferences({ historyDepth: parsed });
             if (result.ok) {
                 setHistoryDraft(String(parsed));
+                historyDirtyRef.current = false;
                 setHistoryError(null);
                 setStatusKey("result.ok");
             }
@@ -980,7 +1027,7 @@ export function DesignEditor(props) {
                     void runSerializedCommand("design.redo", {});
                 else
                     void runSerializedCommand("design.undo", {});
-            }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("div", { ref: contentRef, children: [_jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-status me-inline", children: [_jsx("span", { className: state.dirty ? "me-badge me-badge-strong me-dirty" : "me-badge", children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { className: "me-badge", children: t(`ui.origin.${state.origin}`) }), _jsx("span", { className: "me-muted", children: published ? `${t("ui.revision")} ${published.revision}` : t("ui.noPublished") })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runSerializedCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runSerializedCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runSerializedCommand("design.reset", {}); }, children: t("editor.reset") })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runSerializedCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx("span", { className: "me-primary-action", children: _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runSerializedCommand("design.publish", {}); }, children: t("editor.publish") }) })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runSerializedCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewSync.error ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewSync.error.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewSync.error.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack me-main", children: [_jsxs(EditorSection, { id: `${instanceId}-identity`, title: t("ui.identity"), description: t("ui.identity.description"), defaultOpen: true, children: [identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-hex`, children: t("ui.brandHex") }), _jsx("input", { ref: hexInputRef, id: `${instanceId}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${instanceId}-hex-error` : undefined, onChange: event => setHexDraft(event.currentTarget.value), onBlur: () => { void commitHex(); }, onKeyDown: event => {
+            }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("div", { ref: contentRef, children: [_jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-status me-inline", children: [_jsx("span", { className: state.dirty ? "me-badge me-badge-strong me-dirty" : "me-badge", children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { className: "me-badge", children: t(`ui.origin.${state.origin}`) }), _jsx("span", { className: "me-muted", children: published ? `${t("ui.revision")} ${published.revision}` : t("ui.noPublished") })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runSerializedCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runSerializedCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runSerializedCommand("design.reset", {}); }, children: t("editor.reset") })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runSerializedCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx("span", { className: "me-primary-action", children: _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runSerializedCommand("design.publish", {}); }, children: t("editor.publish") }) })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runSerializedCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewSync.error ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewSync.error.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewSync.error.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack me-main", children: [_jsxs(EditorSection, { id: `${instanceId}-identity`, title: t("ui.identity"), description: t("ui.identity.description"), defaultOpen: true, children: [identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-hex`, children: t("ui.brandHex") }), _jsx("input", { ref: hexInputRef, id: `${instanceId}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${instanceId}-hex-error` : undefined, onChange: event => { hexDirtyRef.current = true; setHexDraft(event.currentTarget.value); }, onBlur: () => { void commitHex(); }, onKeyDown: event => {
                                                                         if (event.key === "Enter") {
                                                                             event.preventDefault();
                                                                             void commitHex();
@@ -1025,6 +1072,7 @@ export function DesignEditor(props) {
                                                                 if (locked("previewDefaultWidth"))
                                                                     return;
                                                                 const text = event.currentTarget.value;
+                                                                widthDirtyRef.current = true;
                                                                 setWidthDraft(text);
                                                                 setWidthError(validWidthDraftText(text, 280, 2560) === null ? t("ui.preview.widthRange") : null);
                                                             }, onBlur: () => { void commitWidthDraft(); }, onKeyDown: event => {
@@ -1037,6 +1085,7 @@ export function DesignEditor(props) {
                                                                 if (locked("historyDepth"))
                                                                     return;
                                                                 const text = event.currentTarget.value;
+                                                                historyDirtyRef.current = true;
                                                                 setHistoryDraft(text);
                                                                 setHistoryError(validHistoryDraftText(text) === null ? t("ui.historyDepthRange") : null);
                                                             }, onBlur: () => { void commitHistoryDraft(); }, onKeyDown: event => {

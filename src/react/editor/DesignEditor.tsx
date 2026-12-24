@@ -237,6 +237,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const mountedRef = useRef(true)
   const commandChainRef = useRef<Promise<boolean>>(Promise.resolve(true))
   const hexPendingRef = useRef<{ readonly key: string; readonly promise: Promise<boolean> } | null>(null)
+  const hexDirtyRef = useRef(false)
+  const widthDirtyRef = useRef(false)
+  const historyDirtyRef = useRef(false)
   const lastSessionRef = useRef(session)
   const stateRef = useRef(state)
   const preferencesRef = useRef(preferences)
@@ -343,11 +346,24 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     setRevisions(null)
     setRevisionsLoading(false)
     revisionsLoadedRef.current = false
+    setOptions(null)
+    setOptionsError(null)
     setError(null)
     setStatusKey(null)
     settleLeaveRequests({ status: "cancelled" })
     commandChainRef.current = Promise.resolve(true)
     hexPendingRef.current = null
+    hexDirtyRef.current = false
+    widthDirtyRef.current = false
+    historyDirtyRef.current = false
+    const nextState = session.state()
+    const nextPreferences = session.preferences()
+    setHexDraft(nextState.config ? toSrgbHex(nextState.config.identity.brand) : "#000000")
+    setHexError(null)
+    setWidthDraft(String(nextPreferences.values.previewDefaultWidth))
+    setWidthError(null)
+    setHistoryDraft(String(nextPreferences.values.historyDepth))
+    setHistoryError(null)
   }, [session])
 
   useEffect(() => {
@@ -403,20 +419,23 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }, [session, state.config, state.localRevision])
 
   useEffect(() => {
-    if (typeof document !== "undefined" && document.activeElement === hexInputRef.current) return
+    if (typeof document !== "undefined" && document.activeElement === hexInputRef.current && hexDirtyRef.current) return
     if (state.config) setHexDraft(toSrgbHex(state.config.identity.brand))
+    hexDirtyRef.current = false
     setHexError(null)
   }, [state.config])
 
   useEffect(() => {
-    if (typeof document !== "undefined" && document.activeElement === widthInputRef.current) return
+    if (typeof document !== "undefined" && document.activeElement === widthInputRef.current && widthDirtyRef.current) return
     setWidthDraft(String(preferences.values.previewDefaultWidth))
+    widthDirtyRef.current = false
     setWidthError(null)
   }, [preferences.values.previewDefaultWidth])
 
   useEffect(() => {
-    if (typeof document !== "undefined" && document.activeElement === historyInputRef.current) return
+    if (typeof document !== "undefined" && document.activeElement === historyInputRef.current && historyDirtyRef.current) return
     setHistoryDraft(String(preferences.values.historyDepth))
+    historyDirtyRef.current = false
     setHistoryError(null)
   }, [preferences.values.historyDepth])
 
@@ -644,18 +663,22 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   async function closeDialog(next: "confirm" | "discard" | "leave", action: "cancel" | "confirm"): Promise<void> {
     const current = dialogStateRef.current
     if (!current) return
+    const targetSession = sessionRef.current
     setDialog(null)
     if (action === "cancel") {
       if (current.kind === "leave") {
         const resolvers = leaveResolversRef.current
-        leaveResolversRef.current = []
         let result: LeaveResult = { status: "cancelled" }
-        try {
-          result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: "cancel" })
-        } catch {
-          result = { status: "cancelled" }
+        if (sessionRef.current === targetSession) {
+          try {
+            result = await targetSession.requestLeave({ intent: current.request.intent, decision: "cancel" })
+          } catch {
+            result = { status: "cancelled" }
+          }
         }
+        if (sessionRef.current !== targetSession) result = { status: "cancelled" }
         for (const resolve of resolvers) resolve(result)
+        if (leaveResolversRef.current === resolvers) leaveResolversRef.current = []
       }
       return
     }
@@ -669,22 +692,30 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     }
     if (current.kind === "leave") {
       const resolvers = leaveResolversRef.current
-      leaveResolversRef.current = []
-      let result: LeaveResult
-      try {
-        result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: { confirmation: current.token } })
-      } catch {
-        result = { status: "expired", reason: { writeDelivered: false } }
+      let result: LeaveResult = { status: "cancelled" }
+      if (sessionRef.current === targetSession) {
+        try {
+          result = await targetSession.requestLeave({ intent: current.request.intent, decision: { confirmation: current.token } })
+        } catch {
+          result = { status: "expired", reason: { writeDelivered: false } }
+        }
+      }
+      if (sessionRef.current !== targetSession) {
+        for (const resolve of resolvers) resolve({ status: "cancelled" })
+        return
       }
       if (result.status === "stale") setError({ code: "editor.confirmation-stale" })
       for (const resolve of resolvers) resolve(result)
+      if (leaveResolversRef.current === resolvers) leaveResolversRef.current = []
     }
     void next
   }
 
   async function handleReload(): Promise<void> {
+    const targetSession = sessionRef.current
     const wasDirty = stateRef.current.dirty
     const leave = await requestLeaveFlow({ intent: "reload" })
+    if (sessionRef.current !== targetSession) return
     if (leave.status === "allowed") {
       await runSerializedCommand("design.reload", {}, wasDirty ? { discard: true } : undefined)
     } else if (leave.status === "stale") {
@@ -693,7 +724,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }
 
   async function handleLeave(): Promise<void> {
+    const targetSession = sessionRef.current
     const leave = await requestLeaveFlow({ intent: "close" })
+    if (sessionRef.current !== targetSession) return
     if (leave.status === "allowed") setStatusKey("result.ok")
     else if (leave.status === "stale") setError({ code: "editor.confirmation-stale" })
   }
@@ -743,6 +776,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     const pending = hexPendingRef.current
     const returnsToCurrent = normalized === currentHex.toLowerCase()
     if (returnsToCurrent && (!pending || pending.key === normalized)) {
+      hexDirtyRef.current = false
       setHexError(null)
       return
     }
@@ -755,7 +789,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       if (sessionRef.current !== targetSession) return ok
       if (ok) setStatusKey("result.ok")
       const latest = targetSession.state().config
-      if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise)) setHexDraft(toSrgbHex(latest.identity.brand))
+      if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise)) {
+        setHexDraft(toSrgbHex(latest.identity.brand))
+        if (ok) hexDirtyRef.current = false
+      }
       if (ok) setHexError(null)
       return ok
     })
@@ -783,6 +820,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       return
     }
     if (parsed === preferencesRef.current.values.previewDefaultWidth) {
+      widthDirtyRef.current = false
       setWidthError(null)
       return
     }
@@ -791,7 +829,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     try {
       const result = await sessionRef.current.updatePreferences({ previewDefaultWidth: parsed })
       if (result.ok) {
-        setWidthDraft(String(parsed))
+        setWidthDraft(String(result.value.values.previewDefaultWidth))
+        widthDirtyRef.current = false
         setWidthError(null)
         setStatusKey("result.ok")
       } else {
@@ -820,6 +859,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       return
     }
     if (parsed === preferencesRef.current.values.historyDepth) {
+      historyDirtyRef.current = false
       setHistoryError(null)
       return
     }
@@ -829,6 +869,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       const result = await sessionRef.current.updatePreferences({ historyDepth: parsed })
       if (result.ok) {
         setHistoryDraft(String(parsed))
+        historyDirtyRef.current = false
         setHistoryError(null)
         setStatusKey("result.ok")
       } else {
@@ -1224,7 +1265,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                     value={hexDraft}
                     aria-invalid={hexError ? "true" : undefined}
                     aria-describedby={hexError ? `${instanceId}-hex-error` : undefined}
-                    onChange={event => setHexDraft(event.currentTarget.value)}
+                    onChange={event => { hexDirtyRef.current = true; setHexDraft(event.currentTarget.value) }}
                     onBlur={() => { void commitHex() }}
                     onKeyDown={event => {
                       if (event.key === "Enter") {
@@ -1511,6 +1552,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 onChange={event => {
                   if (locked("previewDefaultWidth")) return
                   const text = event.currentTarget.value
+                  widthDirtyRef.current = true
                   setWidthDraft(text)
                   setWidthError(validWidthDraftText(text, 280, 2560) === null ? t("ui.preview.widthRange") : null)
                 }}
@@ -1545,6 +1587,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 onChange={event => {
                   if (locked("historyDepth")) return
                   const text = event.currentTarget.value
+                  historyDirtyRef.current = true
                   setHistoryDraft(text)
                   setHistoryError(validHistoryDraftText(text) === null ? t("ui.historyDepthRange") : null)
                 }}

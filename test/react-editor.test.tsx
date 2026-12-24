@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { Fragment, StrictMode, Suspense, createElement, startTransition } from "react"
+import { Fragment, StrictMode, Suspense, createElement, startTransition, useState } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DesignConfig } from "@alfredo-petri/morpheus/core"
-import { fromSrgbHex, referenceManifest } from "@alfredo-petri/morpheus/core"
+import { fromSrgbHex, referenceManifest, toSrgbHex } from "@alfredo-petri/morpheus/core"
 import {
   createDesignPublication, createInMemoryDesignRepository, type DesignRepository, type PublicationPolicy,
 } from "@alfredo-petri/morpheus/publication"
@@ -2037,5 +2037,250 @@ describe("preview target path rule (round 19 item 4)", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No route for this preview target"))
     expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole("radio", { name: "Published" }) as HTMLInputElement).checked).toBe(false)
+  })
+})
+
+describe("DesignEditor and RangeControl round 5 findings", () => {
+  it("updates focused hex without typing on external brand changes and sends no command on blur (round 5 item 1A)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    const input = screen.getByLabelText("Brand color code") as HTMLInputElement
+    input.focus()
+    fireEvent.change(input, { target: { value: "#1a73e8" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(session.state().config?.identity.brand).not.toEqual(profiles.identity.brand))
+    expect(document.activeElement).toBe(input)
+    const nextIdentity = { ...session.state().config!.identity, brand: { l: 0.5, c: 0.19, h: 145 } }
+    await act(async () => {
+      const result = await session.execute("design.setIdentity", { identity: nextIdentity })
+      expect(result.ok).toBe(true)
+    })
+    const nextHex = toSrgbHex(nextIdentity.brand)
+    await waitFor(() => expect(input.value).toBe(nextHex))
+    const execute = vi.spyOn(session, "execute")
+    fireEvent.blur(input)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toEqual([])
+    expect(session.state().config?.identity.brand).toEqual(nextIdentity.brand)
+    void view
+  })
+
+  it("preserves a brand change from another control before the proxy response while hex is focused (round 5 item 1B)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const original = session.execute.bind(session)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    const execute = vi.spyOn(session, "execute").mockImplementation(async (command, input, envelope) => {
+      const result = await original(command, input, envelope)
+      if (command === "design.setIdentity" && !held) {
+        held = true
+        await gate
+      }
+      return result
+    })
+    await renderEditor(session)
+    const hex = screen.getByLabelText("Brand color code") as HTMLInputElement
+    const lightness = screen.getByLabelText("Color lightness") as HTMLInputElement
+    const beforeL = session.state().config!.identity.brand.l
+    hex.focus()
+    fireEvent.keyDown(lightness, { key: "ArrowRight" })
+    await waitFor(() => expect(session.state().config?.identity.brand.l).not.toBe(beforeL))
+    const newBrand = session.state().config!.identity.brand
+    const newHex = toSrgbHex(newBrand)
+    await waitFor(() => expect(hex.value).toBe(newHex))
+    const callsBefore = execute.mock.calls.filter(call => call[0] === "design.setIdentity").length
+    fireEvent.blur(hex)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(callsBefore)
+    expect(session.state().config?.identity.brand).toEqual(newBrand)
+    release()
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+  })
+
+  it("resets focused hex drafts on session switch and sends no command to B (round 5 item 1C)", async () => {
+    const configB = { ...profiles, identity: { ...profiles.identity, brand: { l: 0.5, c: 0.15, h: 220 } } }
+    for (const typed of [false, true]) {
+      const { session: sessionA } = await makeSession({ config: profiles, sessionId: `tab-a-${typed}` })
+      const { session: sessionB } = await makeSession({ config: configB, sessionId: `tab-b-${typed}` })
+      const view = await renderEditor(sessionA)
+      const input = screen.getByLabelText("Brand color code") as HTMLInputElement
+      input.focus()
+      if (typed) {
+        fireEvent.change(input, { target: { value: "#1a73e8" } })
+        await act(async () => {
+          const result = await sessionA.execute("design.setControl", { control: "readingWidth", value: 70 })
+          expect(result.ok).toBe(true)
+        })
+        await waitFor(() => expect(input.value).toBe("#1a73e8"))
+      }
+      const bHex = toSrgbHex(configB.identity.brand)
+      const executeB = vi.spyOn(sessionB, "execute")
+      view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+      await waitFor(() => expect(input.value).toBe(bHex))
+      await waitFor(() => expect(document.activeElement).toBe(input))
+      fireEvent.blur(input)
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      expect(executeB.mock.calls.filter(call => call[0] === "design.setIdentity")).toEqual([])
+      expect(sessionB.state().config?.identity.brand).toEqual(configB.identity.brand)
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it("updates focused width and history drafts without typing and resets them on session switch (round 5 item 1)", async () => {
+    const cases = [
+      { label: "Initial preview width", key: "previewDefaultWidth", initial: 768, external: 1280, typed: "360", other: 768, bValue: 360 },
+      { label: "History depth", key: "historyDepth", initial: 50, external: 30, typed: "10", other: 25, bValue: 25 },
+    ] as const
+    for (const item of cases) {
+      const { session: sessionA } = await makeSession({ config: profiles, sessionId: `tab-a-${item.key}` })
+      const { session: sessionB } = await makeSession({
+        config: profiles, sessionId: `tab-b-${item.key}`, preferences: { user: { [item.key]: item.bValue } },
+      })
+      const view = await renderEditor(sessionA)
+      const input = screen.getByLabelText(item.label) as HTMLInputElement
+      expect(input.value).toBe(String(item.initial))
+      input.focus()
+      await act(async () => {
+        const result = await sessionA.updatePreferences({ [item.key]: item.external } as never)
+        expect(result.ok).toBe(true)
+      })
+      await waitFor(() => expect(input.value).toBe(String(item.external)))
+      const updateA = vi.spyOn(sessionA, "updatePreferences")
+      fireEvent.blur(input)
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      expect(updateA).not.toHaveBeenCalled()
+      input.focus()
+      fireEvent.change(input, { target: { value: item.typed } })
+      await act(async () => {
+        const result = await sessionA.updatePreferences({ [item.key]: item.other } as never)
+        expect(result.ok).toBe(true)
+      })
+      await waitFor(() => expect(input.value).toBe(item.typed))
+      const updateB = vi.spyOn(sessionB, "updatePreferences")
+      view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+      await waitFor(() => expect(input.value).toBe(String(item.bValue)))
+      await waitFor(() => expect(document.activeElement).toBe(input))
+      updateB.mockClear()
+      fireEvent.blur(input)
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      expect(updateB).not.toHaveBeenCalled()
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it("discards a reload confirmed in A when the session changes before the response and sends zero commands to B (round 5 item 2)", async () => {
+    const { session: sessionA } = await makeSession({ config: profiles, savedDraft: true, sessionId: "tab-a" })
+    const { session: sessionB } = await makeSession({ config: profiles, savedDraft: true, sessionId: "tab-b" })
+    expect((await sessionA.execute("design.setControl", { control: "readingWidth", value: 70 })).ok).toBe(true)
+    expect((await sessionB.execute("design.setControl", { control: "readingWidth", value: 66 })).ok).toBe(true)
+    const originalRequest = sessionA.requestLeave.bind(sessionA)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const requestLeave = vi.spyOn(sessionA, "requestLeave").mockImplementation(async request => {
+      if (request.decision !== undefined && typeof request.decision === "object") await gate
+      return originalRequest(request)
+    })
+    const view = await renderEditor(sessionA)
+    fireEvent.click(button(view.container, "Reload"))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("Discard changes and reload?")
+    fireEvent.click(within(dialog).getByText("Confirm"))
+    await waitFor(() => expect(requestLeave.mock.calls.some(call => typeof call[0].decision === "object")).toBe(true))
+    const beforeB = sessionB.state()
+    const executeB = vi.spyOn(sessionB, "execute")
+    view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+    await act(async () => {
+      release()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(executeB.mock.calls.filter(call => call[0] === "design.reload")).toEqual([])
+    expect(executeB.mock.calls.filter(call => call[0] !== "design.options")).toEqual([])
+    expect(sessionB.state()).toMatchObject({ dirty: beforeB.dirty, config: beforeB.config, baseline: beforeB.baseline })
+  })
+
+  it("clears A design options on session switch when B refuses design.options (round 5 item 5)", async () => {
+    const { session: sessionA } = await makeSession({ config: profiles, sessionId: "tab-a" })
+    const { session: sessionB } = await makeSession({ config: profiles, sessionId: "tab-b" })
+    const originalB = sessionB.execute.bind(sessionB)
+    vi.spyOn(sessionB, "execute").mockImplementation(async (command, input, envelope) => {
+      if (command === "design.options") {
+        return { ok: false, command: "design.options", error: { code: "editor.config-invalid", reason: {} } } as never
+      }
+      return originalB(command, input, envelope)
+    })
+    const view = await renderEditor(sessionA)
+    expect(screen.getByRole("group", { name: "Projects" })).toBeTruthy()
+    view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Projects" })).toBeNull())
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/invalid|inválida/i))
+  })
+
+  it("shows the resolved fallback width when committing a width outside previewWidths (round 5 item 6)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    const input = screen.getByLabelText("Initial preview width") as HTMLInputElement
+    input.focus()
+    fireEvent.change(input, { target: { value: "500" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(session.preferences().diagnostics.some(diagnostic =>
+      diagnostic.code === "obsolete-preferences" && diagnostic.option === "previewDefaultWidth")).toBe(true))
+    await waitFor(() => expect(input.value).toBe("768"))
+    await waitFor(() => expect(view.container.textContent).toContain("An obsolete preference fell back to an allowed value."))
+  })
+
+  it.each([6, 20])("keeps an accepted slider value while the snapshot prop lags %i ms and adds the next key (round 5 item 4)", async latency => {
+    let setter!: (value: number) => void
+    const commits: number[] = []
+    const resolvers: Array<(ok: boolean) => void> = []
+    function Tree() {
+      const [value, setValue] = useState(70)
+      setter = setValue
+      return createElement(RangeControl, {
+        label: "Width", value, min: 0, max: 100, step: 1, unit: "px",
+        onCommit: next => {
+          commits.push(next)
+          return new Promise<boolean>(resolve => { resolvers.push(resolve) })
+        },
+      })
+    }
+    render(createElement(Tree))
+    const input = screen.getByLabelText("Width") as HTMLInputElement
+    input.focus()
+    act(() => { fireEvent.keyDown(input, { key: "ArrowRight" }) })
+    expect(input.value).toBe("71")
+    const firstSnapshot = setTimeout(() => setter(71), latency)
+    resolvers[0]!(true)
+    await new Promise(resolve => setTimeout(resolve, 2))
+    expect(input.value).toBe("71")
+    fireEvent.keyDown(input, { key: "ArrowRight" })
+    expect(commits).toEqual([71, 72])
+    expect(input.value).toBe("72")
+    const secondSnapshot = setTimeout(() => setter(72), latency)
+    await new Promise(resolve => setTimeout(resolve, latency + 2))
+    resolvers[1]!(true)
+    await new Promise(resolve => setTimeout(resolve, 80))
+    expect(input.value).toBe("72")
+    clearTimeout(firstSnapshot)
+    clearTimeout(secondSnapshot)
+  })
+
+  it("emits no command on pointerup without input even when the range value rounds differently (round 5 item 4)", async () => {
+    const commits: number[] = []
+    render(createElement(RangeControl, {
+      label: "Chroma", value: 0.4505, min: 0, max: 0.5, step: 0.001, unit: "",
+      onCommit: value => {
+        commits.push(value)
+        return true
+      },
+    }))
+    const input = screen.getByLabelText("Chroma") as HTMLInputElement
+    fireEvent.pointerUp(input)
+    await act(async () => { await Promise.resolve() })
+    expect(commits).toEqual([])
   })
 })

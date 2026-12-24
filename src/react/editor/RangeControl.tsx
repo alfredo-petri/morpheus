@@ -43,6 +43,7 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
   const commitRef = useRef(onCommit)
   const requestRef = useRef(0)
   const inFlightRef = useRef(0)
+  const convergenceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Refs used by DOM event handlers follow the last committed render, never a discarded one.
   useBrowserLayoutEffect(() => {
@@ -50,15 +51,25 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     commitRef.current = onCommit
   })
 
-  useEffect(() => {
+  const cancelConvergence = () => {
+    if (convergenceRef.current !== null) {
+      clearTimeout(convergenceRef.current)
+      convergenceRef.current = null
+    }
+  }
+
+  useBrowserLayoutEffect(() => {
     valueRef.current = value
     // Intermediate session updates while optimistic commands are in flight never pull the thumb back.
     if (inFlightRef.current !== 0) return
+    cancelConvergence()
     committedRef.current = value
     pendingRef.current = value
     displayRef.current = value
     setDisplay(value)
   }, [value])
+
+  useBrowserLayoutEffect(() => () => cancelConvergence(), [])
 
   const commit = (next: number): void => {
     if (disabled) {
@@ -70,6 +81,7 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
       return
     }
     const bounded = normalize(next, min, max, step)
+    cancelConvergence()
     const request = ++requestRef.current
     inFlightRef.current++
     pendingRef.current = bounded
@@ -77,6 +89,7 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     displayRef.current = bounded
     setDisplay(bounded)
     const syncWithValue = () => {
+      cancelConvergence()
       const current = valueRef.current
       displayRef.current = current
       pendingRef.current = current
@@ -85,9 +98,21 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     }
     const settle = (ok: boolean) => {
       inFlightRef.current--
-      // Responses of older keys never snap the thumb; once every response settles the control
-      // converges to the session value of the newest prop snapshot.
-      if ((request === requestRef.current && !ok) || inFlightRef.current === 0) syncWithValue()
+      // Responses of older keys never snap the thumb. A rejected latest command returns to the
+      // session value immediately; accepted commands wait a grace turn for the snapshot prop so
+      // a delayed snapshot never makes the old value flash back or costs the next key a step.
+      if (request === requestRef.current && !ok) {
+        syncWithValue()
+        return
+      }
+      if (inFlightRef.current === 0) {
+        cancelConvergence()
+        if (displayRef.current === valueRef.current) return
+        convergenceRef.current = setTimeout(() => {
+          convergenceRef.current = null
+          if (inFlightRef.current === 0) syncWithValue()
+        }, 50)
+      }
     }
     Promise.resolve(commitRef.current(bounded)).then(settle).catch(() => settle(false))
   }
@@ -95,13 +120,19 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
   useBrowserLayoutEffect(() => {
     const element = inputRef.current
     if (!element) return
+    let moved = false
     const fromInput = () => {
+      moved = true
+      cancelConvergence()
       const next = Number(element.value)
       pendingRef.current = normalize(next, min, max, step)
       displayRef.current = next
       setDisplay(next)
     }
     const finishGesture = () => {
+      if (!moved) return
+      moved = false
+      cancelConvergence()
       const next = normalize(Number(element.value), min, max, step)
       if (next === committedRef.current) return
       pendingRef.current = next
@@ -112,6 +143,7 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
       if (!KEYS.has(event.key)) return
       if (disabled) return
       event.preventDefault()
+      cancelConvergence()
       const current = displayRef.current
       let next = current
       switch (event.key) {

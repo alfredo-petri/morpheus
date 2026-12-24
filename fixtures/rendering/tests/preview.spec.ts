@@ -573,6 +573,26 @@ test("Escape inside the preview gives the focus back to the editor (C15)", async
   })
 })
 
+test("Escape inside a bound error page returns focus to the editor (round 5 item 3)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    const frame = await open(page)
+    await page.evaluate(() => {
+      harness.events.length = 0
+      harness.working.config = { ...harness.working.config, activePattern: "missing" }
+    })
+    expect(await submit(page)).toEqual({ ok: false, error: { code: "preview.config-invalid" } })
+    await expect(frameOf(page).locator("#failure")).toContainText("preview.config-invalid")
+    await expect.poll(() => events(page)).toEqual([{ code: "preview.config-invalid" }])
+    await frameOf(page).locator("#inside").focus()
+    await page.keyboard.press("Escape")
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("first")
+    expect(await events(page)).toEqual([{ code: "preview.config-invalid" }, "focus"])
+    void frame
+    void host
+  })
+})
+
 test("an identity change reaches the page in at most 100 ms at p95 (C15)", async ({ browser }) => {
   await withHost(browser, {}, async ({ page, signIn }) => {
     await signIn()

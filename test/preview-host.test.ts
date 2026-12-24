@@ -310,6 +310,14 @@ describe("messages of the bound document (C15)", () => {
     expect(preview.events.slice(4)).toEqual(["ready", "error", "focus"])
   })
 
+  it("notifies focus from a bound error page (round 5 item 3)", () => {
+    const preview = previewHost()
+    preview.host.beginExternalLoad(LOAD)
+    preview.message("error", LOAD)
+    preview.message("focus-editor", LOAD)
+    expect(preview.events).toEqual(["error", "focus"])
+  })
+
   it("refreshes the bound answer on a same-correlation reload and keeps runtime errors (round 4 A1)", () => {
     const [first, second] = [updateOf(), updateOf(withActive(profiles, "product"))]
     const updates = (preview: ReturnType<typeof previewHost>) => preview.sent.map(item => item.message.update)
@@ -536,7 +544,7 @@ describe("life of each document (preview round 1, item 1)", () => {
   // One letter-like step per browser event. `mute load` is a document that loads and never speaks.
   type Step = "get" | "post" | "load" | "ready" | "refused" | "runtime" | "first ready" | "timeout" | "wait" | "dispose"
   const T = "preview.timeout", H = "preview.superseded", E = "preview.config-invalid"
-  it.each<[string, Step[], string[], boolean]>([
+  it.each<[string, Step[], string[], boolean, boolean?]>([
     ["a load that answers before its load event", ["get", "ready", "load", "wait"], [], true],
     ["a load that answers after its load event", ["get", "load", "ready", "wait"], [], true],
     ["GET after a mute load", ["get", "load", "timeout", "get", "ready", "load", "wait"], [T], true],
@@ -561,11 +569,11 @@ describe("life of each document (preview round 1, item 1)", () => {
     ["a reload of the iframe that answers after its load event", ["get", "ready", "load", "load", "first ready", "wait"], [], true],
     ["Back to a mute page after a reload of the iframe", ["get", "ready", "load", "first ready", "load", "load", "wait"], [H], false],
     ["a page that connects after its load event reports Back to the old document (round 4 A2)", ["get", "load", "ready", "post", "load", "ready", "load", "wait"], [H], false],
-    ["a reload error page whose error precedes its load event stops updates without a false history warning (round 4 item 6)", ["get", "ready", "load", "refused", "load", "wait"], [E], false],
+    ["a reload error page whose error precedes its load event stops updates without a false history warning (round 4 item 6)", ["get", "ready", "load", "refused", "load", "wait"], [E], false, true],
     ["chained submissions do not raise a false history warning (round 4 A2)", ["get", "ready", "post", "load", "post", "load", "ready", "load", "wait"], [], true],
     ["dispose while a mute page is being timed", ["get", "ready", "load", "load", "dispose", "wait"], [], false],
     ["dispose before the answer", ["get", "load", "dispose", "ready", "wait", "timeout"], [], false],
-  ])("%s", (_name, steps, codes, connected) => {
+  ])("%s", (_name, steps, codes, connected, focusGiven) => {
     const preview = previewHost()
     let letter = 97
     let first = ""
@@ -592,7 +600,7 @@ describe("life of each document (preview round 1, item 1)", () => {
     preview.events.length = 0
     preview.host.update(updateOf())
     preview.message("focus-editor", current)
-    expect([preview.sent.length, preview.events]).toEqual(connected ? [1, ["focus"]] : [0, []])
+    expect([preview.sent.length, preview.events]).toEqual(connected ? [1, ["focus"]] : focusGiven ? [0, ["focus"]] : [0, []])
   })
 })
 

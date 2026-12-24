@@ -273,7 +273,7 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
       if (!current.answer) {
         if (message.type !== "morpheus:focus-editor") accept(current, error)
       } else if (message.type === "morpheus:focus-editor") {
-        if (current.answer === "ready") notify(() => callbacks.onFocusEditor?.())
+        notify(() => callbacks.onFocusEditor?.())
       }
       else if (!error) {
         // A successful reload after an error page restores the channel and announces readiness.

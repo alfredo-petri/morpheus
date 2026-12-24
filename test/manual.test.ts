@@ -420,3 +420,16 @@ it("documents the visual editor, preview binding export and validators as delive
   expect(preview).not.toContain("will be exported as `validateEditorPreviewBinding(binding)`")
   expect(preview).toMatch(/exported as `validateEditorPreviewBinding\(binding\)` from `\.\/react\/editor`/i)
 })
+
+
+it("documents no unavailable reference renderers, error-page preview focus and the measured editor bundle size (round 5 items 7 and 8)", () => {
+  const design = readFileSync("docs/design.md", "utf8")
+  expect(design).not.toMatch(/reference renderers are available/)
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/bound error page[^\n]*focus|focus[^\n]*bound error page/i)
+  const editorUi = readFileSync("docs/editor-ui.md", "utf8")
+  expect(editorUi).toContain("29,988 B gzip")
+  expect(editorUi).toContain("12 B under")
+  expect(editorUi).not.toContain("29,726")
+  expect(editorUi).not.toContain("29,739")
+})
