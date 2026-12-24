@@ -50,7 +50,7 @@ export function createPreviewHost(frame, binding, options) {
     const { previewOrigin, previewPaths, routeTargets, csrf, initial } = checked.value;
     const { document, window, getWorkingConfig, getWorkingLocale, getWorkingTheme, getWorkingMotion, timeoutMs = TIMEOUT_MS, callbacks = {} } = options;
     // Names that start with an underscore are browsing context keywords such as _top.
-    if (typeof frame?.name !== "string" || frame.name === "" || frame.name.startsWith("_") || typeof frame.postMessage !== "function")
+    if (typeof frame?.name !== "string" || frame.name === "" || frame.name.startsWith("_") || typeof frame.postMessage !== "function" || !frame.contentWindow)
         throw new TypeError("Invalid preview frame");
     if (![getWorkingConfig, getWorkingLocale, getWorkingTheme, getWorkingMotion].every(getter => typeof getter === "function"))
         throw new TypeError("Invalid working getters");
@@ -58,16 +58,13 @@ export function createPreviewHost(frame, binding, options) {
         throw new TypeError("Invalid timeoutMs");
     let path = initial.path;
     let armed = null;
-    let awaited = null;
-    /** Document that answered last; `live` is false for an error page. */
-    let bound = null;
+    /** The document asked for last; null once the browser history replaced it. */
+    let current = null;
     let latest = null;
     /** Correlations of earlier documents and whether each one already answered. */
     const obsolete = new Map();
     let disposed = false;
-    // Order of the load event and the first message of a document, to notice one that never speaks.
-    let spoke = false;
-    let loaded = false;
+    /** Runs while a document nobody asked for has loaded without speaking. */
     let silence;
     let element = null;
     const refusal = (code, reason) => deepFreeze({ ok: false, error: { code, ...(reason ? { reason } : {}) } });
@@ -82,7 +79,7 @@ export function createPreviewHost(frame, binding, options) {
     }
     const report = (error) => { notify(() => callbacks.onError?.(error)); };
     function deliver() {
-        if (!latest || awaited && !awaited.expired || !bound?.live || bound.target.kind !== "draft")
+        if (!latest || current?.answer !== "ready" || current.target.kind !== "draft")
             return;
         mark(window.performance, "morpheus:update-sent");
         const message = { type: "morpheus:update", protocol: PREVIEW_PROTOCOL, update: latest };
@@ -95,52 +92,64 @@ export function createPreviewHost(frame, binding, options) {
     /** Leaves the current document behind: nothing it still sends counts. */
     function retire() {
         clearSilence();
-        if (bound)
-            obsolete.set(bound.nonce, true);
-        bound = null;
-        if (!awaited)
+        if (!current)
             return;
-        window.clearTimeout(awaited.timer);
-        if (!obsolete.has(awaited.nonce))
-            obsolete.set(awaited.nonce, false);
-        const { resolve } = awaited;
-        awaited = null;
+        const { nonce, answer, resolve, timer } = current;
+        window.clearTimeout(timer);
+        obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true);
+        current = null;
         resolve?.(refusal(disposed ? "preview.disposed" : "preview.superseded"));
     }
-    function arm(nonce, target, resolve) {
+    /** Starts the life of the next document. Call it right before the load or the submission. */
+    function begin(nonce, target, resolve) {
+        // Before the first document the iframe may still fire the load event of about:blank.
+        const overlaps = !current?.loaded;
+        retire();
         const next = {
-            nonce, target, resolve, rendered: resolve ? latest : null, expired: false,
+            nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, loaded: false,
             timer: window.setTimeout(() => {
                 next.expired = true;
-                if (next.resolve === undefined)
-                    report({ code: "preview.timeout", reason: { phase: "initial" } });
+                const { resolve: settle } = next;
+                next.resolve = undefined;
+                if (resolve)
+                    settle?.(refusal("preview.timeout"));
                 else
-                    next.resolve?.(refusal("preview.timeout"));
-                next.resolve = null;
+                    report({ code: "preview.timeout", reason: { phase: "initial" } });
             }, timeoutMs),
         };
-        awaited = next;
+        current = next;
     }
     /** The browser history put another document in the iframe, so it no longer shows the working design. */
     function outOfHistory() {
+        // A document that never answered was already reported and can still answer late.
+        if (current?.answer)
+            retire();
         clearSilence();
-        if (bound)
-            obsolete.set(bound.nonce, true);
-        bound = null;
         report({ code: "preview.superseded", reason: { phase: "history" } });
     }
-    function accept(answer, error) {
-        window.clearTimeout(answer.timer);
-        awaited = null;
-        bound = { nonce: answer.nonce, target: answer.target, live: error === null };
-        if (error === null && answer.rendered !== null && latest === answer.rendered)
+    function accept(document, error) {
+        window.clearTimeout(document.timer);
+        document.answer = error ? error.code : "ready";
+        // A load event before the first message may be of the document this one replaced.
+        if (document.overlaps)
+            document.loaded = false;
+        if (!error && document.rendered !== null && latest === document.rendered)
             latest = null;
         deliver();
-        answer.resolve?.(error ? refusal(error.code, error.reason) : deepFreeze({ ok: true }));
+        const { resolve } = document;
+        document.resolve = undefined;
+        resolve?.(error ? refusal(error.code, error.reason) : deepFreeze({ ok: true }));
         if (error)
             report(error);
         else
             notify(() => callbacks.onReady?.());
+    }
+    /** The current document spoke as it does when it connects: the iframe loaded its URL again. */
+    function again(document) {
+        if (silence === undefined)
+            document.loaded = false;
+        clearSilence();
+        deliver();
     }
     function onMessage(event) {
         if (event.origin !== previewOrigin || !event.source || event.source !== frame.contentWindow)
@@ -150,53 +159,44 @@ export function createPreviewHost(frame, binding, options) {
             return;
         const message = parsed.data;
         const { nonce } = message;
-        if (message.type !== "morpheus:focus-editor") {
-            spoke = !loaded;
-            loaded = false;
-            clearSilence();
-        }
         const error = message.type === "morpheus:error" ? deepFreeze({ code: message.code, ...(message.reason ? { reason: message.reason } : {}) }) : null;
-        if (awaited?.nonce === nonce) {
-            if (message.type !== "morpheus:focus-editor")
-                accept(awaited, error);
-            return;
-        }
-        if (awaited && !awaited.expired) {
-            if (obsolete.has(nonce))
-                obsolete.set(nonce, true);
-            return;
-        }
-        if (bound?.nonce === nonce) {
-            if (error)
-                report(error);
+        if (current?.nonce === nonce) {
+            if (!current.answer) {
+                if (message.type !== "morpheus:focus-editor")
+                    accept(current, error);
+            }
             else if (message.type === "morpheus:focus-editor")
                 notify(() => callbacks.onFocusEditor?.());
-            else
-                deliver();
+            else if (!error)
+                again(current);
+            else {
+                // An error page repeats its own code when it connects again; any other error happened later.
+                if (error.code === current.answer && !error.reason)
+                    again(current);
+                report(error);
+            }
             return;
         }
+        if (message.type === "morpheus:focus-editor" || !obsolete.has(nonce))
+            return;
         // A document says ready once. A second one with a correlation already answered is the same URL
         // rendered again by the browser history; a first one is just late.
-        if (message.type !== "morpheus:ready" || !obsolete.has(nonce))
-            return;
-        if (obsolete.get(nonce))
+        const returned = message.type === "morpheus:ready" && obsolete.get(nonce);
+        if (returned && (!current || current.answer || current.expired))
             outOfHistory();
         else
             obsolete.set(nonce, true);
     }
     /** The history can also bring a browser error page for an old POST, which never says anything. */
     function onLoad() {
-        if (spoke) {
-            spoke = false;
+        if (!current)
             return;
-        }
-        if (awaited) {
-            loaded = true;
-            return;
-        }
-        clearSilence();
-        if (bound)
+        if (!current.loaded)
+            current.loaded = true;
+        else if (current.answer) {
+            clearSilence();
             silence = window.setTimeout(outOfHistory, Math.min(SILENCE_MS, timeoutMs));
+        }
     }
     function watchFrame() {
         const { contentWindow } = frame;
@@ -267,10 +267,9 @@ export function createPreviewHost(frame, binding, options) {
             return invalid("working-values");
         return new Promise(resolve => {
             const nonce = newNonce();
-            retire();
             path = destination;
             watchFrame();
-            arm(nonce, target, resolve);
+            begin(nonce, target, resolve);
             send(url.href, { [csrf.field]: csrf.token, nonce, ...values });
         });
     }
@@ -300,11 +299,10 @@ export function createPreviewHost(frame, binding, options) {
                 throw new TypeError("Invalid correlation");
             if (disposed)
                 return;
-            retire();
             armed = correlationId;
             path = initial.path;
             watchFrame();
-            arm(correlationId, initial.target);
+            begin(correlationId, initial.target);
         },
         dispose() {
             if (disposed)
@@ -398,7 +396,9 @@ export function connectPreview(options) {
     announce();
     return Object.freeze({
         reportError(reported) {
-            const parsed = pageMessageSchema.safeParse({ type: "morpheus:error", ...common, ...reported });
+            const parsed = pageMessageSchema.safeParse({
+                type: "morpheus:error", ...common, code: reported?.code, ...(reported?.reason === undefined ? {} : { reason: reported.reason }),
+            });
             if (!parsed.success)
                 throw new TypeError("Invalid preview error");
             if (!disposed)

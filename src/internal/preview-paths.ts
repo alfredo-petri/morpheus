@@ -20,7 +20,7 @@ export function isHttpsOrigin(value: unknown): value is string {
 
 /** A route path starts with one `/` and has no `//`, `@`, `\`, control, query or fragment. */
 export function isPreviewPath(path: unknown, previewOrigin: string): path is string {
-  return typeof path === "string" && /^\/(?!.*\/\/)[^@\\?#\p{Cc}]*$/u.test(path) && previewUrl(path, previewOrigin) !== undefined
+  return typeof path === "string" && /^(?!.*\/\/)\/[^@\\?#\p{Cc}]*$/u.test(path) && previewUrl(path, previewOrigin) !== undefined
 }
 
 /** URL of a preview path, or undefined when it would leave the preview origin. */
