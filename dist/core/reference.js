@@ -1,5 +1,4 @@
 import { deepFreeze } from "./own.js";
-/** Reference definitions of the three Morpheus patterns. Register them explicitly in `resolveDesign`. */
 const literal = {
     patterns: [
         {
@@ -55,5 +54,5 @@ const literal = {
  * `patterns`, section types and variants stay literal at compile time.
  */
 export const referenceManifestLiteral = deepFreeze(literal);
-/** Reference definitions of the three Morpheus patterns, wide `DesignManifest` type. */
+/** Reference definitions of the three Morpheus patterns. Register them explicitly in `resolveDesign`. */
 export const referenceManifest = referenceManifestLiteral;

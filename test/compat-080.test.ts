@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { DesignConfig, DesignManifest, DesignResolution, DesignResult } from "../src/core/index.ts"
-import { compatAvailability, hasCompatTag, prepareCompatDist } from "./compat-old.ts"
+import { COMPAT_TAG, compatAvailability, hasCompatTag, prepareCompatDist } from "./compat-old.ts"
 import { capabilities, deepFreeze, input, profiles } from "./fixtures.ts"
 
 type CoreModule = typeof import("../src/core/index.ts")
@@ -242,44 +243,42 @@ describeCompat("compatibility with the published 0.8.0 dist", () => {
     expect(await run(newModules)).toEqual(await run(oldModules))
   })
 
-  it("keeps the public runtime exports and referenceManifest value identical", () => {
+  // Everything 0.9.0 adds to the entries of 0.8.0. Any other difference is a change of contract.
+  const ADDED_EXPORTS = { core: ["referenceManifestLiteral"], css: [], astro: [], publication: [], editor: [] } as const
+  const ADDED_ENTRIES = ["./preview", "./preview/client", "./preview/server"]
+
+  it("adds only the listed runtime exports and keeps the referenceManifest value", () => {
     for (const key of ["core", "css", "astro", "publication", "editor"] as const) {
-      // 0.9.0 adds exports; every 0.8.0 export stays.
-      for (const name of Object.keys(oldModules[key])) expect(Object.keys(newModules[key]), `${key}.${name}`).toContain(name)
+      expect(Object.keys(newModules[key]).sort(), key).toEqual([...Object.keys(oldModules[key]), ...ADDED_EXPORTS[key]].sort())
     }
     expect(newModules.core.referenceManifest).toEqual(oldModules.core.referenceManifest)
-    // The 0.9.0 literal option is the same value with a narrower type, never a changed export.
-    expect((newModules.core as unknown as { referenceManifestLiteral: unknown }).referenceManifestLiteral).toEqual(oldModules.core.referenceManifest)
+    expect(newModules.core.referenceManifestLiteral).toBe(newModules.core.referenceManifest)
   })
 
-  it("keeps public declaration targets identical to 0.8.0", () => {
-    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { exports: Record<string, string | { types?: string }> }
-    const declarations = Object.values(pkg.exports)
+  it("adds only the listed entries and keeps every declaration of 0.8.0 byte by byte", () => {
+    const entries = (text: string) => (JSON.parse(text) as { exports: Record<string, string | { types?: string }> }).exports
+    const current = entries(readFileSync(join(root, "package.json"), "utf8"))
+    const previous = entries(execFileSync("git", ["show", `${COMPAT_TAG}:package.json`], { cwd: root, encoding: "utf8" }))
+    expect(Object.keys(current).sort()).toEqual([...Object.keys(previous), ...ADDED_ENTRIES].sort())
+    for (const [entry, target] of Object.entries(previous)) expect(current[entry], entry).toEqual(target)
+
+    const added = {
+      index: ['export { referenceManifest } from "./reference.ts";', 'export { referenceManifest, referenceManifestLiteral } from "./reference.ts";'],
+      literal: /^\/\*\*(?:(?!\*\/)[^])*\*\/\nexport declare const referenceManifestLiteral: (\{\n[^]*?\n\});\n/m,
+    } as const
+    const files = Object.values(previous)
       .map(target => typeof target === "string" ? target : target.types)
       .filter((path): path is string => typeof path === "string" && path.endsWith(".d.ts"))
-    expect(declarations.length).toBeGreaterThan(0)
-    // 0.9.0 adds entries (the preview) and the literal reference manifest; existing declarations are otherwise unchanged.
-    const additive = new Map([
-      ["./dist/core/index.d.ts", (old: string) => old.replace('export { referenceManifest } from "./reference.ts";', 'export { referenceManifest, referenceManifestLiteral } from "./reference.ts";')],
-    ])
-    for (const file of declarations) {
-      let previous: string
-      try {
-        previous = readFileSync(join(oldRoot, file), "utf8")
-      } catch {
-        expect(readFileSync(join(root, file), "utf8").length, file).toBeGreaterThan(0)
-        continue
-      }
-      if (file === "./dist/core/reference.d.ts") {
-        expect(previous).toContain("export declare const referenceManifest: DesignManifest;")
-        const current = readFileSync(join(root, file), "utf8")
-        expect(current).toContain("export declare const referenceManifest: DesignManifest;")
-        expect(current).toContain("export declare const referenceManifestLiteral:")
-        continue
-      }
-      const convert = additive.get(file)
-      expect(readFileSync(join(root, file), "utf8"), file).toBe(convert ? convert(previous) : previous)
+    for (const file of [...files, "./dist/core/reference.d.ts"]) {
+      const before = readFileSync(join(oldRoot, file), "utf8")
+      const now = readFileSync(join(root, file), "utf8")
+      const expected = file === "./dist/core/index.d.ts" ? before.replace(added.index[0], added.index[1]) : before
+      expect(file === "./dist/core/reference.d.ts" ? now.replace(added.literal, "") : now, file).toBe(expected)
     }
+    // The declared literal is the value itself.
+    const declared = added.literal.exec(readFileSync(join(root, "dist/core/reference.d.ts"), "utf8"))?.[1] ?? ""
+    const value = new Function(`return ${declared.replaceAll("readonly ", "").replaceAll(";", ",")}`)() as unknown
+    expect(value).toEqual(oldModules.core.referenceManifest)
   })
 
   it("ignores undefined keys in diffDesign (0.8.0 reported them)", () => {
