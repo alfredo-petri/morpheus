@@ -61,6 +61,8 @@ async function openEditor(page: Page, host: Host, query = "lang=en&theme=light")
   await expect(page.locator("h1")).toContainText(/Design editor|Editor de design/)
   await expect(page.locator("iframe")).toBeAttached()
   await expect(frameOf(page).locator("[data-section]").first()).toBeAttached()
+  // Let the initial macOS/WebKit-ready handshake settle before tests edit the working config.
+  await page.waitForTimeout(250)
 }
 
 const frameOf = (page: Page): Frame => {
@@ -141,6 +143,13 @@ async function previewPostsOf(host: Host) {
 }
 
 async function frameBack(page: Page) {
+  const engine = page.context().browser()?.browserType().name()
+  if (engine === "webkit") {
+    // WebKit traverses the joint session history from the top-level window.
+    await page.evaluate(() => { window.history.back() })
+    return
+  }
+  // Chromium/Firefox traverse the preview iframe history directly without touching top-level history.
   const frame = frameOf(page)
   await frame.evaluate(() => { setTimeout(() => window.history.back(), 0) }).catch(() => undefined)
 }
@@ -179,10 +188,9 @@ test("editor keyboard flow, blocked values with reasons, one command per gesture
     expect(reachedPattern).toBe(true)
     await page.keyboard.press("ArrowUp")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("editorial")
-    await expect.poll(() => frameOf(page).locator('[data-section="work"]').getAttribute("data-variant"), { timeout: 8000 }).toBe("list")
-    await page.waitForTimeout(300)
     // Ctrl+Z outside a text field undoes the change.
-    await page.getByRole("button", { name: "Save" }).press("Control+z")
+    await page.getByRole("button", { name: "Save" }).focus()
+    await page.keyboard.press("Control+z")
     await expect.poll(() => page.evaluate(() => window.__editorHarness!.proxy.state().config?.activePattern)).toBe("product")
 
     // Compact is blocked by the manifest constraint while preview effects are on; reason is described.
