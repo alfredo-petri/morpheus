@@ -32,9 +32,9 @@ The preview has its own action, denied by default, outside `PublicationAction`: 
 `createPreviewServer(deps)` validates everything before answering and `authorizePreviewRequest(deps, request)` is the same authorizer: neither reads a design, renders or persists. Invalid configuration throws a `TypeError` whose message names the field and never echoes a value.
 
 - `previewOrigin` is an exact HTTPS origin, distinct from every editor and from the administration. `allowedEditorOrigins` is a non-empty list of exact HTTPS origins with hosts distinct from one another and from the preview.
-- `registrableDomain` is the registrable domain declared by the host (for example `example.com`, `example.co.uk`, `a.github.io` is rejected as its public suffix rules differ: the boundary check is purely syntactic). Each preview and editor hostname must equal the domain or end in `.` + domain on a label boundary (`evil-example.co.uk` is rejected). Single-label domains, including `localhost`, are always rejected; `.localhost` domains are accepted only with `development: true` and IP literals are always rejected. No public suffix list is consulted; the host is responsible for the domain being right. Keep the editor and preview as subdomains of one site so the host-only preview cookie travels with the iframe GET and the editor form POST. `example.com` (`preview.example.com`, `editor.example.com`) is the validated example; `morpheus.localhost` works only in the browsers and systems where the same-site cookie test passes (WebKit on macOS is a known exception).
+- `registrableDomain` is the registrable domain declared by the host (for example `example.com` or `example.co.uk`); the check compares names and nothing else. With `a.github.io` declared, `b.github.io` is refused because it does not end in `.a.github.io`; declaring `github.io` would pass the check and be wrong, because it is a public suffix shared by strangers. Each preview and editor hostname must equal the domain or end in `.` + domain on a label boundary (`evil-example.co.uk` is rejected). Single-label domains, including `localhost`, are always rejected; `.localhost` domains are accepted only with `development: true` and IP literals are always rejected. No public suffix list is consulted; the host is responsible for the domain being right. Keep the editor and preview as subdomains of one site so the host-only preview cookie travels with the iframe GET and the editor form POST. `example.com` (`preview.example.com`, `editor.example.com`) is the validated example; `morpheus.localhost` works only in the browsers and systems where the same-site cookie test passes (WebKit on macOS is a known exception).
 - `routes` is a non-empty list of `PreviewRoute`: each has `path`, `method` (`GET` or `POST`), `context` (a valid core `DesignContext`: organization and surface), `target` (`draft` or `published`), `needsPublishedBase` and `compare`. The key is `(method, path)`: `GET /preview` and `POST /preview` are two valid routes, a duplicate pair is refused. A path may have only `GET`; a host with only published routes is valid. `needsPublishedBase` on a published route is refused, and a comparing route must plan both reads. Paths follow one grammar: a single leading `/`, no `//`, `@`, `\`, control, query or fragment, and `new URL(path, previewOrigin).origin === previewOrigin`. A locale segment declared in `localePathPrefixes` (case-insensitive exact segment, for example `en`, `pt-br`, `es`) is refused in a URL of GET or POST.
-- `verifySession(request, expectedContext)` is called as `verifySession({ ...request, expectedContext: route.context })` with the opaque `request.credential` your route extracted from the request (cookie or header) and the context of the matched trusted route, never from the client. It returns `{ status: "valid", session }` with `VerifiedPreviewSession` (`sessionId`, `actor`, `context`, `editorOrigin`, `locale`, `availableLocales`, `previewTheme`, `previewMotion`), `{ status: "expired" }` or `{ status: "denied" }`. The returned session must have exactly the route context (same organization and surface), an `editorOrigin` in the list, a `locale` in `availableLocales`, `previewTheme` in `light`/`dark`/`system` and `previewMotion` in `full`/`reduced`; otherwise the answer is `preview.session-invalid`. An exception in the check is also `preview.session-invalid` without its message.
+- `verifySession({ ...request, expectedContext })` receives the opaque `request.credential` your route extracted from the request (cookie or header) and, as `expectedContext`, the context of the matched trusted route, never one from the client. Store the organization and surface in the preview session when you create it and return that stored context: never return `expectedContext` as the context of the session, because the comparison would always pass and a session of one organization would read the drafts of another. Use `expectedContext` only to pick among several sessions stored under one credential. It returns `{ status: "valid", session }` with `VerifiedPreviewSession` (`sessionId`, `actor`, `context`, `editorOrigin`, `locale`, `availableLocales`, `previewTheme`, `previewMotion`), `{ status: "expired" }` or `{ status: "denied" }`. The returned session must have exactly the route context (same organization and surface), an `editorOrigin` in the list, a `locale` in `availableLocales`, `previewTheme` in `light`/`dark`/`system` and `previewMotion` in `full`/`reduced`; otherwise the answer is `preview.session-invalid`. An exception in the check is also `preview.session-invalid` without its message.
 - `csrf` receives `{ token, session }` with the whole verified session and must confirm that the token belongs to the organization, surface, actor and session ID together (for example an HMAC of the four values compared in constant time); a token for the same session ID with another actor or context is false. A malformed or missing token is refused before calling the port.
 - `policy` and `publicationPolicy` are mandatory and denied by default.
 - `clock` (the publication `Clock` port) expires authorizations; `authorizationTtlMs` defaults to and is capped at 30000 ms.
@@ -61,7 +61,7 @@ The successful result returns the verified session, method, target, reads, compa
 
 ## Authorization and loading
 
-An authorization is opaque: a frozen object branded by a non-enumerable private `Symbol()` created in the module instance, registered in a private `WeakSet` and with its single use and expiry in a private `WeakMap` of the same instance. `loadPreview(auth, { publication, policy, publicationPolicy, capabilities, manifest, localeStore, clock })` accepts only the exact object issued by the instance that runs it: a fabricated, spread, cloned or branded copy, a consumed one (including concurrent second use and reuse after a failed load) or one expired by the clock (`now >= expiresAt`) returns `preview.invalid-authorization` with zero reads. An authorization from another copy or bundle of `./preview/server` has its own brand and table and is refused; the authorization of this module still works there.
+An authorization is opaque: a frozen object branded by a non-enumerable private `Symbol()` created in the module instance, registered in a private `WeakSet` and with its single use and expiry in a private `WeakMap` of the same instance. `loadPreview(auth, { publication, policy, publicationPolicy, capabilities, manifest, localeStore, clock })` accepts only the exact object issued by the instance that runs it: a fabricated, spread, cloned or branded copy, a consumed one (including concurrent second use and reuse after a failed load) or one expired by the clock (`now >= expiresAt`) returns `preview.invalid-authorization` with zero reads. An authorization issued by another copy or bundle of `./preview/server` is refused in the same way, so load `authorize` and `loadPreview` from one copy of the module.
 
 After consuming the authorization, `loadPreview` asks `policy` (`preview.render` → `preview.unauthorized`) and, when comparing, `publicationPolicy` (`compare` → `preview.compare-denied`) again, before reading, comparing or persisting. It then reads exactly `auth.reads` once through `publication.draft`/`publication.published` with the verified context and actor: `publication.unauthorized` becomes `preview.read-denied`, `publication.context-mismatch` and `publication.invalid` become `preview.snapshot-invalid`, and an exception of the port becomes `preview.snapshot-invalid` with `{ read, issue: "unavailable" }`, never the original message. The configuration to validate is `body.config` on a draft POST, the stored draft config on a draft GET or locale-only POST, and the published head on a published route (a published POST never carries `config`). It is resolved with your capabilities, manifest and the verified context; a failure is `preview.config-invalid` with the structured `errors`.
 
@@ -98,15 +98,15 @@ Exactly four message types exist, validated by a closed Zod schema (`previewMess
 
 ## Editor side
 
-`validateEditorPreviewBinding(binding)` checks the typed host data before an iframe exists: HTTPS `editorOrigin` and `previewOrigin` without credentials, path, query or fragment and different from each other; `previewPaths` non-empty and unique with the path grammar; `routeTargets` keyed `"GET /path"` or `"POST /path"` covering exactly `previewPaths` with at least a GET or a POST per path (a GET-only path and published-only hosts are valid); `csrf.field` matching `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and not one of `locale`, `nonce`, `theme`, `motion`, `config` in any case; `csrf.token` as base64url 22–43; `initial.path` with a GET and `initial.target` equal to that GET target. It returns `{ ok: true, value }` with a frozen copy or `{ ok: false, error: { code: "editor.config-invalid", reason: { field } } }`. The target of a route comes only from `routeTargets`, never from a separate pair: only the POST target decides whether the form includes `config`.
+`createPreviewHost` checks the typed host data before anything is sent, and throws when it is invalid. The same check will be exported as `validateEditorPreviewBinding(binding)` from `./react/editor`, with the visual editor; `./preview/client` does not export it. It requires HTTPS `editorOrigin` and `previewOrigin` without credentials, path, query or fragment and different from each other; `previewPaths` non-empty and unique with the path grammar; `routeTargets` keyed `"GET /path"` or `"POST /path"` covering exactly `previewPaths` with at least a GET or a POST per path (a GET-only path and published-only hosts are valid); `csrf.field` matching `^[A-Za-z][A-Za-z0-9_-]{0,31}$` and not one of `locale`, `nonce`, `theme`, `motion`, `config` in any case; `csrf.token` as base64url 22–43; `initial.path` with a GET and `initial.target` equal to that GET target. The function returns `{ ok: true, value }` with a frozen copy or `{ ok: false, error: { code: "editor.config-invalid", reason: { field } } }`. The target of a route comes only from `routeTargets`, never from a separate pair: only the POST target decides whether the form includes `config`.
 
-`createPreviewHost(frame, binding, options)` validates the binding (invalid throws `TypeError` with the error as `cause`), the frame `name` (non-empty and not a navigation keyword such as `_top`, its `postMessage` and its `contentWindow`) and the explicit options: `document` and `window` of the editor, the four working getters `getWorkingConfig`, `getWorkingLocale`, `getWorkingTheme`, `getWorkingMotion` (in the editor document, reading your single preference source), `timeoutMs` (positive integer, default 30000) and callbacks. Getters are read at the moment of each POST; invalid theme/motion or a failing getter resolves `preview.config-invalid` with `{ reason: "working-values" }` without submitting.
+`createPreviewHost(frame, binding, options)` validates the binding (invalid throws `TypeError` with the error as `cause`), the frame (a `name` that is not empty nor a navigation keyword such as `_top`, `postMessage` and a `contentWindow` that is not null, so mount the iframe first) and the explicit options: `document` and `window` of the editor, the four working getters `getWorkingConfig`, `getWorkingLocale`, `getWorkingTheme`, `getWorkingMotion` (in the editor document, reading your single preference source), `timeoutMs` (positive integer, default 30000) and callbacks. Getters are read at the moment of each POST; invalid theme/motion or a failing getter resolves `preview.config-invalid` with `{ reason: "working-values" }` without submitting.
 
 - `beginExternalLoad(correlationId)` takes a fresh random correlation per load (base64url 22–43, 16–32 random bytes made by the caller, for example `PreviewFrame` with `crypto.getRandomValues`), and is called before every `src` change or reload. It refuses malformed or repeated values with a `TypeError` without changing state, marks the previous correlation and its bound/pending correlation obsolete, resolves a pending submission with `preview.superseded`, and arms the new expectation. `url()` builds `new URL(initial.path, previewOrigin)` with only `?morpheus_load=<correlation>` and throws before a correlation is armed. No locale, theme, config, session or token is ever in the URL.
 - A load or submission is awaited by its exact correlation and target. The first message of a document is accepted once only from the exact origin and window and with the correlation equal to the awaited one; the obsolete set ignores messages of old documents, including a late `morpheus:ready` that arrives before the first message of the new document. Once accepted, that correlation is bound: later `morpheus:error` and `morpheus:focus-editor` with it are runtime events (`onError`, `onFocusEditor`) without resolving any submission, and a repeated `morpheus:ready` with it is ignored as a handshake. With a submission pending, only its correlation resolves it (`morpheus:ready` → `{ ok: true }`, `morpheus:error` → `{ ok: false, error }`), becomes the bound one and consumes the pending one. Two tabs of the same editor have different correlations and ignore each other even with a valid origin and window; a message from another window or origin is ignored.
 - `navigate(target, { locale? })` validates the target path in `previewPaths` (`preview.config-invalid`, `{ reason: "invalid-path" }`) and looks up `routeTargets["POST " + path]` (`preview.config-invalid`, `{ reason: "missing-post-route" }` when there is no POST); `submitStructural({ locale? })` submits the current path. Both build a temporary hidden form in the editor document (never in the iframe), submit it with `method="post"`, `action` built by `new URL(path, previewOrigin)` and `target` equal to the iframe `name`, and remove it right after submitting. Fields: the CSRF token under `csrf.field`, `nonce` (fresh base64url 22–43 per submission), `locale` (the option or `getWorkingLocale()`), `theme` and `motion` from the getters (values validated locally too), and `config` as JSON of `getWorkingConfig()` only when the POST target is `draft`; a published target sends only CSRF, `nonce`, `locale`, `theme` and `motion`, and a null or undefined config is omitted. All fields are created as elements before the form member is hidden by a name such as `submit`, `action`, `method`, `target` or `remove`, and the native submit is called from the form prototype, so those CSRF field names break nothing. Working changes are never saved, `draftVersion` does not change, and structure never crosses `postMessage`.
 - Every submission Promise resolves, never rejects: a new valid submission resolves a pending one with `preview.superseded`; no answer within `timeoutMs` resolves with `preview.timeout` (a timed-out submission still accepts its answer later to bind the document); `dispose()` resolves the pending one with `preview.disposed` and later calls resolve `preview.disposed` without submitting; an invalid path, missing route or working values resolve `preview.config-invalid` without ending a pending submission. The initial load timeout reports `{ code: "preview.timeout", reason: { phase: "initial" } }` to `onError`, without `onReady`; a document that answers late is still bound.
-- `update(update)` validates the same schema and common value rules as the page (`TypeError` otherwise), keeps a frozen copy as the last update and sends it (`morpheus:update`, no nonce field) to `previewOrigin` once a document is bound. It applies only after the first ready, and the same last update is sent again after a bound document says ready again: an editor-initiated reload of a dirty session, a reload of the iframe with the same URL, or an `update()` made while a submission was pending, after that submission's ready. An accepted submission (its ready) drops the pending update because the POST already rendered the working design, and a document whose route target is `published` never receives draft variables: updates wait until a draft document is bound again. Two tabs keep their own update. A refused submission keeps the stored update for the next ready and does not send it to the error page.
+- `update(update)` validates the same schema and common value rules as the page (`TypeError` otherwise), keeps a frozen copy as the last update and sends it (`morpheus:update`, no nonce field) to `previewOrigin` once a document is bound. It applies only after the first ready, and the same last update is sent again after a bound document says ready again: an editor-initiated reload of a dirty session, a reload of the iframe with the same URL, or an `update()` made while a submission was pending, after that submission's ready. An accepted submission to a draft route (its ready) drops the update kept before it, because that POST already rendered the working design; an accepted submission to a published route keeps it, because that page did not. A document whose route target is `published` never receives draft variables: updates wait until a draft document is bound again. Two tabs keep their own update. A refused submission keeps the stored update for the next ready and does not send it to the error page.
 - Browser Back after structural submissions leaves another document in the iframe: a `morpheus:ready` with a correlation already answered re-binds nothing; the host drops the bound document, stops sending it updates and reports `{ code: "preview.superseded", reason: { phase: "history" } }` through `onError`. The page announces once when it connects and again whenever the browser restores it from its back/forward cache (`pageshow` with `persisted`), so a cached document is never mistaken for the bound one. A document that loads unasked after the bound one and never answers (the browser error page of an old POST) is reported the same way after a short grace or the timeout; where the engine asks the user to confirm resubmitting an old POST, confirming loads a document that announces again with its old correlation and cancelling keeps the bound one. The editor synchronises again with `submitStructural()`. A message that arrives after its load event, and a reload of the iframe itself, are not mistaken for history. Keep the iframe `color-scheme: light dark` so a `system` preview follows the system and not the admin theme.
 - `onReady` fires for each document that answers ready (load or submission), `onError` for error pages and runtime errors, and `onFocusEditor` for `focus-editor` of a bound document without pending submission. Exceptions in callbacks do not stop the protocol.
 
@@ -150,7 +150,7 @@ There is no framework, transport or HTTP server in the library: your route extra
 
 ## Example
 
-Authorize a GET and a POST, load both, and see the administrative logout end the preview.
+Authorize a GET and a POST, load both, see a route of another organization refused without a read, and see the administrative logout end the preview.
 
 ```ts
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
@@ -179,9 +179,10 @@ const config: DesignConfig = {
   preferences: {},
 }
 
-// Sessions of your host. Each preview session belongs to the administrative session that opened it.
+// Sessions of your host. Each preview session belongs to the administrative session that opened it
+// and keeps the organization and surface that person was editing.
 const adminSessions = new Set(["admin-1"])
-const previewSessions = new Map([["preview-cookie", { admin: "admin-1", sessionId: "preview-1", actor: "editor-7" }]])
+const previewSessions = new Map([["preview-cookie", { admin: "admin-1", sessionId: "preview-1", actor: "editor-7", context }]])
 const locales = new Map<string, string>()
 const ownerKey = (owner: { organization: string; surface: string; actor: string; sessionId: string }) =>
   JSON.stringify([owner.organization, owner.surface, owner.actor, owner.sessionId])
@@ -195,9 +196,13 @@ const clock = { now: () => new Date() }
 const policy: PublicationPolicy = {
   authorize: async ({ action, actor }) => ({ allowed: actor === "editor-7" && action !== "publish" }),
 }
+const repository = createInMemoryDesignRepository()
+let reads = 0
 const publication = createDesignPublication({
-  repository: createInMemoryDesignRepository(), policy, clock, manifest: referenceManifest, events: { deliver: async () => {} },
+  repository: { ...repository, draft: owner => { reads++; return repository.draft(owner) } },
+  policy, clock, manifest: referenceManifest, events: { deliver: async () => {} },
 })
+const otherContext: DesignContext = { organization: "other-org", surface: "public" }
 const route = { path: "/preview", context, target: { kind: "draft" }, needsPublishedBase: false, compare: false } as const
 const renderPolicy = { authorize: async ({ session }: { session: VerifiedPreviewSession }) => ({ allowed: session.actor === "editor-7" }) }
 
@@ -207,15 +212,16 @@ const previews = createPreviewServer({
   registrableDomain: "example.com",
   clock,
   localePathPrefixes: ["en", "es"],
-  routes: [{ ...route, method: "GET" }, { ...route, method: "POST" }],
-  verifySession: async ({ credential, expectedContext }) => {
+  routes: [{ ...route, method: "GET" }, { ...route, method: "POST" }, { ...route, path: "/other", context: otherContext, method: "GET" }],
+  verifySession: async ({ credential }) => {
     const found = previewSessions.get(String(credential))
     if (!found || !adminSessions.has(found.admin)) return { status: "expired" }
-    const { actor, sessionId } = found
-    const locale = locales.get(ownerKey({ ...expectedContext, actor, sessionId })) ?? "en"
+    const { actor, sessionId, context: stored } = found
+    const locale = locales.get(ownerKey({ ...stored, actor, sessionId })) ?? "en"
+    // The stored context, never the expected one: the server compares both and refuses a mismatch.
     return {
       status: "valid",
-      session: { actor, sessionId, context: expectedContext, editorOrigin, locale, availableLocales: ["en", "es"], previewTheme: "system", previewMotion: "full" },
+      session: { actor, sessionId, context: stored, editorOrigin, locale, availableLocales: ["en", "es"], previewTheme: "system", previewMotion: "full" },
     }
   },
   csrf: {
@@ -266,8 +272,10 @@ async function respond(request: PreviewServerRequest) {
 }
 
 const session = { context, actor: "editor-7", sessionId: "preview-1" }
-const saved = await publication.saveDraft({ context, actor: session.actor, config, expectedDraftVersion: null })
-if (!saved.ok) throw new Error(saved.error.code)
+for (const owner of [context, otherContext]) {
+  const saved = await publication.saveDraft({ context: owner, actor: session.actor, config: { ...config, context: owner }, expectedDraftVersion: null })
+  if (!saved.ok) throw new Error(saved.error.code)
+}
 
 // The iframe loads the draft; the editor then submits the working design in another language.
 const load: PreviewServerRequest = {
@@ -279,8 +287,13 @@ const second = await respond({
   body: { config: { ...config, activePattern: "product" }, locale: "es", nonce: randomBytes(24).toString("base64url") },
 })
 
+// The same valid cookie on the route of another organization reads nothing.
+reads = 0
+const other = await respond({ ...load, path: "/other", rawUrl: load.rawUrl.replace("/preview", "/other") })
+const otherReads = reads
+
 // Signing out of the administration ends the preview too.
 adminSessions.delete("admin-1")
 const third = await respond(load)
-console.log(`preview example: ${first.status} ${first.result.split(" ")[0]}, ${second.status} ${second.result.split(" ")[1]}, ${third.status} ${third.result}`)
+console.log(`preview example: ${first.status} ${first.result.split(" ")[0]}, ${second.status} ${second.result.split(" ")[1]}, ${third.status} ${third.result}; other organization ${other.status} ${other.result} with ${otherReads} reads`)
 ```

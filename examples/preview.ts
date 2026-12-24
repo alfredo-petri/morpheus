@@ -24,9 +24,10 @@ const config: DesignConfig = {
   preferences: {},
 }
 
-// Sessions of your host. Each preview session belongs to the administrative session that opened it.
+// Sessions of your host. Each preview session belongs to the administrative session that opened it
+// and keeps the organization and surface that person was editing.
 const adminSessions = new Set(["admin-1"])
-const previewSessions = new Map([["preview-cookie", { admin: "admin-1", sessionId: "preview-1", actor: "editor-7" }]])
+const previewSessions = new Map([["preview-cookie", { admin: "admin-1", sessionId: "preview-1", actor: "editor-7", context }]])
 const locales = new Map<string, string>()
 const ownerKey = (owner: { organization: string; surface: string; actor: string; sessionId: string }) =>
   JSON.stringify([owner.organization, owner.surface, owner.actor, owner.sessionId])
@@ -40,9 +41,13 @@ const clock = { now: () => new Date() }
 const policy: PublicationPolicy = {
   authorize: async ({ action, actor }) => ({ allowed: actor === "editor-7" && action !== "publish" }),
 }
+const repository = createInMemoryDesignRepository()
+let reads = 0
 const publication = createDesignPublication({
-  repository: createInMemoryDesignRepository(), policy, clock, manifest: referenceManifest, events: { deliver: async () => {} },
+  repository: { ...repository, draft: owner => { reads++; return repository.draft(owner) } },
+  policy, clock, manifest: referenceManifest, events: { deliver: async () => {} },
 })
+const otherContext: DesignContext = { organization: "other-org", surface: "public" }
 const route = { path: "/preview", context, target: { kind: "draft" }, needsPublishedBase: false, compare: false } as const
 const renderPolicy = { authorize: async ({ session }: { session: VerifiedPreviewSession }) => ({ allowed: session.actor === "editor-7" }) }
 
@@ -52,15 +57,16 @@ const previews = createPreviewServer({
   registrableDomain: "example.com",
   clock,
   localePathPrefixes: ["en", "es"],
-  routes: [{ ...route, method: "GET" }, { ...route, method: "POST" }],
-  verifySession: async ({ credential, expectedContext }) => {
+  routes: [{ ...route, method: "GET" }, { ...route, method: "POST" }, { ...route, path: "/other", context: otherContext, method: "GET" }],
+  verifySession: async ({ credential }) => {
     const found = previewSessions.get(String(credential))
     if (!found || !adminSessions.has(found.admin)) return { status: "expired" }
-    const { actor, sessionId } = found
-    const locale = locales.get(ownerKey({ ...expectedContext, actor, sessionId })) ?? "en"
+    const { actor, sessionId, context: stored } = found
+    const locale = locales.get(ownerKey({ ...stored, actor, sessionId })) ?? "en"
+    // The stored context, never the expected one: the server compares both and refuses a mismatch.
     return {
       status: "valid",
-      session: { actor, sessionId, context: expectedContext, editorOrigin, locale, availableLocales: ["en", "es"], previewTheme: "system", previewMotion: "full" },
+      session: { actor, sessionId, context: stored, editorOrigin, locale, availableLocales: ["en", "es"], previewTheme: "system", previewMotion: "full" },
     }
   },
   csrf: {
@@ -111,8 +117,10 @@ async function respond(request: PreviewServerRequest) {
 }
 
 const session = { context, actor: "editor-7", sessionId: "preview-1" }
-const saved = await publication.saveDraft({ context, actor: session.actor, config, expectedDraftVersion: null })
-if (!saved.ok) throw new Error(saved.error.code)
+for (const owner of [context, otherContext]) {
+  const saved = await publication.saveDraft({ context: owner, actor: session.actor, config: { ...config, context: owner }, expectedDraftVersion: null })
+  if (!saved.ok) throw new Error(saved.error.code)
+}
 
 // The iframe loads the draft; the editor then submits the working design in another language.
 const load: PreviewServerRequest = {
@@ -124,7 +132,12 @@ const second = await respond({
   body: { config: { ...config, activePattern: "product" }, locale: "es", nonce: randomBytes(24).toString("base64url") },
 })
 
+// The same valid cookie on the route of another organization reads nothing.
+reads = 0
+const other = await respond({ ...load, path: "/other", rawUrl: load.rawUrl.replace("/preview", "/other") })
+const otherReads = reads
+
 // Signing out of the administration ends the preview too.
 adminSessions.delete("admin-1")
 const third = await respond(load)
-console.log(`preview example: ${first.status} ${first.result.split(" ")[0]}, ${second.status} ${second.result.split(" ")[1]}, ${third.status} ${third.result}`)
+console.log(`preview example: ${first.status} ${first.result.split(" ")[0]}, ${second.status} ${second.result.split(" ")[1]}, ${third.status} ${third.result}; other organization ${other.status} ${other.result} with ${otherReads} reads`)

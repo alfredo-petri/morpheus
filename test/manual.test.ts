@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { marked, type Tokens } from "marked"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { ERROR_CODES, MIGRATION_ERROR_CODES, PRESET_ERROR_CODES, resolveDesign } from "../src/core/index.ts"
 import { PUBLICATION_ACTIONS, PUBLICATION_ERROR_CODES } from "../src/publication/index.ts"
 import { DESIGN_COMMANDS, EDITOR_ERROR_CODES, type EditorPreferenceKey } from "../src/editor/index.ts"
@@ -160,6 +160,22 @@ it("documents the 0.9.0 literal reference manifest and the preview snapshot fail
   expect(preview).toMatch(/snapshot-invalid`?[^\n]*\{ read, issue: `?"?unavailable`?"? \}|issue: "unavailable"/)
   const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
   expect(spec).toContain("referenceManifestLiteral")
+})
+
+it("runs a preview recipe that keeps the context in the session, never the one of the route (round 1 item 2)", async () => {
+  vi.resetModules()
+  const log = vi.spyOn(console, "log").mockImplementation(() => {})
+  try {
+    await import("../examples/preview.ts")
+    // The last request asks for the route of another organization with a valid cookie.
+    expect(log.mock.calls.flat().join("\n")).toContain("other organization 403 preview.session-invalid with 0 reads")
+  } finally {
+    log.mockRestore()
+  }
+  for (const file of ["examples/preview.ts", "docs/preview.md", "fixtures/rendering/preview/host.ts"]) {
+    expect(read(file), file).not.toMatch(/context: expectedContext|\.\.\.expectedContext/)
+  }
+  expect(read("docs/preview.md")).toMatch(/never return `expectedContext`/i)
 })
 
 it("documents the preview host obligations, the contract details and the 0.9.0 preview entries (C15, C20)", () => {

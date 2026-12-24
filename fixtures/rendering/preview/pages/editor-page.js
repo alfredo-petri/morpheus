@@ -3,7 +3,7 @@ import { referenceManifest, resolveDesign } from "@alfredo-petri/morpheus/core"
 import { toCssVariables } from "@alfredo-petri/morpheus/css"
 import { createPreviewHost } from "@alfredo-petri/morpheus/preview/client"
 
-const { binding, config, capabilities } = JSON.parse(document.getElementById("data").textContent)
+const { binding, adminCsrf, config, capabilities } = JSON.parse(document.getElementById("data").textContent)
 const random = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replaceAll("+", "-").replaceAll("/", "_")
 const working = { config, locale: "en", theme: "system", motion: "full" }
 const events = []
@@ -27,6 +27,8 @@ window.harness = {
   binding, working, events, sent, received,
   get host() { return host },
   get iframe() { return element },
+  /** Status of the administrative sign-out, with the given token or the right one. */
+  logout: async (token = adminCsrf) => (await fetch("/logout", { method: "POST", headers: { "x-csrf-token": token } })).status,
   /** Mounts the iframe and arms its first load. `colorScheme` null leaves the inherited one. */
   mount({ timeoutMs, colorScheme = "light dark" } = {}) {
     element = document.createElement("iframe")

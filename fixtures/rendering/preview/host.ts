@@ -74,7 +74,7 @@ export async function createHost(options: HostOptions = {}) {
 
   // Administrative sessions and the preview sessions they opened. Ending the first ends the second.
   const admins = new Map<string, { readonly actor: string; readonly editorOrigin: string }>()
-  const previews = new Map<string, { readonly admin: string; readonly sessionId: string }>()
+  const previews = new Map<string, { readonly admin: string; readonly sessionId: string; readonly context: DesignContext }>()
   const tickets = new Map<string, string>()
   const locales = new Map<string, string>()
   const secret = randomBytes(32)
@@ -84,11 +84,15 @@ export async function createHost(options: HostOptions = {}) {
   const csrfToken = (owner: { actor: string; sessionId: string }) =>
     createHmac("sha256", secret).update(ownerKey({ ...context, ...owner })).digest("base64url")
 
+  const adminToken = (id: string) => createHmac("sha256", secret).update(`admin ${id}`).digest("base64url")
+  const same = (sent: string, expected: string) => sent.length === expected.length && timingSafeEqual(Buffer.from(sent), Buffer.from(expected))
+
   const draftRoute = { path: "/preview", context, target: { kind: "draft" }, needsPublishedBase: false, compare: false } as const
   const publishedRoute = { path: "/published", context, target: { kind: "published" }, needsPublishedBase: false, compare: false } as const
   const routes: PreviewRoute[] = [
     { ...draftRoute, method: "GET" }, { ...draftRoute, method: "POST" },
     { ...publishedRoute, method: "GET" }, { ...publishedRoute, method: "POST" },
+    { ...draftRoute, path: "/other", context: { organization: "globex", surface: "public" }, method: "GET" },
     { ...draftRoute, path: "/compare", compare: true, method: "GET" }, { ...draftRoute, path: "/compare", compare: true, method: "POST" },
   ]
   const policy = { authorize: async () => ({ allowed: true }) }
@@ -96,7 +100,7 @@ export async function createHost(options: HostOptions = {}) {
     previewOrigin, allowedEditorOrigins: editorOrigins, registrableDomain, clock, routes, policy, publicationPolicy,
     ...(options.development === undefined ? {} : { development: options.development }),
     localePathPrefixes: ["en", "pt-br", "es"],
-    verifySession: async ({ credential, expectedContext }) => {
+    verifySession: async ({ credential }) => {
       const session = previews.get(String(credential))
       const admin = session && admins.get(session.admin)
       if (!session || !admin) return { status: "expired" }
@@ -104,8 +108,9 @@ export async function createHost(options: HostOptions = {}) {
       return {
         status: "valid",
         session: {
-          ...owner, context: expectedContext, editorOrigin: admin.editorOrigin,
-          locale: locales.get(ownerKey({ ...expectedContext, ...owner })) ?? "en", availableLocales: ["en", "pt-BR", "es"], previewTheme, previewMotion,
+          // The context stored with the session: the server compares it with the one of the route.
+          ...owner, context: session.context, editorOrigin: admin.editorOrigin,
+          locale: locales.get(ownerKey({ ...session.context, ...owner })) ?? "en", availableLocales: ["en", "pt-BR", "es"], previewTheme, previewMotion,
         },
       }
     },
@@ -151,7 +156,15 @@ export async function createHost(options: HostOptions = {}) {
     },
   })
 
+  /** Answers that carry no page of the preview, as a proxy in front of a server that is down. */
+  let mute = 0
+
   async function previewPage(request: IncomingMessage, response: ServerResponse, url: URL) {
+    if (mute > 0 && url.pathname !== "/favicon.ico") {
+      mute--
+      response.writeHead(502, { "content-type": "text/html", "cache-control": "no-store" }).end("<!doctype html><title>Bad gateway</title>")
+      return
+    }
     const method = request.method === "POST" ? "POST" : "GET"
     const form = method === "POST" ? await readForm(request) : undefined
     if (form === null) { response.writeHead(413).end(); return }
@@ -220,12 +233,12 @@ ${bootstrap}
       editorOrigin: admin.editorOrigin,
       previewOrigin,
       previewPaths: ["/preview", "/published", "/compare"],
-      routeTargets: Object.fromEntries(routes.map(route => [`${route.method} ${route.path}`, route.target])),
+      routeTargets: Object.fromEntries(routes.filter(route => route.path !== "/other").map(route => [`${route.method} ${route.path}`, route.target])),
       csrf: { field: csrfField, token: csrfToken({ actor: admin.actor, sessionId: session.sessionId }) },
       initial: { path: "/preview", target: { kind: "draft" } },
     }
     const nonce = random()
-    const data = { binding, config: draft, capabilities, colorScheme: url.searchParams.get("scheme") ?? "light" }
+    const data = { binding, adminCsrf: adminToken(adminId), config: draft, capabilities, colorScheme: url.searchParams.get("scheme") ?? "light" }
     response.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}' 'self'; style-src 'unsafe-inline'; frame-src ${previewOrigin}; form-action ${previewOrigin}; connect-src 'self'; base-uri 'none'`,
@@ -253,13 +266,13 @@ ${bootstrap}
       })
     }
 
-  /** Minimal page of an origin that only needs to send a form to the preview. */
-  const blank = (origin: string) => (_request: IncomingMessage, response: ServerResponse) => {
-    response.writeHead(200, { "content-type": "text/html", "content-security-policy": `default-src 'none'; form-action ${origin === previewOrigin ? "'self'" : previewOrigin}` }).end("<!doctype html><title>Blank</title>")
+  /** Minimal page of an origin that only needs to send a form. */
+  const blank = (_request: IncomingMessage, response: ServerResponse) => {
+    response.writeHead(200, { "content-type": "text/html", "content-security-policy": `default-src 'none'; form-action 'self' ${previewOrigin} ${editorOrigins.join(" ")}` }).end("<!doctype html><title>Blank</title>")
   }
   const handlers: Record<string, RequestListener> = {
     [previewOrigin]: listener("preview", previewOrigin, (request, response, url) => {
-      if (url.pathname === "/blank") return blank(previewOrigin)(request, response)
+      if (url.pathname === "/blank") return blank(request, response)
       if (url.pathname !== "/session") return previewPage(request, response, url)
       // One-time ticket from the administration: the preview origin sets its own host-only cookie.
       const admin = tickets.get(url.searchParams.get("ticket") ?? "")
@@ -267,7 +280,7 @@ ${bootstrap}
       const opened = admin && admins.get(admin)
       if (!opened) { response.writeHead(403).end(); return }
       const cookie = random()
-      previews.set(cookie, { admin, sessionId: random() })
+      previews.set(cookie, { admin, sessionId: random(), context })
       response.writeHead(302, { "set-cookie": setCookie("preview", cookie), location: `${opened.editorOrigin}/editor${url.searchParams.get("next") ?? ""}` }).end()
     }),
   }
@@ -275,22 +288,31 @@ ${bootstrap}
     handlers[editorOrigin] = listener("editor", editorOrigin, (request, response, url) => {
       const adminId = cookies(request)["__Host-admin"] ?? ""
       if (url.pathname === "/login") {
+        // SameSite does not stop another subdomain, so every administrative POST checks its Origin.
+        if (request.method !== "POST" || request.headers.origin !== editorOrigin) { response.writeHead(403).end(); return }
         const [id, ticket] = [random(), random()]
         admins.set(id, { actor, editorOrigin })
         tickets.set(ticket, id)
         const next = url.search === "" ? "" : `&next=${encodeURIComponent(url.search)}`
         response.writeHead(302, { "set-cookie": setCookie("admin", id), location: `${previewOrigin}/session?ticket=${ticket}${next}` }).end()
       } else if (url.pathname === "/logout") {
+        const token = request.headers["x-csrf-token"]
+        if (request.method !== "POST" || request.headers.origin !== editorOrigin || !admins.has(adminId) || typeof token !== "string" || !same(token, adminToken(adminId))) {
+          response.writeHead(403).end()
+          return
+        }
         admins.delete(adminId)
         for (const [cookie, session] of previews) if (session.admin === adminId) previews.delete(cookie)
         response.writeHead(204).end()
-      } else if (url.pathname === "/blank") return blank(editorOrigin)(request, response)
+      } else if (url.pathname === "/blank") return blank(request, response)
       else if (url.pathname === "/editor" && admins.has(adminId)) editorPage(url, response, adminId)
       else response.writeHead(url.pathname === "/empty" ? 200 : 404, { "content-type": "text/html" }).end("<!doctype html><title>Editor</title>")
     })
   }
 
   return {
+    /** The next `count` page requests of the preview get a 502 with no preview page. */
+    muteNext: (count: number) => { mute = count },
     handlers, log, reads, publication, previewOrigin, editorOrigin: editorOrigins[0]!,
     /** Page requests the preview answered, without the sign-in. */
     previewRequests: () => log.filter(entry => entry.site === "preview" && !entry.url.startsWith("/session") && !entry.url.startsWith("/favicon")),

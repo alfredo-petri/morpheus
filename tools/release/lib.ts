@@ -23,7 +23,7 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
   "examples/rendering.ts": "rendering example: #0001ff -> #0001ff",
   "examples/editor.ts": "editor example: published revision 1 with confirmation",
   "examples/design-mcp.ts": "design-mcp example: 18 tools, skill morpheus-design",
-  "examples/preview.ts": "preview example: 200 draft, 200 es, 403 preview.session-invalid",
+  "examples/preview.ts": "preview example: 200 draft, 200 es, 403 preview.session-invalid; other organization 403 preview.session-invalid with 0 reads",
 }
 
 /** Documented examples that need React (and react-dom/server); they run only in React consumers. */

@@ -19,6 +19,7 @@ interface Harness {
   readonly iframe: HTMLIFrameElement
   mount(options?: { timeoutMs?: number; colorScheme?: string | null }): void
   load(): void
+  logout(token?: string): Promise<number>
   edit(identity: Partial<DesignConfig["identity"]>): void
   update(): void
 }
@@ -26,6 +27,7 @@ interface PreviewWindow extends Window {
   readonly firstPaint: { background: string; duration: string }
   readonly applied: { theme: string; motion: string }[]
   readonly received: { origin: string; data: unknown }[]
+  readonly connection: { reportError(error: { code: string }): void }
   readonly connectError?: { name: string; code: string }
 }
 declare const harness: Harness
@@ -50,6 +52,21 @@ interface Opened {
   signIn(page?: Page, query?: string): Promise<void>
 }
 
+/** Submits a form from the document of `page`. */
+const submitForm = (page: Page, action: string, fields: Record<string, string> = {}) => page.evaluate(values => {
+  const form = document.createElement("form")
+  form.method = "post"
+  form.action = values.action
+  for (const [name, text] of Object.entries(values.fields)) {
+    const input = document.createElement("input")
+    input.name = name
+    input.value = text
+    form.append(input)
+  }
+  document.body.append(form)
+  form.submit()
+}, { action, fields })
+
 /** Runs one test against its own pair of origins. */
 async function withHost(browser: Browser, options: HostOptions & { context?: BrowserContextOptions }, run: (opened: Opened) => Promise<void>) {
   const { context: contextOptions, ...hostOptions } = options
@@ -59,7 +76,8 @@ async function withHost(browser: Browser, options: HostOptions & { context?: Bro
   try {
     const page = await context.newPage()
     const signIn = async (target: Page = page, query = "") => {
-      await target.goto(`${host.editorOrigin}/login${query}`)
+      await target.goto(`${host.editorOrigin}/blank`)
+      await submitForm(target, `${host.editorOrigin}/login${query}`)
       await target.waitForFunction(() => "harness" in window)
     }
     await run({ host, context, page, signIn })
@@ -210,19 +228,7 @@ test("a wrong CSRF token, a wrong Origin or an ended administrative session is r
     const post = async (from: string, token: string) => {
       const other = await context.newPage()
       await other.goto(from)
-      await other.evaluate(({ action, value }) => {
-        const form = document.createElement("form")
-        form.method = "post"
-        form.action = action
-        for (const [name, text] of Object.entries({ csrf: value, nonce: "n".repeat(24) })) {
-          const input = document.createElement("input")
-          input.name = name
-          input.value = text
-          form.append(input)
-        }
-        document.body.append(form)
-        form.submit()
-      }, { action: `${PREVIEW}/preview`, value: token })
+      await submitForm(other, `${PREVIEW}/preview`, { csrf: token, nonce: "n".repeat(24) })
       await other.waitForURL(`${PREVIEW}/preview`)
       const failure = await other.locator("#failure").textContent()
       await other.close()
@@ -234,7 +240,7 @@ test("a wrong CSRF token, a wrong Origin or an ended administrative session is r
     expect(await submit(page, { locale: "fr" })).toEqual({ ok: false, error: { code: "preview.locale-unavailable" } })
     expect(host.reads).toEqual([])
 
-    await page.evaluate(() => fetch("/logout", { method: "POST" }))
+    expect(await page.evaluate(() => harness.logout())).toBe(204)
     expect(await submit(page)).toEqual({ ok: false, error: { code: "preview.session-invalid" } })
     await page.evaluate(() => { harness.events.length = 0; harness.load() })
     await expect.poll(() => events(page)).toEqual([{ code: "preview.session-invalid" }])
@@ -251,11 +257,81 @@ for (const [policy, accepted] of [
       await open(page)
       host.reads.length = 0
       expect(await submit(page)).toEqual(accepted ? { ok: true } : { ok: false, error: { code: "preview.origin-rejected" } })
-      expect(host.previewRequests().at(-1)?.origin).toBe(accepted ? EDITOR : "null")
+      // Engines differ in how they hide it: `Origin: null` or no header at all.
+      expect(accepted ? [EDITOR] : ["null", undefined]).toContain(host.previewRequests().at(-1)?.origin)
       expect(host.reads).toEqual(accepted ? ["draft.read"] : [])
     })
   })
 }
+
+test("the preview session stays in its organization and administrative POSTs check Origin and CSRF (round 1 items 2 and 7)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, context, page, signIn }) => {
+    await signIn()
+    await open(page)
+    host.reads.length = 0
+    const other = await context.newPage()
+    await other.goto(`${PREVIEW}/other?morpheus_load=${"o".repeat(24)}`)
+    expect(await other.locator("#failure").textContent()).toBe("preview.session-invalid")
+    expect(host.reads).toEqual([])
+
+    // The preview is the same site: the browser attaches the administrative cookie to its forms.
+    for (const path of ["/logout", "/login"]) {
+      const attacker = await context.newPage()
+      await attacker.goto(`${PREVIEW}/blank`)
+      const answer = attacker.waitForResponse(`${EDITOR}${path}`)
+      await submitForm(attacker, `${EDITOR}${path}`)
+      expect((await answer).status(), path).toBe(403)
+      expect(host.log.at(-1)).toMatchObject({ site: "editor", method: "POST", url: path, origin: PREVIEW, cookie: expect.stringContaining("__Host-admin=") })
+      await attacker.close()
+    }
+    expect(await page.evaluate(() => harness.logout("x".repeat(43)))).toBe(403)
+    expect(await submit(page)).toEqual({ ok: true })
+    expect(await page.evaluate(() => harness.logout())).toBe(204)
+    expect(await submit(page)).toEqual({ ok: false, error: { code: "preview.session-invalid" } })
+  })
+})
+
+test("a mute answer leaves no trace in the next document, and Back after a runtime error is reported once (round 1 item 1)", async ({ browser }) => {
+  test.setTimeout(60_000)
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    const healthy = async (seconds: number) => {
+      await page.waitForTimeout(seconds * 1000)
+      const before = await frameOf(page).evaluate(() => (window as unknown as PreviewWindow).applied.length)
+      await page.evaluate(() => harness.update())
+      await expect.poll(() => frameOf(page).evaluate(() => (window as unknown as PreviewWindow).applied.length)).toBe(before + 1)
+      await frameOf(page).locator("#inside").focus()
+      await page.keyboard.press("Escape")
+      await expect.poll(() => events(page).then(list => list.at(-1))).toBe("focus")
+    }
+    host.muteNext(1)
+    await mount(page, { timeoutMs: 1500 })
+    await expect.poll(() => events(page)).toEqual([{ code: "preview.timeout", reason: { phase: "initial" } }])
+    await page.evaluate(() => { harness.events.length = 0; harness.load() })
+    await expect.poll(() => events(page)).toEqual(["ready"])
+    await healthy(5)
+    expect(await events(page)).toEqual(["ready", "focus"])
+
+    host.muteNext(1)
+    expect(await submit(page)).toEqual({ ok: false, error: { code: "preview.timeout" } })
+    await page.evaluate(() => { harness.events.length = 0 })
+    expect(await submit(page)).toEqual({ ok: true })
+    await healthy(5)
+    expect(await events(page)).toEqual(["ready", "focus"])
+
+    // Back from a page that reported an error to a first GET that no longer answers.
+    await page.evaluate(() => { harness.events.length = 0; harness.load() })
+    await expect.poll(() => events(page)).toEqual(["ready"])
+    expect(await submit(page)).toEqual({ ok: true })
+    await page.waitForTimeout(300)
+    await frameOf(page).evaluate(() => { (window as unknown as PreviewWindow).connection.reportError({ code: "preview.config-invalid" }) })
+    await expect.poll(() => events(page)).toHaveLength(3)
+    host.muteNext(1)
+    await page.evaluate(() => { harness.events.length = 0; window.history.back() })
+    await page.waitForTimeout(5000)
+    expect(await events(page)).toEqual([{ code: "preview.superseded", reason: { phase: "history" } }])
+  })
+})
 
 test("a locale changes only by POST and the next GET keeps it (C15, C17)", async ({ browser }) => {
   await withHost(browser, {}, async ({ page, signIn }) => {
@@ -284,7 +360,7 @@ test("before the session, one editor gets a typed error and several get no messa
         if (url.origin === PREVIEW && url.pathname === "/preview") policies.push(response.headers()["content-security-policy"] ?? "")
       })
       await signIn()
-      await page.evaluate(() => fetch("/logout", { method: "POST" }))
+      expect(await page.evaluate(() => harness.logout())).toBe(204)
       await mount(page, { timeoutMs: 3000 })
       const single = editorOrigins.length === 1
       const error = single ? { code: "preview.session-invalid" } : { code: "preview.timeout", reason: { phase: "initial" } }

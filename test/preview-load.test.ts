@@ -224,33 +224,36 @@ describe("locale persistence and sessions (C15, C17, round 19 item 5)", () => {
   /** Reference host: sessions of the preview linked to the administrative session that opened them. */
   function host() {
     const admin = new Set(["admin-1"])
-    const previews = new Map([["cookie-1", { admin: "admin-1", actor: "ana", sessionId: "preview-1" }]])
+    const surfaces = [previewSession.context, { organization: "acme", surface: "admin" }] as const
+    // One cookie may open several contexts, each with its own session: the context is stored, never copied from the route.
+    const open = (actor: string) => surfaces.map(stored => ({ admin: "admin-1", actor, sessionId: "preview-1", context: stored as DesignContext }))
+    const previews = new Map([["cookie-1", open("ana")]])
     const locales = new Map<string, string>()
     const key = (value: { organization: string; surface: string; actor: string; sessionId: string }) =>
       JSON.stringify([value.organization, value.surface, value.actor, value.sessionId])
     const harness = previewServer({
       verifySession: async ({ credential, expectedContext }) => {
-        const found = previews.get(String(credential))
+        const found = previews.get(String(credential))?.find(({ context: stored }) => stored.organization === expectedContext.organization && stored.surface === expectedContext.surface)
         if (!found || !admin.has(found.admin)) return { status: "expired" }
-        const session: VerifiedPreviewSession = { ...previewSession, actor: found.actor, sessionId: found.sessionId, context: expectedContext }
-        return { status: "valid", session: { ...session, locale: locales.get(key({ ...expectedContext, actor: found.actor, sessionId: found.sessionId })) ?? "en" } }
+        const session: VerifiedPreviewSession = { ...previewSession, actor: found.actor, sessionId: found.sessionId, context: found.context }
+        return { status: "valid", session: { ...session, locale: locales.get(key({ ...found.context, actor: found.actor, sessionId: found.sessionId })) ?? "en" } }
       },
       routes: [route(), route({ method: "POST" }), route({ path: "/admin", context: { organization: "acme", surface: "admin" } })],
     })
     const loads = loadDeps({ localeStore: { saveLocale: async ({ key: owner, locale }) => { locales.set(key(owner), locale) } } })
     const server = createPreviewServer(harness.deps)
-    return { admin, previews, locales, loads, server, calls: harness.calls }
+    return { admin, previews, open, locales, loads, server, calls: harness.calls }
   }
 
   it("persists an explicit locale under the whole session key and uses it in the next GET", async () => {
-    const { server, loads, locales, previews } = host()
+    const { server, loads, locales, previews, open } = host()
     const credential = "cookie-1"
     expect(await loadPreview(authorized(await server.authorize(post({ credential }, { locale: "es", config: profiles }))), loads.deps)).toMatchObject({ value: { locale: "es" } })
     expect([...locales]).toEqual([[JSON.stringify(["acme", "public", "ana", "preview-1"]), "es"]])
     expect(authorized(await server.authorize(get({ credential }))).locale).toBe("es")
     // Same session ID in another surface or with another actor: a different key.
     expect(authorized(await server.authorize(get({ credential, path: "/admin", rawUrl: get().rawUrl.replace("/preview", "/admin") }))).locale).toBe("en")
-    previews.set("cookie-2", { admin: "admin-1", actor: "bia", sessionId: "preview-1" })
+    previews.set("cookie-2", open("bia"))
     expect(authorized(await server.authorize(get({ credential: "cookie-2" }))).locale).toBe("en")
   })
 
