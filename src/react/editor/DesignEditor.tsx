@@ -47,6 +47,8 @@ type Snapshot = {
   readonly preferences: ResolvedEditorPreferences
 }
 
+type IdentityPatch = Partial<Identity> | ((identity: Identity) => Identity)
+
 type DialogState =
   | {
     readonly kind: "confirm"
@@ -231,7 +233,11 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const dialogOpenerRef = useRef<HTMLElement | null>(null)
   const lastFocusRef = useRef<HTMLElement | null>(null)
   const dialogStateRef = useRef<DialogState | null>(null)
-  const leaveResolverRef = useRef<((result: LeaveResult) => void) | null>(null)
+  const leaveResolversRef = useRef<Array<(result: LeaveResult) => void>>([])
+  const mountedRef = useRef(true)
+  const identityChainRef = useRef<Promise<boolean>>(Promise.resolve(true))
+  const hexPendingRef = useRef<{ readonly key: string; readonly promise: Promise<boolean> } | null>(null)
+  const lastSessionRef = useRef(session)
   const stateRef = useRef(state)
   const preferencesRef = useRef(preferences)
   const sessionRef = useRef(session)
@@ -284,6 +290,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const [coordinator] = useState(() => new PreviewCoordinator({
     initialBinding: binding,
     structuralSignature: () => structuralSignature(sessionRef.current.state().config),
+    localeSignature: () => sessionRef.current.preferences().locale,
     needsInitialSubmit: () => {
       const current = sessionRef.current.state()
       return current.config !== null && (current.dirty || current.origin === "empty")
@@ -319,6 +326,27 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     sync()
     return unsubscribe
   }, [session])
+
+  // A different session starts without revisions, comparison, dialogs or pending leaves of the previous one.
+  useBrowserLayoutEffect(() => {
+    if (lastSessionRef.current === session) return
+    lastSessionRef.current = session
+    setComparison(null)
+    setRevisions(null)
+    setRevisionsLoading(false)
+    revisionsLoadedRef.current = false
+    setError(null)
+    setStatusKey(null)
+    settleLeaveRequests({ status: "cancelled" })
+  }, [session])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      settleLeaveRequests({ status: "cancelled" })
+    }
+  }, [])
 
   // System motion preference is reported to the session from a layout effect (before paint) and from media changes.
   useBrowserLayoutEffect(() => {
@@ -387,10 +415,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }, [coordinator, state.resolution, effectivePreviewTheme, effectivePreviewMotion])
 
   const structural = structuralSignature(state.config)
-  // Structural changes (pattern, variants, choice controls) are coordinated serially through PreviewHost.
+  // Structural and locale changes are coordinated serially through PreviewHost.
   useEffect(() => {
     coordinator.sync()
-  }, [coordinator, structural])
+  }, [coordinator, structural, locale])
 
   // The editor content behind a modal dialog is inert and hidden from assistive technology.
   useBrowserLayoutEffect(() => {
@@ -505,7 +533,15 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     return () => window.removeEventListener("beforeunload", guard)
   }, [])
 
+  function settleLeaveRequests(result: LeaveResult): void {
+    const resolvers = leaveResolversRef.current
+    if (resolvers.length === 0) return
+    leaveResolversRef.current = []
+    for (const resolve of resolvers) resolve(result)
+  }
+
   function openDialog(next: DialogState): void {
+    if (next.kind !== "leave") settleLeaveRequests({ status: "cancelled" })
     if (dialogOpenerRef.current === null || !dialogOpenerRef.current.isConnected) {
       const active = typeof document !== "undefined" ? document.activeElement : null
       if (active instanceof HTMLElement && rootRef.current?.contains(active)) dialogOpenerRef.current = active
@@ -516,15 +552,17 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }
 
   async function runCommand(command: EditorCommand, input: unknown, envelope?: CommandEnvelope): Promise<ExecuteResult | null> {
+    const targetSession = sessionRef.current
     setError(null)
     setStatusKey(null)
     let result: ExecuteResult
     try {
-      result = await sessionRef.current.execute(command, input, envelope)
+      result = await targetSession.execute(command, input, envelope)
     } catch {
-      setError({ code: "editor.infrastructure-failed" })
+      if (sessionRef.current === targetSession) setError({ code: "editor.infrastructure-failed" })
       return null
     }
+    if (sessionRef.current !== targetSession) return result
     if (result.ok) {
       coordinator.sync()
       setStatusKey("result.ok")
@@ -556,16 +594,22 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }
 
   function requestLeaveFlow(request: LeaveRequest): Promise<LeaveResult> {
+    const targetSession = sessionRef.current
     return new Promise<LeaveResult>(resolve => {
-      void sessionRef.current.requestLeave(request).then(result => {
+      void targetSession.requestLeave(request).then(result => {
+        if (sessionRef.current !== targetSession || !mountedRef.current) {
+          resolve({ status: "cancelled" })
+          return
+        }
         if (result.status === "confirmation-required") {
-          leaveResolverRef.current = resolve
+          settleLeaveRequests({ status: "cancelled" })
+          leaveResolversRef.current.push(resolve)
           openDialog({ kind: "leave", request, token: result.confirmation, state: result.state })
           return
         }
         resolve(result)
       }).catch(() => {
-        setError({ code: "editor.infrastructure-failed" })
+        if (sessionRef.current === targetSession && mountedRef.current) setError({ code: "editor.infrastructure-failed" })
         resolve({ status: "expired", reason: { writeDelivered: false } })
       })
     })
@@ -579,15 +623,15 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     setDialog(null)
     if (action === "cancel") {
       if (current.kind === "leave") {
-        const resolver = leaveResolverRef.current
-        leaveResolverRef.current = null
+        const resolvers = leaveResolversRef.current
+        leaveResolversRef.current = []
         let result: LeaveResult = { status: "cancelled" }
         try {
           result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: "cancel" })
         } catch {
           result = { status: "cancelled" }
         }
-        resolver?.(result)
+        for (const resolve of resolvers) resolve(result)
       }
       return
     }
@@ -600,8 +644,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       return
     }
     if (current.kind === "leave") {
-      const resolver = leaveResolverRef.current
-      leaveResolverRef.current = null
+      const resolvers = leaveResolversRef.current
+      leaveResolversRef.current = []
       let result: LeaveResult
       try {
         result = await sessionRef.current.requestLeave({ intent: current.request.intent, decision: { confirmation: current.token } })
@@ -609,7 +653,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         result = { status: "expired", reason: { writeDelivered: false } }
       }
       if (result.status === "stale") setError({ code: "editor.confirmation-stale" })
-      resolver?.(result)
+      for (const resolve of resolvers) resolve(result)
     }
     void next
   }
@@ -636,32 +680,67 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     if (preferencesRef.current.lockedOptions.includes(key as never)) return
     try {
       const result = await sessionRef.current.updatePreferences({ [key]: value } as never)
-      if (result.ok) setStatusKey("result.ok")
-      else if (result.error.code === "editor.preferences-invalid") setError({ code: result.error.code, reason: result.error.reason })
+      if (result.ok) {
+        setStatusKey("result.ok")
+        coordinator.sync()
+      } else if (result.error.code === "editor.preferences-invalid") setError({ code: result.error.code, reason: result.error.reason })
       else setError({ code: result.error.code, reason: { writeDelivered: result.error.reason.writeDelivered } })
     } catch {
       setError({ code: "editor.infrastructure-failed" })
     }
   }
 
-  async function commitIdentity(patch: Partial<Identity>): Promise<boolean> {
-    const config = stateRef.current.config
-    if (!config) return false
-    const identity: Identity = { ...config.identity, ...patch }
-    const result = await runCommand("design.setIdentity", { identity })
-    return result !== null && result.ok
+  async function commitIdentity(patch: IdentityPatch): Promise<boolean> {
+    const targetSession = sessionRef.current
+    const run = identityChainRef.current.then(async () => {
+      if (sessionRef.current !== targetSession) return false
+      const config = targetSession.state().config
+      if (!config) return false
+      const current = config.identity
+      const identity: Identity = typeof patch === "function" ? patch(current) : { ...current, ...patch }
+      const result = await runCommand("design.setIdentity", { identity })
+      return sessionRef.current === targetSession && result !== null && result.ok
+    }).catch(() => false)
+    identityChainRef.current = run
+    return run
   }
 
   async function commitHex(): Promise<void> {
+    const targetSession = sessionRef.current
     const parsed = fromSrgbHex(hexDraft.trim())
     if (!parsed.ok) {
       setHexError(formatDesignError(parsed.errors[0]!, messages, locale))
       return
     }
-    setHexError(null)
-    const ok = await commitIdentity({ brand: parsed.value })
-    if (ok) setStatusKey("result.ok")
-    else if (stateRef.current.config) setHexDraft(toSrgbHex(stateRef.current.config.identity.brand))
+    const normalized = hexDraft.trim().toLowerCase()
+    const currentConfig = targetSession.state().config
+    if (!currentConfig) return
+    const currentHex = toSrgbHex(currentConfig.identity.brand)
+    if (normalized === currentHex.toLowerCase()) {
+      setHexError(null)
+      return
+    }
+    const pending = hexPendingRef.current
+    if (pending && pending.key === normalized) {
+      await pending.promise
+      return
+    }
+    const brand = parsed.value
+    const promise: Promise<boolean> = commitIdentity(identity => ({ ...identity, brand })).then(ok => {
+      if (sessionRef.current !== targetSession) return ok
+      if (ok) setStatusKey("result.ok")
+      const latest = targetSession.state().config
+      if (latest) setHexDraft(toSrgbHex(latest.identity.brand))
+      if (ok) setHexError(null)
+      return ok
+    })
+    const entry = { key: normalized, promise }
+    hexPendingRef.current = entry
+    try {
+      await promise
+    } finally {
+      if (hexPendingRef.current === entry) hexPendingRef.current = null
+    }
   }
 
   function validWidthDraftText(text: string, min: number, max: number): number | null {
@@ -753,7 +832,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   }
 
   async function handleCompare(): Promise<void> {
+    const targetSession = sessionRef.current
     const result = await runCommand("design.compare", { from: "head", to: "draft" })
+    if (sessionRef.current !== targetSession) return
     if (result?.ok && result.command === "design.compare") {
       setComparison(result.value)
     } else if (result && !result.ok) {
@@ -763,19 +844,23 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
 
   async function handleRevisions(): Promise<void> {
     if (revisionsLoading) return
+    const targetSession = sessionRef.current
     setRevisionsLoading(true)
     try {
       const limit = Number(revisionLimit)
       const before = revisionBefore.trim() === "" ? undefined : Number(revisionBefore)
       const result = await runCommand("design.revisions", { limit: Number.isFinite(limit) ? limit : 0, ...(before !== undefined && Number.isFinite(before) ? { before } : {}) })
+      if (sessionRef.current !== targetSession) return
       if (result?.ok && result.command === "design.revisions") {
         setRevisions(result.value.map(item => ({ number: item.number, publishedAt: item.publishedAt, actor: item.actor, restoredFrom: item.restoredFrom })))
       } else if (result && !result.ok) {
         setRevisions(null)
       }
     } finally {
-      revisionsLoadedRef.current = true
-      setRevisionsLoading(false)
+      if (sessionRef.current === targetSession) {
+        revisionsLoadedRef.current = true
+        setRevisionsLoading(false)
+      }
     }
   }
 
@@ -880,7 +965,11 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       ? labeledError("identity.incompatible", messages, locale, { pattern: activePatternId, max: bound.max })
       : undefined
   const fontOptions = (options?.fonts ?? (identity ? [{ id: identity.fonts, available: true }] : [])).map(font => ({ value: font.id, label: font.id }))
-  const patternOptions = Object.keys(state.config?.patterns ?? {}).map(pattern => ({
+  const patternIds = [...new Set([
+    ...(session.manifest?.patterns ?? []).map(pattern => pattern.id),
+    ...Object.keys(state.config?.patterns ?? {}),
+  ])]
+  const patternOptions = patternIds.map(pattern => ({
     value: pattern,
     label: patternLabel(messages, preferences.labels, pattern),
   }))
@@ -1116,7 +1205,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   unit=""
                   disabled={outOfLimit(identity.brand.l, limits.brand.l)}
                   reason={limitReason(identity.brand.l, limits.brand.l)}
-                  onCommit={value => commitIdentity({ brand: { ...identity.brand, l: value } })}
+                  onCommit={value => commitIdentity(current => ({ ...current, brand: { ...current.brand, l: value } }))}
                 />
                 <RangeControl
                   label={t("ui.brandChroma")}
@@ -1127,7 +1216,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   unit=""
                   disabled={outOfLimit(identity.brand.c, limits.brand.c)}
                   reason={limitReason(identity.brand.c, limits.brand.c)}
-                  onCommit={value => commitIdentity({ brand: { ...identity.brand, c: value } })}
+                  onCommit={value => commitIdentity(current => ({ ...current, brand: { ...current.brand, c: value } }))}
                 />
                 <RangeControl
                   label={t("ui.brandHue")}
@@ -1138,7 +1227,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   unit="°"
                   disabled={outOfLimit(identity.brand.h, limits.brand.h)}
                   reason={limitReason(identity.brand.h, limits.brand.h)}
-                  onCommit={value => commitIdentity({ brand: { ...identity.brand, h: value } })}
+                  onCommit={value => commitIdentity(current => ({ ...current, brand: { ...current.brand, h: value } }))}
                 />
               </fieldset>
             ) : null}
@@ -1155,7 +1244,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   label={t("ui.fonts")}
                   value={identity.fonts}
                   options={fontOptions}
-                  onValueChange={value => { void commitIdentity({ fonts: value }) }}
+                  onValueChange={value => {
+                    if (!fontOptions.some(option => option.value === value) || value === identity.fonts) return
+                    void commitIdentity({ fonts: value })
+                  }}
                 />
                 <RangeControl
                   label={t("ui.space")}
@@ -1166,7 +1258,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   unit="px"
                   disabled={outOfLimit(identity.space, limits.space)}
                   reason={limitReason(identity.space, limits.space)}
-                  onCommit={value => commitIdentity({ space: value })}
+                  onCommit={value => commitIdentity(current => ({ ...current, space: value }))}
                 />
                 <RangeControl
                   label={t("ui.radius")}
@@ -1177,7 +1269,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   unit="px"
                   disabled={outOfLimit(identity.radius, limits.radius)}
                   reason={limitReason(identity.radius, limits.radius)}
-                  onCommit={value => commitIdentity({ radius: value })}
+                  onCommit={value => commitIdentity(current => ({ ...current, radius: value }))}
                 />
                 <RangeControl
                   label={t("ui.motion")}
@@ -1188,7 +1280,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   unit="ms"
                   disabled={outOfLimit(identity.motion, limits.motion)}
                   reason={limitReason(identity.motion, limits.motion)}
-                  onCommit={value => commitIdentity({ motion: value })}
+                  onCommit={value => commitIdentity(current => ({ ...current, motion: value }))}
                 />
               </fieldset>
             ) : null}
@@ -1201,7 +1293,9 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                 value={state.config.activePattern}
                 options={patternOptions}
                 onValueChange={pattern => {
-                  const version = stateRef.current.config?.patterns[pattern]
+                  const config = stateRef.current.config
+                  const manifestVersion = sessionRef.current.manifest?.patterns.find(item => item.id === pattern)?.version
+                  const version = config?.patterns[pattern] ?? manifestVersion
                   if (version === undefined) return
                   void runCommand("design.setPattern", { pattern, version })
                 }}

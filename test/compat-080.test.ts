@@ -281,6 +281,22 @@ describeCompat("compatibility with the published 0.8.0 dist", () => {
     expect(value).toEqual(oldModules.core.referenceManifest)
   })
 
+  it("adds only manifest? and sections[*].type to the editor declarations (round 3 item 15)", () => {
+    const before = readFileSync(join(oldRoot, "./dist/editor/types.d.ts"), "utf8")
+    const now = readFileSync(join(root, "./dist/editor/types.d.ts"), "utf8")
+    const allowed = [
+      ["    /** Frozen manifest captured when the session was created; optional for older host proxies. */\n    readonly manifest?: DesignManifest;\n", 1],
+      ["            readonly type: string;\n", 1],
+      ["        readonly type: string;\n", 1],
+    ] as const
+    let stripped = now
+    for (const [text, count] of allowed) {
+      expect(stripped.split(text).length - 1, text).toBe(count)
+      stripped = stripped.replaceAll(text, "")
+    }
+    expect(stripped).toBe(before)
+  })
+
   it("ignores undefined keys in diffDesign (0.8.0 reported them)", () => {
     const before = { ...structuredClone(profiles), preferences: { ...profiles.preferences, editorial: { controls: { readingWidth: 72 }, sections: undefined } } }
     const oldResult = oldModules.core.diffDesign(before, profiles) as { ok: boolean; value?: readonly unknown[] }

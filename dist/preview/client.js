@@ -94,25 +94,32 @@ export function createPreviewHost(frame, binding, options) {
         clearSilence();
         if (!current)
             return;
-        const { nonce, answer, resolve, timer } = current;
+        const { nonce, answer, resolve, timer, abandoned } = current;
         window.clearTimeout(timer);
-        obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true);
+        if (!abandoned)
+            obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true);
         current = null;
         resolve?.(refusal(disposed ? "preview.disposed" : "preview.superseded"));
     }
     /** Starts the life of the next document. Call it right before the load or the submission. */
-    function begin(nonce, target, resolve) {
+    function begin(nonce, target, resolve, restorePath) {
         // Before the first document the iframe may still fire the load event of about:blank.
         const overlaps = !current?.loaded;
         retire();
         const next = {
-            nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, loaded: false,
+            nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, abandoned: false, loaded: false,
             timer: window.setTimeout(() => {
                 next.expired = true;
                 const { resolve: settle } = next;
                 next.resolve = undefined;
-                if (resolve)
+                if (resolve) {
+                    // The submission failed; abandon its document and restore the previous path so the next
+                    // structural edit posts to the document still announced by the caller.
+                    next.abandoned = true;
+                    if (restorePath !== undefined)
+                        path = restorePath;
                     settle?.(refusal("preview.timeout"));
+                }
                 else
                     report({ code: "preview.timeout", reason: { phase: "initial" } });
             }, timeoutMs),
@@ -161,6 +168,8 @@ export function createPreviewHost(frame, binding, options) {
         const { nonce } = message;
         const error = message.type === "morpheus:error" ? deepFreeze({ code: message.code, ...(message.reason ? { reason: message.reason } : {}) }) : null;
         if (current?.nonce === nonce) {
+            if (current.abandoned)
+                return;
             if (!current.answer) {
                 if (message.type !== "morpheus:focus-editor")
                     accept(current, error);
@@ -267,9 +276,10 @@ export function createPreviewHost(frame, binding, options) {
             return invalid("working-values");
         return new Promise(resolve => {
             const nonce = newNonce();
+            const previousPath = path;
             path = destination;
             watchFrame();
-            begin(nonce, target, resolve);
+            begin(nonce, target, resolve, previousPath);
             send(url.href, { [csrf.field]: csrf.token, nonce, ...values });
         });
     }

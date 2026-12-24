@@ -974,6 +974,36 @@ test("hostile pass C: delayed MCP mutation, Back before releasing response, targ
   })
 })
 
+test("switching language in the UI POSTs the locale without saving and works on draft and published (round 3 item 3)", async ({ browser }) => {
+  await withHost(browser, {}, async ({ host, page, signIn }) => {
+    await signIn()
+    await openEditor(page, host, "lang=en&theme=light")
+    const before = await host.publication.draft({ context: designContext, actor: "editor-7" })
+    const beforeConfig = await page.evaluate(() => window.__editorHarness!.proxy.state().config)
+    const posts = () => host.previewRequests().filter(request => request.method === "POST")
+    await page.getByRole("button", { name: "Editor settings", exact: true }).click()
+    await page.getByLabel("Language").selectOption("pt-BR")
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(1)
+    expect(posts()[0]!.url).toMatch(/^\/preview$/)
+    await expect.poll(() => editorRoot(page).getAttribute("lang")).toBe("pt-BR")
+    await expect(frameOf(page).locator("html")).toHaveAttribute("lang", "pt-BR")
+    expect(await page.evaluate(() => window.__editorHarness!.proxy.state().config)).toEqual(beforeConfig)
+    expect(await host.publication.draft({ context: designContext, actor: "editor-7" })).toEqual(before)
+    // Published target: changing the language POSTs only the locale and keeps the stored draft.
+    await page.getByRole("group", { name: /Preview target|Alvo da prévia/ }).getByLabel("Publicado").click()
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(2)
+    expect(posts()[1]!.url).toMatch(/^\/published$/)
+    await expect(frameOf(page).locator("html")).toHaveAttribute("lang", "pt-BR")
+    await page.getByLabel("Idioma").selectOption("en")
+    await expect.poll(() => posts().length, { timeout: 8000 }).toBe(3)
+    expect(posts()[2]!.url).toMatch(/^\/published$/)
+    await expect(frameOf(page).locator("html")).toHaveAttribute("lang", "en")
+    await expect(editorRoot(page)).toHaveAttribute("lang", "en")
+    expect(await page.evaluate(() => window.__editorHarness!.proxy.state().config)).toEqual(beforeConfig)
+    expect(await host.publication.draft({ context: designContext, actor: "editor-7" })).toEqual(before)
+  })
+})
+
 test("captures editor screenshots in both languages, themes and widths", async ({ browser }) => {
   const directory = process.env.MORPHEUS_CAPTURE_DIR
   test.skip(!directory, "set MORPHEUS_CAPTURE_DIR to capture screenshots")

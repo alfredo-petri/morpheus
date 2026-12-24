@@ -34,32 +34,38 @@ function deferred<T>() {
 interface FakeHost extends PreviewHost {
   readonly calls: {
     readonly navigate: { readonly path?: string }[]
-    readonly submit: number[]
+    readonly submit: { readonly path: string }[]
     readonly updates: PreviewUpdate[]
   }
   readonly pending: { readonly kind: "navigate" | "submit"; readonly path?: string; readonly deferred: ReturnType<typeof deferred<PreviewSubmitResult>> }[]
   readonly disposed: boolean[]
+  /** Path of the displayed/bound document; a navigate changes it only when accepted. */
+  path(): string
 }
 
-function fakeHost(): FakeHost {
-  const calls = { navigate: [] as { readonly path?: string }[], submit: [] as number[], updates: [] as PreviewUpdate[] }
+function fakeHost(initialPath = "/preview"): FakeHost {
+  const calls = { navigate: [] as { readonly path?: string }[], submit: [] as { readonly path: string }[], updates: [] as PreviewUpdate[] }
   const pending: FakeHost["pending"][number][] = []
   let disposeCount = 0
+  let displayedPath = initialPath
   const host: FakeHost = {
     calls, pending,
     get disposed() { return [disposeCount > 0] },
+    path: () => displayedPath,
     url: () => `${PREVIEW}/preview?morpheus_load=nonce`,
     update: update => { calls.updates.push(update) },
     navigate: target => {
       calls.navigate.push({ path: target.path })
       const d = deferred<PreviewSubmitResult>()
-      pending.push({ kind: "navigate", path: target.path, deferred: d })
+      const destination = target.path
+      void d.promise.then(result => { if (result.ok) displayedPath = destination })
+      pending.push({ kind: "navigate", path: destination, deferred: d })
       return d.promise
     },
     submitStructural: () => {
-      calls.submit.push(calls.submit.length + 1)
+      calls.submit.push({ path: displayedPath })
       const d = deferred<PreviewSubmitResult>()
-      pending.push({ kind: "submit", deferred: d })
+      pending.push({ kind: "submit", path: displayedPath, deferred: d })
       return d.promise
     },
     beginExternalLoad: () => undefined,
@@ -73,27 +79,31 @@ function setup(options: {
   readonly needsInitial?: boolean
   readonly preferPublished?: boolean
   readonly structural?: string
+  readonly locale?: string
 } = {}) {
   const route = options.route ?? binding
   let needsInitial = options.needsInitial ?? false
   let preferPublished = options.preferPublished ?? false
   let structural = options.structural ?? "s0"
+  let locale = options.locale ?? "en"
   let focused = 0
   const snapshots: unknown[] = []
   const coordinator = new PreviewCoordinator({
     initialBinding: route,
     structuralSignature: () => structural,
+    localeSignature: () => locale,
     needsInitialSubmit: () => needsInitial,
     preferPublishedOnReady: () => preferPublished,
     onFocusEditor: () => { focused++ },
   })
   coordinator.subscribe(() => { snapshots.push(coordinator.getSnapshot()) })
-  const host = fakeHost()
+  const host = fakeHost(route.initial.path)
   return {
     coordinator, host, snapshots,
     setNeedsInitial: (value: boolean) => { needsInitial = value },
     setPreferPublished: (value: boolean) => { preferPublished = value },
     setStructural: (value: string) => { structural = value },
+    setLocale: (value: string) => { locale = value },
     focusCount: () => focused,
     snapshot: () => coordinator.getSnapshot(),
   }
@@ -443,6 +453,63 @@ describe("preview coordinator transition table", () => {
         expect(ctx.coordinator.requestTarget("working")).toBe(false)
         expect(ctx.host.calls.navigate).toHaveLength(1)
         expect(ctx.host.calls.submit).toEqual([])
+      },
+    },
+    {
+      name: "navigating published + timeout: announced target returns to working, the host path stays working and the next edit submits the working draft path",
+      run: async () => {
+        const ctx = setup()
+        ctx.coordinator.attachHost(ctx.host, binding)
+        ctx.coordinator.hostReady(ctx.host)
+        ctx.coordinator.requestTarget("published")
+        expect(ctx.host.pending[0]).toMatchObject({ kind: "navigate", path: "/published" })
+        ctx.host.pending[0]!.deferred.resolve(refusal("preview.timeout"))
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", desiredMode: "working", desiredPath: "/preview", confirmedMode: "working", confirmedPath: "/preview", error: { code: "preview.timeout" } })
+        expect(ctx.host.path()).toBe("/preview")
+        // A late ready callback from the timed-out transition cannot move the confirmed target to published.
+        ctx.coordinator.hostReady(ctx.host)
+        expect(ctx.snapshot().confirmedMode).toBe("working")
+        ctx.setStructural("s1")
+        ctx.coordinator.sync()
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.calls.submit).toEqual([{ path: "/preview" }])
+        expect(ctx.host.pending[1]).toMatchObject({ kind: "submit", path: "/preview" })
+        ctx.host.pending[1]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "working", confirmedPath: "/preview" })
+      },
+    },
+    {
+      name: "locale change: submits with the new locale on the draft target and also on the published target, updating the signature without structural changes",
+      run: async () => {
+        const ctx = setup()
+        ctx.coordinator.attachHost(ctx.host, binding)
+        ctx.coordinator.hostReady(ctx.host)
+        ctx.setLocale("pt-BR")
+        ctx.coordinator.sync()
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.pending[0]).toMatchObject({ kind: "submit", path: "/preview" })
+        ctx.host.pending[0]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot().status).toBe("ready")
+        ctx.setLocale("pt-BR")
+        ctx.coordinator.sync()
+        expect(ctx.host.calls.submit).toHaveLength(1)
+        ctx.coordinator.requestTarget("published")
+        expect(ctx.host.pending[1]).toMatchObject({ kind: "navigate", path: "/published" })
+        ctx.host.pending[1]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "published", confirmedPath: "/published" })
+        ctx.setLocale("en")
+        ctx.coordinator.sync()
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.calls.submit).toEqual([{ path: "/preview" }, { path: "/published" }])
+        ctx.host.pending[2]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "published", confirmedPath: "/published" })
+        ctx.coordinator.sync()
+        expect(ctx.host.calls.submit).toHaveLength(2)
       },
     },
     {

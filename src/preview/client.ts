@@ -137,6 +137,8 @@ interface FrameDocument {
   /** First message; null while the document has not spoken. */
   answer: "ready" | PreviewErrorCode | null
   expired: boolean
+  /** A timed-out submission is abandoned: its late answer never binds the document. */
+  abandoned: boolean
   /** Its load event arrived, so another one belongs to a document nobody asked for. */
   loaded: boolean
   timer: number
@@ -198,26 +200,31 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
   function retire(): void {
     clearSilence()
     if (!current) return
-    const { nonce, answer, resolve, timer } = current
+    const { nonce, answer, resolve, timer, abandoned } = current
     window.clearTimeout(timer)
-    obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true)
+    if (!abandoned) obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true)
     current = null
     resolve?.(refusal(disposed ? "preview.disposed" : "preview.superseded"))
   }
 
   /** Starts the life of the next document. Call it right before the load or the submission. */
-  function begin(nonce: string, target: PreviewTarget, resolve?: (result: PreviewSubmitResult) => void): void {
+  function begin(nonce: string, target: PreviewTarget, resolve?: (result: PreviewSubmitResult) => void, restorePath?: string): void {
     // Before the first document the iframe may still fire the load event of about:blank.
     const overlaps = !current?.loaded
     retire()
     const next: FrameDocument = {
-      nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, loaded: false,
+      nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, abandoned: false, loaded: false,
       timer: window.setTimeout(() => {
         next.expired = true
         const { resolve: settle } = next
         next.resolve = undefined
-        if (resolve) settle?.(refusal("preview.timeout"))
-        else report({ code: "preview.timeout", reason: { phase: "initial" } })
+        if (resolve) {
+          // The submission failed; abandon its document and restore the previous path so the next
+          // structural edit posts to the document still announced by the caller.
+          next.abandoned = true
+          if (restorePath !== undefined) path = restorePath
+          settle?.(refusal("preview.timeout"))
+        } else report({ code: "preview.timeout", reason: { phase: "initial" } })
       }, timeoutMs),
     }
     current = next
@@ -260,6 +267,7 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
     const { nonce } = message
     const error = message.type === "morpheus:error" ? deepFreeze<PreviewError>({ code: message.code, ...(message.reason ? { reason: message.reason } : {}) }) : null
     if (current?.nonce === nonce) {
+      if (current.abandoned) return
       if (!current.answer) {
         if (message.type !== "morpheus:focus-editor") accept(current, error)
       } else if (message.type === "morpheus:focus-editor") notify(() => callbacks.onFocusEditor?.())
@@ -354,9 +362,10 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
     if (!values) return invalid("working-values")
     return new Promise(resolve => {
       const nonce = newNonce()
+      const previousPath = path
       path = destination
       watchFrame()
-      begin(nonce, target, resolve)
+      begin(nonce, target, resolve, previousPath)
       send(url.href, { [csrf.field]: csrf.token, nonce, ...values })
     })
   }

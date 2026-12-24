@@ -3,7 +3,7 @@ import { Fragment, StrictMode, Suspense, createElement, startTransition } from "
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DesignConfig } from "@alfredo-petri/morpheus/core"
-import { referenceManifest } from "@alfredo-petri/morpheus/core"
+import { fromSrgbHex, referenceManifest } from "@alfredo-petri/morpheus/core"
 import {
   createDesignPublication, createInMemoryDesignRepository, type DesignRepository, type PublicationPolicy,
 } from "@alfredo-petri/morpheus/publication"
@@ -330,7 +330,30 @@ describe("DesignEditor controls and single owner state (C14, C17)", () => {
     expect(view.container.textContent).toContain("Guardar ES")
     expect(view.container.textContent).toContain("Patrón ES")
     // The fallback catalog completes missing keys with the base language, not blanks.
+    expect(view.container.textContent).toContain("Undo")
+    expect(view.container.textContent).not.toContain("Desfazer")
+  })
+
+  it("completes a missing key in a partial es catalog from the host base language (round 3 item 13)", async () => {
+    const { session } = await makeSession({
+      config: profiles,
+      preferences: {
+        host: { locale: "pt-BR" },
+        catalogs: { es: { "editor.save": "Guardar ES", "ui.pattern": "Patrón ES" } },
+      },
+    })
+    const view = render(createElement(DesignEditor, { session, preview: binding }))
+    await waitFor(() => expect(view.container.textContent).toContain("Gravar"))
+    await act(async () => {
+      const result = await session.updatePreferences({ locale: "es" })
+      expect(result.ok).toBe(true)
+    })
+    await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("es"))
+    expect(view.container.textContent).toContain("Guardar ES")
     expect(view.container.textContent).toContain("Patrón ES")
+    // Missing key in es falls back to the host base pt-BR, not to English or a blank.
+    expect(view.container.textContent).toContain("Desfazer")
+    expect(view.container.textContent).not.toContain("Undo")
   })
 
   it("keeps the displayed options and shows the typed error when a command is denied", async () => {
@@ -513,7 +536,7 @@ describe("derived control limits and value labels (round 1 items 5, 6 and 13)", 
     expect(chroma.getAttribute("max")).toBe("0.5")
     expect(chroma.getAttribute("min")).toBe("0")
     expect((screen.getByLabelText("Color lightness") as HTMLInputElement).getAttribute("max")).toBe("1")
-    expect((screen.getByLabelText("Color hue") as HTMLInputElement).getAttribute("max")).toBe("359")
+    expect((screen.getByLabelText("Color hue") as HTMLInputElement).getAttribute("max")).toBe("359.5")
     const space = screen.getByLabelText("Spacing") as HTMLInputElement
     expect(space.getAttribute("min")).toBe("2")
     expect(space.getAttribute("max")).toBe("16")
@@ -1084,7 +1107,7 @@ describe("DesignEditor preview integration and theme signals (C14, C17)", () => 
       await waitFor(() => expect(view.container.querySelector("iframe")).toBeTruthy())
       const iframe = view.container.querySelector("iframe")!
       await fireReady(iframe)
-      fireEvent.click(screen.getByRole("radio", { name: "Published" }))
+      fireEvent.click(screen.getByRole("radio", { name: /Published|Publicado/ }))
       await waitFor(() => expect(forms.submissions).toHaveLength(1))
       expect(forms.submissions[0]!.action).toBe(`${PREVIEW}/published`)
       // Structural edit while the navigation POST is pending must wait, never submit concurrently.
@@ -1093,7 +1116,7 @@ describe("DesignEditor preview integration and theme signals (C14, C17)", () => 
       await act(async () => { await Promise.resolve() })
       expect(forms.submissions).toHaveLength(1)
       await fireReady(iframe, forms.submissions[0]!.fields.nonce)
-      await waitFor(() => expect((screen.getByRole("radio", { name: "Published" }) as HTMLInputElement).checked).toBe(true))
+      await waitFor(() => expect((screen.getByRole("radio", { name: /Published|Publicado/ }) as HTMLInputElement).checked).toBe(true))
       expect(forms.submissions).toHaveLength(1)
       expect(screen.queryByRole("alert")).toBeNull()
       // Returning to Working navigates with the edited draft and settles aligned.
@@ -1122,7 +1145,7 @@ describe("DesignEditor preview integration and theme signals (C14, C17)", () => 
       const iframe = view.container.querySelector("iframe")!
       await fireReady(iframe)
       const sourceBefore = iframe.getAttribute("src")!
-      fireEvent.click(screen.getByRole("radio", { name: "Published" }))
+      fireEvent.click(screen.getByRole("radio", { name: /Published|Publicado/ }))
       await waitFor(() => expect(forms.submissions).toHaveLength(1))
       const changed: EditorPreviewBinding = { ...binding, csrf: { field: "csrf_token", token: binding.csrf.token } }
       view.rerender(createElement(DesignEditor, { session, preview: changed }))
@@ -1402,6 +1425,292 @@ describe("DesignEditor appearance improvements (D-062)", () => {
   })
 })
 
+describe("DesignEditor round 3 findings", () => {
+  it("commits brand hex once for Enter and blur and skips unchanged or equal hex (item 1)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    const input = screen.getByLabelText("Brand color code") as HTMLInputElement
+    const edited = await session.execute("design.setIdentity", { identity: { ...profiles.identity, brand: { ...profiles.identity.brand, l: 0.5 } } })
+    expect(edited.ok).toBe(true)
+    const undo = await session.execute("design.undo", {})
+    expect(undo.ok).toBe(true)
+    const before = session.state()
+    expect(before.canRedo).toBe(true)
+    expect(input.value).toMatch(/^#[0-9a-f]{6}$/)
+    const execute = vi.spyOn(session, "execute")
+    fireEvent.blur(input)
+    fireEvent.keyDown(input, { key: "Enter" })
+    await act(async () => { await Promise.resolve() })
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toEqual([])
+    expect(session.state()).toBe(before)
+    // Enter followed by blur before the response settles emits one command.
+    execute.mockClear()
+    fireEvent.change(input, { target: { value: "#1a73e8" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    fireEvent.blur(input)
+    await waitFor(() => expect(session.state().config?.identity.brand.h).not.toBe(profiles.identity.brand.h))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(1)
+    expect(input.value).toBe("#1a73e8")
+  })
+
+  it("preserves sequential identity edits with delayed responses (item 2)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const original = session.execute.bind(session)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    const execute = vi.spyOn(session, "execute").mockImplementation(async (command, input, envelope) => {
+      if (command === "design.setIdentity" && !held) {
+        held = true
+        await gate
+      }
+      return original(command, input, envelope)
+    })
+    const view = await renderEditor(session)
+    const hex = screen.getByLabelText("Brand color code") as HTMLInputElement
+    fireEvent.change(hex, { target: { value: "#1a73e8" } })
+    fireEvent.keyDown(hex, { key: "Enter" })
+    await waitFor(() => expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(1))
+    fireEvent.keyDown(screen.getByLabelText("Corner rounding") as HTMLInputElement, { key: "ArrowRight" })
+    fireEvent.keyDown(screen.getByLabelText("Color lightness") as HTMLInputElement, { key: "ArrowRight" })
+    fireEvent.keyDown(screen.getByLabelText("Spacing") as HTMLInputElement, { key: "ArrowRight" })
+    release()
+    await waitFor(() => {
+      const identity = session.state().config?.identity
+      expect(identity?.radius).toBe(7)
+      expect(identity?.space).toBe(5)
+    })
+    const parsed = fromSrgbHex("#1a73e8")
+    if (!parsed.ok) throw new Error("fixture hex must parse")
+    const identity = session.state().config!.identity
+    expect(identity.brand.h).toBeCloseTo(parsed.value.h, 5)
+    expect(identity.brand.c).toBeCloseTo(parsed.value.c, 5)
+    expect(identity.brand.l).toBeCloseTo(0.551, 5)
+  })
+
+  it("switches locale from the UI through a preview POST in draft and published without saving (item 3)", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const frames = installIframeWindows()
+    const forms = spyForms()
+    try {
+      const { session } = await makeSession({ config: profiles, savedDraft: true })
+      const before = session.state()
+      const view = await renderEditor(session)
+      const iframe = view.container.querySelector("iframe")!
+      await fireReady(iframe)
+      expect(forms.submissions).toHaveLength(0)
+      fireEvent.change(screen.getByLabelText("Language") as HTMLSelectElement, { target: { value: "pt-BR" } })
+      await waitFor(() => expect(forms.submissions).toHaveLength(1))
+      expect(forms.submissions[0]!.action).toBe(`${PREVIEW}/preview`)
+      expect(forms.submissions[0]!.fields.locale).toBe("pt-BR")
+      expect(forms.submissions[0]!.fields.config).toContain('"activePattern":"editorial"')
+      await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("pt-BR"))
+      await fireReady(iframe, forms.submissions[0]!.fields.nonce)
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      expect(session.state().draft).toEqual(before.draft)
+      expect(session.state().config).toEqual(before.config)
+      expect(session.state().dirty).toBe(before.dirty)
+      // Published target: the path changes, then a locale change only POSTs locale without config.
+      fireEvent.click(screen.getByRole("radio", { name: /Published|Publicado/ }))
+      await waitFor(() => expect(forms.submissions).toHaveLength(2))
+      expect(forms.submissions[1]!.action).toBe(`${PREVIEW}/published`)
+      await fireReady(iframe, forms.submissions[1]!.fields.nonce)
+      await waitFor(() => expect((screen.getByRole("radio", { name: /Published|Publicado/ }) as HTMLInputElement).checked).toBe(true))
+      await act(async () => { await Promise.resolve() })
+      expect(forms.submissions).toHaveLength(2)
+      fireEvent.change(screen.getByLabelText("Idioma") as HTMLSelectElement, { target: { value: "en" } })
+      await waitFor(() => expect(forms.submissions).toHaveLength(3))
+      expect(forms.submissions[2]!.action).toBe(`${PREVIEW}/published`)
+      expect(forms.submissions[2]!.fields.locale).toBe("en")
+      expect(forms.submissions[2]!.fields).not.toHaveProperty("config")
+      await waitFor(() => expect(view.container.firstElementChild?.getAttribute("lang")).toBe("en"))
+      expect(session.state().draft).toEqual(before.draft)
+      expect(session.state().config).toEqual(before.config)
+      expect(session.state().dirty).toBe(before.dirty)
+    } finally {
+      forms.restore()
+      frames.restore()
+    }
+  })
+
+  it("clears revisions and comparison when the session prop changes, ignores late A responses and reopens revisions from B (item 4)", async () => {
+    const { session: sessionA } = await makeSession({ config: profiles, savedDraft: true, published: true, sessionId: "tab-a" })
+    const { session: sessionB } = await makeSession({ config: profiles, savedDraft: true, published: true, sessionId: "tab-b" })
+    const originalA = sessionA.execute.bind(sessionA)
+    let releaseRevisions!: () => void
+    const pending = new Promise<void>(resolve => { releaseRevisions = resolve })
+    const executeA = vi.spyOn(sessionA, "execute").mockImplementation(async (command, input, envelope) => {
+      if (command === "design.revisions") {
+        await pending
+        return { ok: true, command: "design.revisions", value: [{ number: 99, publishedAt: "2026-12-23T12:00:00.000Z", actor: "ana", restoredFrom: null }] } as never
+      }
+      if (command === "design.compare") {
+        return { ok: true, command: "design.compare", value: [{ path: ["identity", "brand", "l"], kind: "changed", effective: true }] } as never
+      }
+      return originalA(command, input, envelope)
+    })
+    const view = await renderEditor(sessionA)
+    fireEvent.click(screen.getByRole("button", { name: "Revision history" }))
+    await waitFor(() => expect(executeA.mock.calls.some(call => call[0] === "design.revisions")).toBe(true))
+    fireEvent.click(button(view.container, "Compare"))
+    await waitFor(() => expect(view.container.textContent).toContain("identity.brand.l"))
+    const executeB = vi.spyOn(sessionB, "execute")
+    view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+    await waitFor(() => expect(view.container.textContent).not.toContain("identity.brand.l"))
+    await act(async () => { releaseRevisions(); await Promise.resolve(); await Promise.resolve() })
+    expect(view.container.textContent).not.toContain("#99")
+    const toggle = screen.getByRole("button", { name: "Revision history" })
+    fireEvent.click(toggle)
+    fireEvent.click(toggle)
+    await waitFor(() => expect(executeB.mock.calls.some(call => call[0] === "design.revisions")).toBe(true))
+    await waitFor(() => expect(view.container.querySelector(".me-revision-list")?.textContent).toContain("#1"))
+    expect(view.container.textContent).not.toContain("#99")
+  })
+
+  it("adds five delayed keyboard steps in RangeControl and ignores stale responses (item 6)", async () => {
+    const calls: number[] = []
+    const resolvers: Array<(ok: boolean) => void> = []
+    const view = render(createElement(RangeControl, {
+      label: "Width", value: 70, min: 0, max: 100, step: 1, unit: "px",
+      onCommit: value => {
+        calls.push(value)
+        return new Promise<boolean>(resolve => { resolvers.push(resolve) })
+      },
+    }))
+    const input = view.getByLabelText("Width") as HTMLInputElement
+    input.focus()
+    act(() => {
+      for (let index = 0; index < 5; index++) fireEvent.keyDown(input, { key: "ArrowRight" })
+    })
+    expect(calls).toEqual([71, 72, 73, 74, 75])
+    expect(input.value).toBe("75")
+    await act(async () => { resolvers[0]!(false); await Promise.resolve() })
+    expect(input.value).toBe("75")
+    await act(async () => {
+      for (const resolve of resolvers.slice(1)) resolve(true)
+      await Promise.resolve()
+    })
+    expect(input.value).toBe("75")
+  })
+
+  it("resolves every requestLeave on a second request, another dialog and unmount (item 7)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    let leave!: (request: Parameters<DesignEditorChromeApi["requestLeave"]>[0]) => ReturnType<DesignEditorChromeApi["requestLeave"]>
+    const view = await renderEditor(session, { chrome: api => { leave = api.requestLeave; return null } })
+    fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
+    await waitFor(() => expect(session.state().dirty).toBe(true))
+    // Second request supersedes the first dialog without leaving its Promise pending.
+    const sessionLeave = vi.spyOn(session, "requestLeave")
+    let first: Awaited<ReturnType<DesignEditorChromeApi["requestLeave"]>> | null = null
+    void leave({ intent: "navigate" }).then(result => { first = result })
+    await screen.findByRole("dialog")
+    const second = leave({ intent: "navigate" })
+    await waitFor(() => expect(sessionLeave.mock.calls.filter(call => call[0].decision === undefined)).toHaveLength(2))
+    fireEvent.click(within(await screen.findByRole("dialog")).getByText("Confirm"))
+    await waitFor(() => expect(first).toEqual({ status: "cancelled" }))
+    expect(await second).toEqual({ status: "allowed" })
+    view.unmount()
+  })
+
+  it("resolves pending leave when another dialog replaces it (item 7)", async () => {
+    const { session } = await makeSession({
+      config: profiles, savedDraft: true, tools: { sensitive: { publish: true } },
+      preferences: { host: { leaveWithUnsaved: "always-confirm" } },
+    })
+    let leave!: (request: Parameters<DesignEditorChromeApi["requestLeave"]>[0]) => ReturnType<DesignEditorChromeApi["requestLeave"]>
+    const view = await renderEditor(session, { chrome: api => { leave = api.requestLeave; return null } })
+    let result: Awaited<ReturnType<DesignEditorChromeApi["requestLeave"]>> | null = null
+    void leave({ intent: "navigate" }).then(value => { result = value })
+    await screen.findByRole("dialog")
+    fireEvent.click(button(view.container, "Publish"))
+    await waitFor(() => expect(result).toEqual({ status: "cancelled" }))
+    await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("Confirm this action"))
+  })
+
+  it("resolves pending leave when the editor unmounts (item 7)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    let leave!: (request: Parameters<DesignEditorChromeApi["requestLeave"]>[0]) => ReturnType<DesignEditorChromeApi["requestLeave"]>
+    const view = await renderEditor(session, { chrome: api => { leave = api.requestLeave; return null } })
+    fireEvent.click(within(fieldsetByLegend("Motion")).getByLabelText("None"))
+    await waitFor(() => expect(session.state().dirty).toBe(true))
+    let result: Awaited<ReturnType<DesignEditorChromeApi["requestLeave"]>> | null = null
+    void leave({ intent: "navigate" }).then(value => { result = value })
+    await screen.findByRole("dialog")
+    view.unmount()
+    await waitFor(() => expect(result).toEqual({ status: "cancelled" }))
+  })
+
+  it("allows editing hue 359.5 below the exclusive 360 bound (item 9)", async () => {
+    const config = { ...profiles, identity: { ...profiles.identity, brand: { l: 0.55, c: 0.15, h: 359.5 } } }
+    const { session } = await makeSession({ config })
+    await renderEditor(session)
+    const hue = screen.getByLabelText("Color hue") as HTMLInputElement
+    expect(hue.getAttribute("max")).toBe("359.5")
+    expect(hue.value).toBe("359.5")
+    expect(hue.getAttribute("aria-disabled")).toBeNull()
+    fireEvent.keyDown(hue, { key: "ArrowLeft" })
+    await waitFor(() => expect(session.state().config?.identity.brand.h).toBeCloseTo(359, 6))
+    // End reaches the exclusive upper limit represented by the 0.5 step grid.
+    fireEvent.keyDown(hue, { key: "End" })
+    await waitFor(() => expect(session.state().config?.identity.brand.h).toBeCloseTo(359.5, 6))
+  })
+
+  it("activates a Hybrid registered in the manifest and absent from config.patterns (item 10)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session)
+    const select = selectWithOption(view.container, "Hybrid")
+    expect([...select.options].map(option => option.value)).toContain("hybrid")
+    fireEvent.change(select, { target: { value: "hybrid" } })
+    await waitFor(() => expect(session.state().config?.activePattern).toBe("hybrid"))
+    expect(session.state().config?.patterns).toMatchObject({ editorial: "1.0.0", product: "1.0.0", hybrid: "1.0.0" })
+  })
+
+  it("shows localized preview error messages instead of the config-invalid fallback (item 12)", async () => {
+    const media = mediaStub({ [REDUCED]: false, [DARK]: false })
+    restoreMedia = media.restore
+    const { session: enSession } = await makeSession({ config: profiles })
+    const enView = render(createElement(DesignEditor, { session: enSession, preview: binding }))
+    await waitFor(() => expect(enView.container.querySelector("iframe")).toBeTruthy())
+    await firePreviewError(enView.container.querySelector("iframe")!, "preview.locale-unavailable")
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("language"))
+    expect(screen.getByRole("alert").textContent).not.toContain("configuration is invalid")
+    cleanup()
+    const { session: ptSession } = await makeSession({ config: profiles, preferences: { host: { locale: "pt-BR" } } })
+    const ptView = render(createElement(DesignEditor, { session: ptSession, preview: binding }))
+    await waitFor(() => expect(ptView.container.querySelector("iframe")).toBeTruthy())
+    await firePreviewError(ptView.container.querySelector("iframe")!, "preview.locale-unavailable")
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("idioma"))
+    expect(screen.getByRole("alert").textContent).not.toContain("configuração é inválida")
+  })
+
+  it("ignores unknown values from a custom font slot (item 14)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const view = await renderEditor(session, {
+      components: {
+        select: props => (
+          <div data-slot="select">
+            <span>{props.label}</span>
+            <button type="button" onClick={() => props.onValueChange?.("unknown-value")}>unknown</button>
+            {(props.options ?? []).map(option => (
+              <button key={option.value} type="button" onClick={() => props.onValueChange?.(option.value)}>{option.label}</button>
+            ))}
+          </div>
+        ),
+        button: props => <button type="button" onClick={props.onAction}>{props.label}</button>,
+      },
+    })
+    await waitFor(() => expect(view.container.querySelector('[data-slot="select"]')).toBeTruthy())
+    const execute = vi.spyOn(session, "execute")
+    const fonts = [...view.container.querySelectorAll<HTMLElement>('[data-slot="select"]')].find(element => element.textContent?.includes("Fonts"))!
+    fireEvent.click(within(fonts).getByText("unknown"))
+    await act(async () => { await Promise.resolve() })
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toEqual([])
+    expect(session.state().config?.identity.fonts).toBe("serif-sans")
+  })
+})
+
 describe("preview target path rule (round 19 item 4)", () => {
   it("stays on the current path when it matches, then follows previewPaths order, and reports no target", () => {
     const many: EditorPreviewBinding = {
@@ -1459,7 +1768,7 @@ describe("preview target path rule (round 19 item 4)", () => {
     const { session } = await makeSession({ config: profiles })
     await renderEditor(session, { preview: getOnly })
     expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true)
-    fireEvent.click(screen.getByRole("radio", { name: "Published" }))
+    fireEvent.click(screen.getByRole("radio", { name: /Published|Publicado/ }))
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No route for this preview target"))
     expect((screen.getByRole("radio", { name: "Working" }) as HTMLInputElement).checked).toBe(true)
     expect((screen.getByRole("radio", { name: "Published" }) as HTMLInputElement).checked).toBe(false)

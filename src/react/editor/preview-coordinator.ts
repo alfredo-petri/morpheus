@@ -27,6 +27,8 @@ export interface PreviewCoordinatorSnapshot {
 export interface PreviewCoordinatorEnvironment {
   /** Structural signature of the current working configuration. */
   readonly structuralSignature: () => string
+  /** Signature of the current working locale (a locale change POSTs even on a published target). */
+  readonly localeSignature: () => string
   /** True when the initial draft document must be synchronised automatically (empty or dirty session). */
   readonly needsInitialSubmit: () => boolean
   /** True when the user preference asks to navigate to the published target after the first ready. */
@@ -44,6 +46,7 @@ interface Operation {
   readonly reason: OperationReason
   readonly target: PreviewSyncTarget
   readonly signature: string
+  readonly localeSignature: string
   reportedError: PreviewError | null
 }
 
@@ -91,6 +94,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
   private desired: PreviewSyncTarget
   private confirmed: PreviewSyncTarget | null = null
   private confirmedSignature: string | null = null
+  private confirmedLocale = ""
   private error: PreviewError | null = null
   private pendingResync = false
   private initialErrorHandled = false
@@ -100,12 +104,14 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
   constructor(options: {
     readonly initialBinding: EditorPreviewBinding | null
     readonly structuralSignature: () => string
+    readonly localeSignature?: () => string
     readonly needsInitialSubmit: () => boolean
     readonly preferPublishedOnReady: () => boolean
     readonly onFocusEditor: () => void
   }) {
     this.environment = {
       structuralSignature: options.structuralSignature,
+      localeSignature: options.localeSignature ?? (() => ""),
       needsInitialSubmit: options.needsInitialSubmit,
       preferPublishedOnReady: options.preferPublishedOnReady,
       onFocusEditor: options.onFocusEditor,
@@ -160,6 +166,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
     this.desired = initialTarget(binding)
     this.confirmed = null
     this.confirmedSignature = null
+    this.confirmedLocale = ""
     this.error = null
     this.pendingResync = false
     this.initialErrorHandled = false
@@ -178,6 +185,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
     this.status = "closed"
     this.confirmed = null
     this.confirmedSignature = null
+    this.confirmedLocale = ""
     this.error = null
     this.pendingResync = false
     this.notify()
@@ -201,6 +209,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
       if (!binding) return
       const initial = targetOf(binding, binding.initial.path, binding.initial.target)
       this.confirmed = initial
+      this.confirmedLocale = this.environment.localeSignature()
       this.error = null
       this.status = "ready"
       const canSync = initial.target.kind === "draft"
@@ -250,6 +259,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
       const binding = this.binding
       const initial = targetOf(binding, binding.initial.path, binding.initial.target)
       this.confirmed = initial
+      this.confirmedLocale = this.environment.localeSignature()
       const canSubmit = initial.target.kind === "draft"
         && binding.routeTargets[`POST ${initial.path}`]?.kind === "draft"
         && this.environment.needsInitialSubmit()
@@ -269,6 +279,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
     if (this.status === "loading" && this.confirmed === null && this.binding) {
       const initial = targetOf(this.binding, this.binding.initial.path, this.binding.initial.target)
       this.confirmed = initial
+      this.confirmedLocale = this.environment.localeSignature()
       this.desired = initial
       this.confirmedSignature = null
     }
@@ -327,12 +338,17 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
       return
     }
     this.desired = desired
-    if (confirmed.target.kind === "draft" && this.binding.routeTargets[`POST ${confirmed.path}`]?.kind === "draft") {
+    const locale = this.environment.localeSignature()
+    const postTarget = this.binding.routeTargets[`POST ${confirmed.path}`]
+    if (confirmed.target.kind === "draft" && postTarget?.kind === "draft") {
       const signature = this.environment.structuralSignature()
-      if (signature !== this.confirmedSignature) {
+      if (signature !== this.confirmedSignature || locale !== this.confirmedLocale) {
         this.startOperation("submit", confirmed, "sync")
         return
       }
+    } else if (confirmed.target.kind === "published" && postTarget?.kind === "published" && locale !== this.confirmedLocale) {
+      this.startOperation("submit", confirmed, "sync")
+      return
     }
   }
 
@@ -365,6 +381,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
       reason,
       target,
       signature: this.environment.structuralSignature(),
+      localeSignature: this.environment.localeSignature(),
       reportedError: null,
     }
     this.active = operation
@@ -391,8 +408,14 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
       this.failOperation(operation, result.error)
       return
     }
-    if (operation.kind === "navigate") this.confirmed = operation.target
-    this.confirmedSignature = operation.signature
+    if (operation.kind === "navigate") {
+      this.confirmed = operation.target
+      this.confirmedSignature = operation.signature
+    } else if (operation.target.target.kind === "draft") {
+      // A draft submission rendered the working configuration; a published submission only changed locale.
+      this.confirmedSignature = operation.signature
+    }
+    this.confirmedLocale = operation.localeSignature
     this.error = null
     this.status = "ready"
     this.notify()

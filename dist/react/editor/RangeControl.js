@@ -28,6 +28,8 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     const pendingRef = useRef(value);
     const committedRef = useRef(value);
     const commitRef = useRef(onCommit);
+    const requestRef = useRef(0);
+    const inFlightRef = useRef(0);
     // Refs used by DOM event handlers follow the last committed render, never a discarded one.
     useBrowserLayoutEffect(() => {
         displayRef.current = display;
@@ -35,33 +37,44 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     });
     useEffect(() => {
         valueRef.current = value;
+        // Intermediate session updates while optimistic commands are in flight never pull the thumb back.
+        if (inFlightRef.current !== 0)
+            return;
         committedRef.current = value;
         pendingRef.current = value;
+        displayRef.current = value;
         setDisplay(value);
     }, [value]);
     const commit = (next) => {
         if (disabled) {
-            setDisplay(valueRef.current);
-            pendingRef.current = valueRef.current;
-            return;
-        }
-        const bounded = normalize(next, min, max, step);
-        pendingRef.current = bounded;
-        committedRef.current = bounded;
-        setDisplay(bounded);
-        Promise.resolve(commitRef.current(bounded)).then(ok => {
-            if (!ok) {
-                const current = valueRef.current;
-                setDisplay(current);
-                pendingRef.current = current;
-                committedRef.current = current;
-            }
-        }).catch(() => {
             const current = valueRef.current;
+            displayRef.current = current;
             setDisplay(current);
             pendingRef.current = current;
             committedRef.current = current;
-        });
+            return;
+        }
+        const bounded = normalize(next, min, max, step);
+        const request = ++requestRef.current;
+        inFlightRef.current++;
+        pendingRef.current = bounded;
+        committedRef.current = bounded;
+        displayRef.current = bounded;
+        setDisplay(bounded);
+        const settle = (ok) => {
+            inFlightRef.current--;
+            // Responses of older keys never move the thumb of a newer optimistic value.
+            if (request !== requestRef.current)
+                return;
+            if (!ok) {
+                const current = valueRef.current;
+                displayRef.current = current;
+                pendingRef.current = current;
+                committedRef.current = current;
+                setDisplay(current);
+            }
+        };
+        Promise.resolve(commitRef.current(bounded)).then(settle).catch(() => settle(false));
     };
     useBrowserLayoutEffect(() => {
         const element = inputRef.current;
@@ -70,6 +83,7 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
         const fromInput = () => {
             const next = Number(element.value);
             pendingRef.current = normalize(next, min, max, step);
+            displayRef.current = next;
             setDisplay(next);
         };
         const finishGesture = () => {

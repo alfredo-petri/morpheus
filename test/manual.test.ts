@@ -371,3 +371,21 @@ it("documents the Activity limit of the cleanup and the 1700 B React budget amen
   const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
   expect(spec.split("\n").find(line => line.startsWith("| Q23 "))).toMatch(/1700 B/)
 })
+
+
+it("documents the round 3 timeout contract and the formal preview scale and preset limitations", () => {
+  const guide = readFileSync("docs/editor-ui.md", "utf8")
+  expect(guide).toMatch(/visual scale/i)
+  expect(guide).toMatch(/PreviewFrame[^\n]*does not scale or zoom|does not scale or zoom/i)
+  expect(guide).toMatch(/does not read the captured preset registry/i)
+  expect(guide).toMatch(/intentionally exposes no presets list/i)
+  expect(guide).toMatch(/formal limitation|limitation in 0\.9\.0/i)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).toMatch(/Emenda formal da rodada 3/i)
+  expect(spec).toMatch(/escala visual[^\n]*(não entregue|limitação|adiada)/i)
+  expect(spec).toMatch(/presets registrados[^\n]*(não|limitação)/i)
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/timed-out submission is abandoned/i)
+  expect(preview).toMatch(/late answer[^\n]*ignored/i)
+  expect(preview).toMatch(/restores the path of the previous document/i)
+})

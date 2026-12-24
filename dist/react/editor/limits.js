@@ -43,7 +43,7 @@ export function identityLimits(manifest, activePattern) {
         brand: {
             l: limit(brand.l, 0.001),
             c: limit(brand.c, 0.001),
-            h: limit(brand.h, 1),
+            h: limit(brand.h, 0.5),
         },
         space: limit(identity.space, 1),
         radius: { ...radiusSchema, max: radiusMax },

@@ -22,6 +22,8 @@ export interface PreviewCoordinatorSnapshot {
 export interface PreviewCoordinatorEnvironment {
     /** Structural signature of the current working configuration. */
     readonly structuralSignature: () => string;
+    /** Signature of the current working locale (a locale change POSTs even on a published target). */
+    readonly localeSignature: () => string;
     /** True when the initial draft document must be synchronised automatically (empty or dirty session). */
     readonly needsInitialSubmit: () => boolean;
     /** True when the user preference asks to navigate to the published target after the first ready. */
@@ -53,6 +55,7 @@ export declare class PreviewCoordinator implements PreviewCoordinatorAttachment 
     private desired;
     private confirmed;
     private confirmedSignature;
+    private confirmedLocale;
     private error;
     private pendingResync;
     private initialErrorHandled;
@@ -61,6 +64,7 @@ export declare class PreviewCoordinator implements PreviewCoordinatorAttachment 
     constructor(options: {
         readonly initialBinding: EditorPreviewBinding | null;
         readonly structuralSignature: () => string;
+        readonly localeSignature?: () => string;
         readonly needsInitialSubmit: () => boolean;
         readonly preferPublishedOnReady: () => boolean;
         readonly onFocusEditor: () => void;

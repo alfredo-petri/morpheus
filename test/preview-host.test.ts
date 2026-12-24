@@ -242,6 +242,29 @@ describe("structural submissions (C15, C17)", () => {
     expect([preview.events.filter(event => event === "error"), preview.sent]).toEqual([[], []])
   })
 
+  it("abandons a timed-out submission, ignores its late answer and restores the working path for the next edit (round 3 item 5)", async () => {
+    const preview = previewHost({ timeoutMs: 1000 })
+    preview.open()
+    const navigation = preview.host.navigate({ path: "/published" })
+    expect(preview.submissions).toHaveLength(1)
+    expect(preview.submissions[0]).toMatchObject({ action: `${PREVIEW}/published` })
+    expect(preview.submissions[0]!.fields).not.toHaveProperty("config")
+    vi.advanceTimersByTime(1000)
+    expect(await navigation).toEqual({ ok: false, error: { code: "preview.timeout" } })
+    // A late ready from the timed-out published document does not bind it or call callbacks.
+    preview.answer()
+    preview.message("error", preview.nonce(), { code: "preview.config-invalid" })
+    expect(preview.events).toEqual(["ready"])
+    // The next structural edit targets the previous working path and carries the configuration.
+    const edit = preview.host.submitStructural()
+    expect(preview.submissions).toHaveLength(2)
+    expect(preview.submissions[1]!.action).toBe(`${PREVIEW}/preview`)
+    expect(JSON.parse(preview.submissions[1]!.fields.config!)).toEqual(profiles)
+    expect(preview.submissions[1]!.fields).toMatchObject({ locale: "en" })
+    preview.answer()
+    expect(await edit).toEqual({ ok: true })
+  })
+
   it("refuses unknown paths, paths without POST and bad values without ending the pending one", async () => {
     const preview = previewHost()
     preview.open()

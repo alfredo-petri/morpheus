@@ -31,6 +31,7 @@ export class PreviewCoordinator {
     desired;
     confirmed = null;
     confirmedSignature = null;
+    confirmedLocale = "";
     error = null;
     pendingResync = false;
     initialErrorHandled = false;
@@ -39,6 +40,7 @@ export class PreviewCoordinator {
     constructor(options) {
         this.environment = {
             structuralSignature: options.structuralSignature,
+            localeSignature: options.localeSignature ?? (() => ""),
             needsInitialSubmit: options.needsInitialSubmit,
             preferPublishedOnReady: options.preferPublishedOnReady,
             onFocusEditor: options.onFocusEditor,
@@ -91,6 +93,7 @@ export class PreviewCoordinator {
         this.desired = initialTarget(binding);
         this.confirmed = null;
         this.confirmedSignature = null;
+        this.confirmedLocale = "";
         this.error = null;
         this.pendingResync = false;
         this.initialErrorHandled = false;
@@ -112,6 +115,7 @@ export class PreviewCoordinator {
         this.status = "closed";
         this.confirmed = null;
         this.confirmedSignature = null;
+        this.confirmedLocale = "";
         this.error = null;
         this.pendingResync = false;
         this.notify();
@@ -140,6 +144,7 @@ export class PreviewCoordinator {
                 return;
             const initial = targetOf(binding, binding.initial.path, binding.initial.target);
             this.confirmed = initial;
+            this.confirmedLocale = this.environment.localeSignature();
             this.error = null;
             this.status = "ready";
             const canSync = initial.target.kind === "draft"
@@ -192,6 +197,7 @@ export class PreviewCoordinator {
             const binding = this.binding;
             const initial = targetOf(binding, binding.initial.path, binding.initial.target);
             this.confirmed = initial;
+            this.confirmedLocale = this.environment.localeSignature();
             const canSubmit = initial.target.kind === "draft"
                 && binding.routeTargets[`POST ${initial.path}`]?.kind === "draft"
                 && this.environment.needsInitialSubmit();
@@ -211,6 +217,7 @@ export class PreviewCoordinator {
         if (this.status === "loading" && this.confirmed === null && this.binding) {
             const initial = targetOf(this.binding, this.binding.initial.path, this.binding.initial.target);
             this.confirmed = initial;
+            this.confirmedLocale = this.environment.localeSignature();
             this.desired = initial;
             this.confirmedSignature = null;
         }
@@ -271,12 +278,18 @@ export class PreviewCoordinator {
             return;
         }
         this.desired = desired;
-        if (confirmed.target.kind === "draft" && this.binding.routeTargets[`POST ${confirmed.path}`]?.kind === "draft") {
+        const locale = this.environment.localeSignature();
+        const postTarget = this.binding.routeTargets[`POST ${confirmed.path}`];
+        if (confirmed.target.kind === "draft" && postTarget?.kind === "draft") {
             const signature = this.environment.structuralSignature();
-            if (signature !== this.confirmedSignature) {
+            if (signature !== this.confirmedSignature || locale !== this.confirmedLocale) {
                 this.startOperation("submit", confirmed, "sync");
                 return;
             }
+        }
+        else if (confirmed.target.kind === "published" && postTarget?.kind === "published" && locale !== this.confirmedLocale) {
+            this.startOperation("submit", confirmed, "sync");
+            return;
         }
     }
     beginResync() {
@@ -308,6 +321,7 @@ export class PreviewCoordinator {
             reason,
             target,
             signature: this.environment.structuralSignature(),
+            localeSignature: this.environment.localeSignature(),
             reportedError: null,
         };
         this.active = operation;
@@ -335,9 +349,15 @@ export class PreviewCoordinator {
             this.failOperation(operation, result.error);
             return;
         }
-        if (operation.kind === "navigate")
+        if (operation.kind === "navigate") {
             this.confirmed = operation.target;
-        this.confirmedSignature = operation.signature;
+            this.confirmedSignature = operation.signature;
+        }
+        else if (operation.target.target.kind === "draft") {
+            // A draft submission rendered the working configuration; a published submission only changed locale.
+            this.confirmedSignature = operation.signature;
+        }
+        this.confirmedLocale = operation.localeSignature;
         this.error = null;
         this.status = "ready";
         this.notify();
