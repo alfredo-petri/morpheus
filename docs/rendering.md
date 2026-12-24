@@ -5,7 +5,7 @@ Available since v0.7.0. This guide covers the host-facing rendering layer: conve
 ## Installation
 
 ```sh
-pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.8.1'
+pnpm add 'git+https://github.com/alfredo-petri/morpheus.git#v0.9.0'
 ```
 
 The package still has five production packages. `react` and `react-dom` are optional peers in `^18.2.0 || ^19.0.0`; use `./react` with React 18 or 19 installed by the host, and install `@types/react` and `@types/react-dom` in TypeScript hosts. `./core`, `./css` and `./tailwind` do not depend on React; `./astro` is for Astro frontmatter in Node. The public browser budget is verified in `pnpm test:bundle`: `./css` ≤ 4 kB, `./tailwind` ≤ 0.5 kB, `./react` ≤ 1.7 kB (1700 B) and the public total ≤ 6 kB gzip, with `zod` external and reported separately.
