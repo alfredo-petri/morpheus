@@ -194,10 +194,7 @@ describe("MorpheusSurface hydration", () => {
         })
         expect(seen.length, `strict=${strict}`).toBeGreaterThan(0)
         for (const entry of seen) {
-          expect(entry.background, `strict=${strict}`).not.toBe(lightBg)
-          expect([darkBg, ""]).toContain(entry.background)
-          expect(entry.duration, `strict=${strict}`).not.toBe("200ms")
-          expect(["0ms", ""]).toContain(entry.duration)
+          expect(entry, `strict=${strict}`).toEqual({ background: darkBg, duration: "0ms" })
         }
         expect(calls.some(([name, value]) => name === "--morpheus-color-background" && value === lightBg)).toBe(false)
         expect(calls.some(([name, value]) => name === "--morpheus-duration" && value === "200ms")).toBe(false)
@@ -269,10 +266,7 @@ describe("MorpheusSurface hydration", () => {
         })
         expect(seen.length, `strict=${strict}`).toBeGreaterThan(0)
         for (const entry of seen) {
-          expect(entry.background, `strict=${strict}`).not.toBe(lightBg)
-          expect([darkBg, ""]).toContain(entry.background)
-          expect(entry.duration, `strict=${strict}`).not.toBe("200ms")
-          expect(["0ms", ""]).toContain(entry.duration)
+          expect(entry, `strict=${strict}`).toEqual({ background: darkBg, duration: "0ms" })
         }
         expect(calls.some(([name, value]) => name === "--morpheus-color-background" && value === lightBg)).toBe(false)
         expect(calls.some(([name, value]) => name === "--morpheus-duration" && value === "200ms")).toBe(false)

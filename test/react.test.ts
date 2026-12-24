@@ -2,6 +2,7 @@
 import { StrictMode, createElement, useLayoutEffect, useRef } from "react"
 import type { ReactNode } from "react"
 import { act, cleanup, render } from "@testing-library/react"
+import { flushSync } from "react-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { DesignResolution, DesignResult } from "@alfredo-petri/morpheus/core"
 import { resolveDesign } from "@alfredo-petri/morpheus/core"
@@ -488,6 +489,74 @@ describe("MorpheusSurface", () => {
     expect(seen).toEqual([`light-div:cleanup:${light}`])
   })
 
+  it("calls matchMedia as a method and falls back to the window when the global one has no answer", () => {
+    const list = (matches: boolean) => ({ matches, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList
+    const media = installMedia({ [DARK]: false, [REDUCED]: false })
+    const scope = globalThis as unknown as { matchMedia?: unknown }
+    const own = Object.getOwnPropertyDescriptor(globalThis, "window")!
+    const show = () => {
+      const view = render(createElement(MorpheusSurface, { resolution: editorial, theme: "system", motion: "full" }))
+      const { style } = surfaceOf(view.container)
+      const shown = [style.getPropertyValue("--morpheus-color-background"), style.getPropertyValue("--morpheus-duration")]
+      view.unmount()
+      return shown
+    }
+    const dark = [editorial.tokens.color.dark.background.$value.hex, "0ms"]
+    try {
+      // As in browsers, a detached call has no receiver and throws.
+      scope.matchMedia = function (this: unknown) {
+        if (this !== globalThis) throw new TypeError("Illegal invocation")
+        return list(true)
+      }
+      expect(show()).toEqual(dark)
+      const holder = { matchMedia(this: unknown) { if (this !== holder) throw new TypeError("Illegal invocation"); return list(true) } }
+      for (const missing of [undefined, () => null, () => undefined]) {
+        scope.matchMedia = missing
+        const { document, HTMLElement, Element, Node } = window
+        Object.defineProperty(globalThis, "window", { configurable: true, value: Object.assign(holder, { document, HTMLElement, Element, Node, event: undefined, HTMLIFrameElement: window.HTMLIFrameElement, getSelection: () => null }) })
+        try {
+          expect(show(), String(missing)).toEqual(dark)
+        } finally {
+          Object.defineProperty(globalThis, "window", own)
+        }
+      }
+    } finally {
+      Object.defineProperty(globalThis, "window", own)
+      media.restore()
+    }
+  })
+
+  it("ends in the light map when a dark ancestor comes and goes around a synchronous render", async () => {
+    installMedia({ [DARK]: false, [REDUCED]: false })
+    const tree = (resolution: DesignResolution) => createElement(MorpheusSurface, { resolution, theme: "inherit", motion: "full" })
+    const view = render(tree(editorial))
+    const background = () => surfaceOf(view.container).style.getPropertyValue("--morpheus-color-background")
+    await act(async () => {
+      view.container.classList.add("dark")
+      flushSync(() => { view.rerender(tree(product)) })
+      expect(background()).toBe(product.tokens.color.dark.background.$value.hex)
+      view.container.classList.remove("dark")
+      await Promise.resolve()
+    })
+    expect(background()).toBe(product.tokens.color.light.background.$value.hex)
+    // And the other way around, from a dark ancestor that leaves for a moment.
+    await act(async () => { view.container.classList.add("dark"); await Promise.resolve() })
+    await act(async () => {
+      view.container.classList.remove("dark")
+      flushSync(() => { view.rerender(tree(editorial)) })
+      view.container.classList.add("dark")
+      await Promise.resolve()
+    })
+    expect(background()).toBe(editorial.tokens.color.dark.background.$value.hex)
+    const spy = spyStyleWrites()
+    try {
+      await act(async () => { view.container.classList.add("other"); await Promise.resolve() })
+      expect(spy.calls).toEqual([])
+    } finally {
+      spy.restore()
+    }
+  })
+
   it("does not rewrite variables for unrelated class mutations with inherit", async () => {
     installMedia({ [REDUCED]: false, [DARK]: false })
     const view = render(createElement("div", { id: "outer" },
@@ -584,10 +653,7 @@ describe("MorpheusSurface", () => {
       try {
         expect(seen.length, `strict=${strict}`).toBeGreaterThan(0)
         for (const entry of seen) {
-          expect(entry.background, `strict=${strict}`).not.toBe(lightBg)
-          expect([darkBg, ""]).toContain(entry.background)
-          expect(entry.duration, `strict=${strict}`).not.toBe("200ms")
-          expect(["0ms", ""]).toContain(entry.duration)
+          expect(entry, `strict=${strict}`).toEqual({ background: darkBg, duration: "0ms" })
         }
         expect(spy.calls.some(([name, value]) => name === "--morpheus-color-background" && value === lightBg)).toBe(false)
         expect(spy.calls.some(([name, value]) => name === "--morpheus-duration" && value === "200ms")).toBe(false)
@@ -624,10 +690,7 @@ describe("MorpheusSurface", () => {
       try {
         expect(seen.length, `strict=${strict}`).toBeGreaterThan(0)
         for (const entry of seen) {
-          expect(entry.background, `strict=${strict}`).not.toBe(lightBg)
-          expect([darkBg, ""]).toContain(entry.background)
-          expect(entry.duration, `strict=${strict}`).not.toBe("200ms")
-          expect(["0ms", ""]).toContain(entry.duration)
+          expect(entry, `strict=${strict}`).toEqual({ background: darkBg, duration: "0ms" })
         }
         expect(spy.calls.some(([name, value]) => name === "--morpheus-color-background" && value === lightBg)).toBe(false)
         expect(spy.calls.some(([name, value]) => name === "--morpheus-duration" && value === "200ms")).toBe(false)

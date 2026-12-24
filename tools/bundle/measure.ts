@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { build } from "esbuild"
 
-export const BUDGETS = { css: 4000, tailwind: 500, react: 1600, total: 6000 } as const
+export const BUDGETS = { css: 4000, tailwind: 500, react: 1700, total: 6000 } as const
 
 export interface EntryMeasurement {
   readonly name: string

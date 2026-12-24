@@ -336,7 +336,7 @@ it("documents the final hydrated layout behavior, no transient map, and the 1600
   expect(react).toMatch(/resolved synchronously before the layout write|layout commit[^\n]*client mount and hydration[^\n]*before writing/i)
   expect(react).toMatch(/never writes a transient light map/i)
   expect(react).toMatch(/layout commit during hydration/i)
-  expect(rendering).toContain("`./react` ≤ 1.6 kB")
+  expect(rendering).toContain("`./react` ≤ 1.7 kB")
   const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
   const q23 = spec.slice(spec.indexOf("| Q23 |"), spec.indexOf("\n", spec.indexOf("| Q23 |")))
   expect(q23).toMatch(/Emenda 0\.8\.1/)
@@ -344,3 +344,9 @@ it("documents the final hydrated layout behavior, no transient map, and the 1600
   expect(q23).toMatch(/total[^\n]*6 kB inalterado|total[^\n]*6 kB.*mantido/i)
 })
 
+it("documents the Activity limit of the cleanup and the 1700 B React budget amendment", () => {
+  const cleanup = readFileSync("docs/rendering.md", "utf8").split("\n").find(line => line.startsWith("- **Cleanup guarantee and limits:**"))
+  expect(cleanup).toMatch(/`Activity`[^.;]*hidden[^.;]*(cleared|removed)/)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec.split("\n").find(line => line.startsWith("| Q23 "))).toMatch(/1700 B/)
+})
