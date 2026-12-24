@@ -398,7 +398,7 @@ export class PreviewCoordinator {
         if (reported !== null || operation.reason === "resync" || operation.reason === "initial") {
             if (reported !== null)
                 this.confirmed = operation.target;
-            if (lost)
+            if (reported !== null || lost || operation.reason === "resync")
                 this.needsResync = this.confirmed !== null;
             this.desired = this.confirmed ?? operation.target;
             this.error = reported ?? error;

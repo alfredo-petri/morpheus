@@ -37,35 +37,17 @@ export function sectionLabel(messages, sectionType) {
     return value ?? sectionType;
 }
 export function variantLabel(messages, labels, variant, sectionType) {
-    const human = (value) => value !== undefined && value.length > 0 && value !== variant ? value : undefined;
-    const table = messages;
-    if (sectionType !== undefined) {
-        const hostLabel = human(labels.variants?.[sectionType]?.[variant]?.label);
-        if (hostLabel)
-            return hostLabel;
-        const catalog = human(table[`label.variant.${sectionType}.${variant}`]);
-        if (catalog)
-            return catalog;
+    if (sectionType === undefined)
         return variant;
-    }
-    // Only used when a caller has no section type; never borrow the label of another section.
-    for (const variants of Object.values(labels.variants ?? {})) {
-        const value = human(variants[variant]?.label);
-        if (value)
-            return value;
-    }
-    for (const key of Object.keys(table)) {
-        if (key.startsWith("label.variant.") && key.endsWith(`.${variant}`)) {
-            const value = human(table[key]);
-            if (value)
-                return value;
-        }
-    }
-    return variant;
+    const human = (value) => value !== undefined && value.length > 0 && value !== variant ? value : undefined;
+    const hostLabel = human(labels.variants?.[sectionType]?.[variant]?.label);
+    if (hostLabel)
+        return hostLabel;
+    const catalog = human(messages[`label.variant.${sectionType}.${variant}`]);
+    return catalog ?? variant;
 }
 export function labeledError(error, messages, locale, reason) {
-    const code = typeof error === "string" ? error : error;
-    return formatDesignError({ code: code, path: [], reason: reason ?? {} }, messages, locale);
+    return formatDesignError({ code: error, path: [], reason: reason ?? {} }, messages, locale);
 }
 export function errorMessage(messages, code) {
     return messageFor(messages, `error.${code}`, "error.editor.config-invalid");

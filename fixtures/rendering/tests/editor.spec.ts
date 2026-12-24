@@ -1,10 +1,16 @@
 import type { Browser, BrowserContext, BrowserContextOptions, Frame, Page } from "@playwright/test"
 import { expect, test } from "@playwright/test"
 import AxeBuilder from "@axe-core/playwright"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { mkdirSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { referenceManifest, resolveDesign } from "@alfredo-petri/morpheus/core"
 import type { DesignConfig } from "@alfredo-petri/morpheus/core"
+import { createEditorSession } from "@alfredo-petri/morpheus/editor"
+import { createDesignPublication, createInMemoryDesignRepository } from "@alfredo-petri/morpheus/publication"
+import { DesignEditor } from "@alfredo-petri/morpheus/react/editor"
+import type { EditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
 import { capabilities, config as baseConfig } from "../src/lib/design.ts"
 import { createHost, context as designContext, draft as hostDraft, published, type Host, type HostOptions } from "../preview/host.ts"
 import { startOrigins } from "../preview/origins.ts"
@@ -771,6 +777,34 @@ test("axe WCAG 2.2, languages and themes on desktop and mobile (C14, C17)", asyn
     const dialogOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(dialogOverflow).toBeLessThanOrEqual(1)
   })
+})
+
+test("server-rendered dark editor keeps the reduced-motion media floor at 0ms before hydration (round 6 item 7)", async ({ browser }) => {
+  const binding: EditorPreviewBinding = {
+    editorOrigin: "https://editor.example.com:5173", previewOrigin: "https://preview.example.com:4443",
+    previewPaths: ["/preview"], routeTargets: { "GET /preview": { kind: "draft" }, "POST /preview": { kind: "draft" } },
+    csrf: { field: "csrf", token: "t".repeat(32) }, initial: { path: "/preview", target: { kind: "draft" } },
+  }
+  const clock = { now: () => new Date("2026-12-23T12:00:00.000Z") }
+  const policy = { authorize: async () => ({ allowed: true }) }
+  const publication = createDesignPublication({ repository: createInMemoryDesignRepository(), policy, clock, events: { deliver: async () => {} }, manifest: referenceManifest })
+  const session = await createEditorSession({
+    publication, policy, clock, context: designContext, actor: "ana", sessionId: "ssr-tab", capabilities, manifest: referenceManifest,
+    initialConfig: baseConfig, preferences: { host: { theme: "dark" } },
+  })
+  const html = renderToStaticMarkup(createElement(DesignEditor, { session, preview: binding }))
+  const context = await browser.newContext({ colorScheme: "dark", reducedMotion: "reduce" })
+  try {
+    const page = await context.newPage()
+    await page.setContent(`<!doctype html>${html}`)
+    const duration = await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>('[class^="morpheus-editor-"]')
+      return root ? getComputedStyle(root).getPropertyValue("--morpheus-duration").trim() : "missing"
+    })
+    expect(duration).toBe("0ms")
+  } finally {
+    await context.close()
+  }
 })
 
 test("the visual editor browser bundle never contains the server session, confirmation store or publication (C21)", () => {

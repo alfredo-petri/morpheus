@@ -41,6 +41,7 @@ interface FakeHost extends PreviewHost {
   readonly disposed: boolean[]
   /** Path of the displayed/bound document; a navigate changes it only when accepted. */
   path(): string
+  setDisplayedPath(path: string): void
 }
 
 function fakeHost(initialPath = "/preview"): FakeHost {
@@ -52,6 +53,7 @@ function fakeHost(initialPath = "/preview"): FakeHost {
     calls, pending,
     get disposed() { return [disposeCount > 0] },
     path: () => displayedPath,
+    setDisplayedPath: (next: string) => { displayedPath = next },
     url: () => `${PREVIEW}/preview?morpheus_load=nonce`,
     update: update => { calls.updates.push(update) },
     navigate: target => {
@@ -563,6 +565,86 @@ describe("preview coordinator transition table", () => {
         await flush()
         expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "published", confirmedPath: "/published" })
         ctx.coordinator.sync()
+        expect(ctx.host.calls.submit).toHaveLength(2)
+      },
+    },
+    {
+      name: "structural error page followed by undo resynchronises the working draft once (round 6 item 3)",
+      run: async () => {
+        const ctx = setup()
+        ctx.coordinator.attachHost(ctx.host, binding)
+        ctx.coordinator.hostReady(ctx.host)
+        ctx.setStructural("s1")
+        ctx.coordinator.sync()
+        const error = { code: "preview.config-invalid" } as const
+        ctx.coordinator.hostError(ctx.host, error)
+        ctx.host.pending[0]!.deferred.resolve({ ok: false, error: error as never })
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "stale", confirmedMode: "working", error: { code: "preview.config-invalid" } })
+        ctx.setStructural("s0")
+        ctx.coordinator.sync()
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.calls.submit).toEqual([{ path: "/preview" }, { path: "/preview" }])
+        ctx.host.pending[1]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "working", error: null })
+        expect(ctx.host.calls.submit).toHaveLength(2)
+        ctx.coordinator.sync()
+        expect(ctx.host.calls.submit).toHaveLength(2)
+      },
+    },
+    {
+      name: "Published to Working error page resynchronises the working draft once after undo (round 6 item 3)",
+      run: async () => {
+        const ctx = setup()
+        ctx.coordinator.attachHost(ctx.host, binding)
+        ctx.coordinator.hostReady(ctx.host)
+        ctx.coordinator.requestTarget("published")
+        ctx.host.pending[0]!.deferred.resolve(success)
+        await flush()
+        ctx.setStructural("s1")
+        ctx.coordinator.sync()
+        expect(ctx.host.calls.submit).toHaveLength(0)
+        ctx.coordinator.requestTarget("working")
+        ctx.host.setDisplayedPath("/preview")
+        const error = { code: "preview.config-invalid" } as const
+        ctx.coordinator.hostError(ctx.host, error)
+        ctx.host.pending[1]!.deferred.resolve({ ok: false, error: error as never })
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "stale", desiredMode: "working", confirmedMode: "working", error: { code: "preview.config-invalid" } })
+        ctx.setStructural("s0")
+        ctx.coordinator.sync()
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.calls.submit).toEqual([{ path: "/preview" }])
+        ctx.host.pending[2]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "working", error: null })
+        expect(ctx.host.calls.submit).toHaveLength(1)
+        ctx.coordinator.sync()
+        expect(ctx.host.calls.submit).toHaveLength(1)
+      },
+    },
+    {
+      name: "history resync error page resynchronises once on the next edit (round 6 item 3)",
+      run: async () => {
+        const ctx = setup()
+        ctx.coordinator.attachHost(ctx.host, binding)
+        ctx.coordinator.hostReady(ctx.host)
+        ctx.coordinator.hostError(ctx.host, historyError)
+        const error = { code: "preview.config-invalid" } as const
+        ctx.coordinator.hostError(ctx.host, error)
+        ctx.host.pending[0]!.deferred.resolve({ ok: false, error: error as never })
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "stale", confirmedMode: "working", error: { code: "preview.config-invalid" } })
+        expect(ctx.host.calls.submit).toHaveLength(1)
+        ctx.coordinator.updateVisual({ theme: "dark", motion: "full", variables: {}, rangeControls: {} } as unknown as PreviewUpdate)
+        expect(ctx.snapshot().status).toBe("submitting")
+        expect(ctx.host.calls.submit).toEqual([{ path: "/preview" }, { path: "/preview" }])
+        ctx.host.pending[1]!.deferred.resolve(success)
+        await flush()
+        expect(ctx.snapshot()).toMatchObject({ status: "ready", confirmedMode: "working", error: null })
+        expect(ctx.host.calls.submit).toHaveLength(2)
+        ctx.coordinator.updateVisual({ theme: "dark", motion: "full", variables: {}, rangeControls: {} } as unknown as PreviewUpdate)
         expect(ctx.host.calls.submit).toHaveLength(2)
       },
     },

@@ -45,32 +45,16 @@ export function sectionLabel(messages: EditorMessages, sectionType: string): str
 }
 
 export function variantLabel(messages: EditorMessages, labels: HostManifestLabels, variant: string, sectionType?: string): string {
+  if (sectionType === undefined) return variant
   const human = (value: string | undefined) => value !== undefined && value.length > 0 && value !== variant ? value : undefined
-  const table = messages as MessageTable
-  if (sectionType !== undefined) {
-    const hostLabel = human(labels.variants?.[sectionType]?.[variant]?.label)
-    if (hostLabel) return hostLabel
-    const catalog = human(table[`label.variant.${sectionType}.${variant}`])
-    if (catalog) return catalog
-    return variant
-  }
-  // Only used when a caller has no section type; never borrow the label of another section.
-  for (const variants of Object.values(labels.variants ?? {})) {
-    const value = human(variants[variant]?.label)
-    if (value) return value
-  }
-  for (const key of Object.keys(table)) {
-    if (key.startsWith("label.variant.") && key.endsWith(`.${variant}`)) {
-      const value = human(table[key])
-      if (value) return value
-    }
-  }
-  return variant
+  const hostLabel = human(labels.variants?.[sectionType]?.[variant]?.label)
+  if (hostLabel) return hostLabel
+  const catalog = human((messages as MessageTable)[`label.variant.${sectionType}.${variant}`])
+  return catalog ?? variant
 }
 
 export function labeledError(error: EditorError | string, messages: EditorMessages, locale: string, reason?: Readonly<Record<string, unknown>>): string {
-  const code = typeof error === "string" ? error : error
-  return formatDesignError({ code: code as never, path: [], reason: reason ?? {} } as never, messages, locale)
+  return formatDesignError({ code: error as never, path: [], reason: reason ?? {} } as never, messages, locale)
 }
 
 export function errorMessage(messages: EditorMessages, code: string): string {

@@ -2284,3 +2284,202 @@ describe("DesignEditor and RangeControl round 5 findings", () => {
     expect(commits).toEqual([])
   })
 })
+
+describe("DesignEditor and RangeControl round 6 findings", () => {
+  it.each(["contrast", "network"] as const)("clears focused hex dirty after a %s failure so an external brand update reaches the field (round 6 item 1)", async failure => {
+    const { session } = await makeSession({ config: profiles })
+    const original = session.execute.bind(session)
+    let failNetwork = failure === "network"
+    const execute = vi.spyOn(session, "execute").mockImplementation(async (command, input, envelope) => {
+      if (command === "design.setIdentity" && failNetwork) throw new Error("network down")
+      return original(command, input, envelope)
+    })
+    await renderEditor(session)
+    const input = screen.getByLabelText("Brand color code") as HTMLInputElement
+    input.focus()
+    const badHex = failure === "contrast" ? toSrgbHex({ l: 0.32, c: 0.1, h: 260 }) : "#1a73e8"
+    fireEvent.change(input, { target: { value: badHex } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(1))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(failure === "contrast" ? /contrast/i : /could not complete/i))
+    failNetwork = false
+    const currentHex = toSrgbHex(profiles.identity.brand)
+    await waitFor(() => expect(input.value.toLowerCase()).toBe(currentHex.toLowerCase()))
+    const nextIdentity = { ...session.state().config!.identity, brand: { l: 0.5, c: 0.15, h: 220 } }
+    await act(async () => {
+      const result = await session.execute("design.setIdentity", { identity: nextIdentity })
+      expect(result.ok).toBe(true)
+    })
+    const nextHex = toSrgbHex(nextIdentity.brand)
+    await waitFor(() => expect(input.value.toLowerCase()).toBe(nextHex.toLowerCase()))
+    const setIdentityCalls = execute.mock.calls.filter(call => call[0] === "design.setIdentity").length
+    fireEvent.blur(input)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(setIdentityCalls)
+    expect(session.state().config?.identity.brand).toEqual(nextIdentity.brand)
+  })
+
+  it("preserves hex text typed after Enter while the command response is pending (round 6 item 1)", async () => {
+    const { session } = await makeSession({ config: profiles })
+    const original = session.execute.bind(session)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    const execute = vi.spyOn(session, "execute").mockImplementation(async (command, input, envelope) => {
+      const result = await original(command, input, envelope)
+      if (command === "design.setIdentity" && !held) {
+        held = true
+        await gate
+      }
+      return result
+    })
+    await renderEditor(session)
+    const input = screen.getByLabelText("Brand color code") as HTMLInputElement
+    input.focus()
+    fireEvent.change(input, { target: { value: "#1a73e8" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    await waitFor(() => expect(execute.mock.calls.filter(call => call[0] === "design.setIdentity")).toHaveLength(1))
+    await waitFor(() => expect(session.state().config?.identity.brand).not.toEqual(profiles.identity.brand))
+    fireEvent.change(input, { target: { value: "#0f766e" } })
+    expect(input.value).toBe("#0f766e")
+    release()
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+    expect(input.value).toBe("#0f766e")
+    await act(async () => {
+      const result = await session.execute("design.setIdentity", {
+        identity: { ...session.state().config!.identity, brand: { l: 0.5, c: 0.15, h: 220 } },
+      })
+      expect(result.ok).toBe(true)
+    })
+    expect(input.value).toBe("#0f766e")
+  })
+
+  it("ignores delayed width and history responses from the previous session (round 6 item 2)", async () => {
+    const cases = [
+      { label: "Initial preview width", key: "previewDefaultWidth", typed: "360", defaultB: 768 },
+      { label: "History depth", key: "historyDepth", typed: "3", defaultB: 50 },
+    ] as const
+    for (const item of cases) {
+      const { session: sessionA } = await makeSession({ config: profiles, sessionId: `tab-a-${item.key}` })
+      const { session: sessionB } = await makeSession({ config: profiles, sessionId: `tab-b-${item.key}` })
+      const originalA = sessionA.updatePreferences.bind(sessionA)
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      let held = false
+      const updateA = vi.spyOn(sessionA, "updatePreferences").mockImplementation(async patch => {
+        const result = await originalA(patch)
+        if (!held) {
+          held = true
+          await gate
+        }
+        return result
+      })
+      const view = await renderEditor(sessionA)
+      const input = screen.getByLabelText(item.label) as HTMLInputElement
+      input.focus()
+      fireEvent.change(input, { target: { value: item.typed } })
+      fireEvent.keyDown(input, { key: "Enter" })
+      await waitFor(() => expect(updateA).toHaveBeenCalled())
+      await waitFor(() => expect(sessionA.preferences().values[item.key]).toBe(Number(item.typed)))
+      const updateB = vi.spyOn(sessionB, "updatePreferences")
+      view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+      await waitFor(() => expect(input.value).toBe(String(item.defaultB)))
+      release()
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+      expect(input.value).toBe(String(item.defaultB))
+      fireEvent.blur(input)
+      await act(async () => { await Promise.resolve(); await Promise.resolve() })
+      expect(updateB).not.toHaveBeenCalled()
+      expect(sessionB.preferences().values[item.key]).toBe(item.defaultB)
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it("does not apply a delayed preference response from A to session B (round 6 item 2)", async () => {
+    const { session: sessionA } = await makeSession({ config: profiles, sessionId: "tab-a" })
+    const { session: sessionB } = await makeSession({ config: profiles, sessionId: "tab-b" })
+    const originalA = sessionA.updatePreferences.bind(sessionA)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    vi.spyOn(sessionA, "updatePreferences").mockImplementation(async patch => {
+      const result = await originalA(patch)
+      if (!held) {
+        held = true
+        await gate
+      }
+      return result
+    })
+    const view = await renderEditor(sessionA)
+    fireEvent.change(screen.getByLabelText("Language") as HTMLSelectElement, { target: { value: "pt-BR" } })
+    await waitFor(() => expect(sessionA.preferences().locale).toBe("pt-BR"))
+    view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+    release()
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+    expect(sessionB.preferences().locale).toBe("en")
+    expect(view.container.querySelector('.me-hint[role="status"]')?.textContent).toBe("")
+  })
+
+  it("resets the RangeControl to session B and sends B's next step when A's response is retained (round 6 item 2)", async () => {
+    const configB = { ...profiles, identity: { ...profiles.identity, space: 8 } }
+    const { session: sessionA } = await makeSession({ config: profiles, sessionId: "tab-a" })
+    const { session: sessionB } = await makeSession({ config: configB, sessionId: "tab-b" })
+    const originalA = sessionA.execute.bind(sessionA)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let held = false
+    const executeA = vi.spyOn(sessionA, "execute").mockImplementation(async (command, input, envelope) => {
+      const result = await originalA(command, input, envelope)
+      if (command === "design.setIdentity" && !held) {
+        held = true
+        await gate
+      }
+      return result
+    })
+    const view = await renderEditor(sessionA)
+    const slider = screen.getByLabelText("Spacing") as HTMLInputElement
+    expect(slider.value).toBe("4")
+    slider.focus()
+    fireEvent.keyDown(slider, { key: "ArrowRight" })
+    await waitFor(() => expect(executeA.mock.calls.some(call => call[0] === "design.setIdentity")).toBe(true))
+    await waitFor(() => expect(sessionA.state().config?.identity.space).toBe(5))
+    const executeB = vi.spyOn(sessionB, "execute")
+    view.rerender(createElement(DesignEditor, { session: sessionB, preview: binding }))
+    await waitFor(() => expect(slider.value).toBe("8"))
+    expect(document.activeElement).toBe(slider)
+    fireEvent.keyDown(slider, { key: "ArrowRight" })
+    await waitFor(() => expect(executeB.mock.calls.some(call => call[0] === "design.setIdentity" && ((call[1] as { identity?: { space?: number } }).identity?.space) === 9)).toBe(true))
+    expect(sessionB.state().config?.identity.space).toBe(9)
+    release()
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+    expect(slider.value).toBe("9")
+    expect(sessionB.state().config?.identity.space).toBe(9)
+  })
+
+  it.each([true, false])("emits [60, 80] for a held second drag after a delayed first response (ok=%s; round 6 item 4)", async firstOk => {
+    const commits: number[] = []
+    const resolvers: Array<(ok: boolean) => void> = []
+    const view = render(createElement(RangeControl, {
+      label: "Width", value: 50, min: 0, max: 100, step: 1, unit: "px",
+      onCommit: value => {
+        commits.push(value)
+        return new Promise<boolean>(resolve => { resolvers.push(resolve) })
+      },
+    }))
+    const input = screen.getByLabelText("Width") as HTMLInputElement
+    fireEvent.input(input, { target: { value: "60" } })
+    fireEvent.pointerUp(input)
+    expect(commits).toEqual([60])
+    const firstResponse = setTimeout(() => resolvers[0]!(firstOk), 250)
+    fireEvent.input(input, { target: { value: "80" } })
+    await new Promise(resolve => setTimeout(resolve, 340))
+    expect(input.value).toBe("80")
+    fireEvent.pointerUp(input)
+    expect(commits).toEqual([60, 80])
+    clearTimeout(firstResponse)
+    resolvers[1]?.(true)
+    await act(async () => { await Promise.resolve() })
+    view.unmount()
+  })
+})

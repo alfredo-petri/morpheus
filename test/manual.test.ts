@@ -422,14 +422,21 @@ it("documents the visual editor, preview binding export and validators as delive
 })
 
 
-it("documents no unavailable reference renderers, error-page preview focus and the measured editor bundle size (round 5 items 7 and 8)", () => {
+it("documents no unavailable reference renderers, error-page preview focus and no fixed editor bundle number (round 5 items 7 and 8, round 6 item 5)", () => {
   const design = readFileSync("docs/design.md", "utf8")
   expect(design).not.toMatch(/reference renderers are available/)
   const preview = readFileSync("docs/preview.md", "utf8")
   expect(preview).toMatch(/bound error page[^\n]*focus|focus[^\n]*bound error page/i)
   const editorUi = readFileSync("docs/editor-ui.md", "utf8")
-  expect(editorUi).toContain("29,988 B gzip")
-  expect(editorUi).toContain("12 B under")
+  expect(editorUi).not.toMatch(/\b\d{1,3}(?:,\d{3})+ B gzip/)
+  expect(editorUi).not.toContain("29,988")
   expect(editorUi).not.toContain("29,726")
   expect(editorUi).not.toContain("29,739")
+  expect(editorUi).toContain("administrative bundle is measured and has a proposed ceiling")
+})
+
+it("documents the React portal dialog slot focus-trap limitation (round 6 item 6)", () => {
+  const editorUi = readFileSync("docs/editor-ui.md", "utf8")
+  expect(editorUi).toMatch(/portal/i)
+  expect(editorUi).toMatch(/focus trap|focus-trap|focus containment/i)
 })

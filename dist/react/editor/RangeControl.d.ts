@@ -8,6 +8,8 @@ export interface RangeControlProps {
     readonly unit: string;
     readonly disabled?: boolean;
     readonly reason?: string;
+    /** Changes when the owning session changes, resetting the range even with a command in flight. */
+    readonly resetKey?: unknown;
     /** Resolves true when the command was accepted; a refused value snaps back to `value`. */
     readonly onCommit: (value: number) => Promise<boolean> | boolean;
 }
@@ -16,4 +18,4 @@ export interface RangeControlProps {
  * the DOM `change` or `pointerup` that ends the gesture commits once, and each navigation key
  * commits once per key press. A refused command snaps the thumb back to the session value.
  */
-export declare function RangeControl({ label, description, value, min, max, step, unit, disabled, reason, onCommit }: RangeControlProps): import("react").JSX.Element;
+export declare function RangeControl({ label, description, value, min, max, step, unit, disabled, reason, resetKey, onCommit }: RangeControlProps): import("react").JSX.Element;

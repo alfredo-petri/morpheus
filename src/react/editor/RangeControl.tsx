@@ -10,6 +10,8 @@ export interface RangeControlProps {
   readonly unit: string
   readonly disabled?: boolean
   readonly reason?: string
+  /** Changes when the owning session changes, resetting the range even with a command in flight. */
+  readonly resetKey?: unknown
   /** Resolves true when the command was accepted; a refused value snaps back to `value`. */
   readonly onCommit: (value: number) => Promise<boolean> | boolean
 }
@@ -31,18 +33,19 @@ function normalize(value: number, min: number, max: number, step: number): numbe
  * the DOM `change` or `pointerup` that ends the gesture commits once, and each navigation key
  * commits once per key press. A refused command snaps the thumb back to the session value.
  */
-export function RangeControl({ label, description, value, min, max, step, unit, disabled, reason, onCommit }: RangeControlProps) {
+export function RangeControl({ label, description, value, min, max, step, unit, disabled, reason, resetKey, onCommit }: RangeControlProps) {
   const id = useId()
   const descId = useId()
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [display, setDisplay] = useState(value)
   const displayRef = useRef(value)
   const valueRef = useRef(value)
-  const pendingRef = useRef(value)
   const committedRef = useRef(value)
   const commitRef = useRef(onCommit)
   const requestRef = useRef(0)
   const inFlightRef = useRef(0)
+  const resetKeyRef = useRef(resetKey)
+  const gestureRef = useRef(false)
   const convergenceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Refs used by DOM event handlers follow the last committed render, never a discarded one.
@@ -58,49 +61,50 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     }
   }
 
-  useBrowserLayoutEffect(() => {
-    valueRef.current = value
-    // Intermediate session updates while optimistic commands are in flight never pull the thumb back.
-    if (inFlightRef.current !== 0) return
+  const syncWithValue = () => {
     cancelConvergence()
-    committedRef.current = value
-    pendingRef.current = value
-    displayRef.current = value
-    setDisplay(value)
-  }, [value])
+    const current = valueRef.current
+    displayRef.current = current
+    committedRef.current = current
+    setDisplay(current)
+  }
+
+  useBrowserLayoutEffect(() => {
+    const reset = resetKeyRef.current !== resetKey
+    if (reset) {
+      resetKeyRef.current = resetKey
+      inFlightRef.current = 0
+      gestureRef.current = false
+      cancelConvergence()
+    }
+    valueRef.current = value
+    // Intermediate session updates while optimistic commands or a gesture are active never pull the thumb back.
+    if (!reset && (inFlightRef.current !== 0 || gestureRef.current)) return
+    syncWithValue()
+  }, [value, resetKey])
 
   useBrowserLayoutEffect(() => () => cancelConvergence(), [])
 
   const commit = (next: number): void => {
     if (disabled) {
-      const current = valueRef.current
-      displayRef.current = current
-      setDisplay(current)
-      pendingRef.current = current
-      committedRef.current = current
+      syncWithValue()
       return
     }
     const bounded = normalize(next, min, max, step)
     cancelConvergence()
+    const reset = resetKeyRef.current
     const request = ++requestRef.current
     inFlightRef.current++
-    pendingRef.current = bounded
     committedRef.current = bounded
     displayRef.current = bounded
     setDisplay(bounded)
-    const syncWithValue = () => {
-      cancelConvergence()
-      const current = valueRef.current
-      displayRef.current = current
-      pendingRef.current = current
-      committedRef.current = current
-      setDisplay(current)
-    }
     const settle = (ok: boolean) => {
+      if (resetKeyRef.current !== reset) return
       inFlightRef.current--
       // Responses of older keys never snap the thumb. A rejected latest command returns to the
-      // session value immediately; accepted commands wait a grace turn for the snapshot prop so
-      // a delayed snapshot never makes the old value flash back or costs the next key a step.
+      // session value after an active gesture; accepted commands wait a grace turn for the snapshot
+      // prop so a delayed snapshot never makes the old value flash back or costs the next key a step.
+      if (gestureRef.current) return
       if (request === requestRef.current && !ok) {
         syncWithValue()
         return
@@ -123,20 +127,19 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
     let moved = false
     const fromInput = () => {
       moved = true
+      gestureRef.current = true
       cancelConvergence()
       const next = Number(element.value)
-      pendingRef.current = normalize(next, min, max, step)
       displayRef.current = next
       setDisplay(next)
     }
     const finishGesture = () => {
       if (!moved) return
       moved = false
+      gestureRef.current = false
       cancelConvergence()
       const next = normalize(Number(element.value), min, max, step)
       if (next === committedRef.current) return
-      pendingRef.current = next
-      if (displayRef.current !== next) setDisplay(next)
       commit(next)
     }
     const onKey = (event: KeyboardEvent) => {
@@ -158,7 +161,6 @@ export function RangeControl({ label, description, value, min, max, step, unit, 
       }
       const bounded = normalize(next, min, max, step)
       if (bounded === committedRef.current && bounded === displayRef.current) return
-      pendingRef.current = bounded
       if (bounded !== committedRef.current) commit(bounded)
     }
     element.addEventListener("input", fromInput)

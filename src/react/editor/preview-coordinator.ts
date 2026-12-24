@@ -458,7 +458,7 @@ export class PreviewCoordinator implements PreviewCoordinatorAttachment {
     const lost = reported === null && error.code === "preview.timeout"
     if (reported !== null || operation.reason === "resync" || operation.reason === "initial") {
       if (reported !== null) this.confirmed = operation.target
-      if (lost) this.needsResync = this.confirmed !== null
+      if (reported !== null || lost || operation.reason === "resync") this.needsResync = this.confirmed !== null
       this.desired = this.confirmed ?? operation.target
       this.error = reported ?? error
       this.status = "stale"

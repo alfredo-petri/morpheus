@@ -149,12 +149,14 @@ export function DesignEditor(props) {
     const commandChainRef = useRef(Promise.resolve(true));
     const hexPendingRef = useRef(null);
     const hexDirtyRef = useRef(false);
+    const hexEditRef = useRef(0);
     const widthDirtyRef = useRef(false);
     const historyDirtyRef = useRef(false);
     const lastSessionRef = useRef(session);
     const stateRef = useRef(state);
     const preferencesRef = useRef(preferences);
     const sessionRef = useRef(session);
+    const [sessionRevision, setSessionRevision] = useState(0);
     const [dialog, setDialogState] = useState(null);
     const setDialog = (next) => {
         dialogStateRef.current = next;
@@ -192,7 +194,6 @@ export function DesignEditor(props) {
     const effectivePreviewTheme = preferences.effective.previewTheme;
     const effectivePreviewMotion = mediaReduced || preferences.effective.previewMotion === "reduced" ? "reduced" : "full";
     const previewUpdate = previewUpdateFor(state.resolution, effectivePreviewTheme, effectivePreviewMotion);
-    const previewUpdateRef = useRef(previewUpdate);
     const workingRef = useRef({
         getWorkingConfig: () => sessionRef.current.state().config,
         getWorkingLocale: () => sessionRef.current.preferences().locale,
@@ -229,7 +230,6 @@ export function DesignEditor(props) {
         preferencesRef.current = preferences;
         sessionRef.current = session;
         mediaReducedRef.current = mediaReduced;
-        previewUpdateRef.current = previewUpdate;
     });
     // Subscribe to the single owner of state; listener snapshots are frozen and stable.
     useBrowserLayoutEffect(() => {
@@ -261,6 +261,7 @@ export function DesignEditor(props) {
         settleLeaveRequests({ status: "cancelled" });
         commandChainRef.current = Promise.resolve(true);
         hexPendingRef.current = null;
+        setSessionRevision(value => value + 1);
         hexDirtyRef.current = false;
         widthDirtyRef.current = false;
         historyDirtyRef.current = false;
@@ -671,8 +672,11 @@ export function DesignEditor(props) {
         setStatusKey(null);
         if (preferencesRef.current.lockedOptions.includes(key))
             return;
+        const targetSession = sessionRef.current;
         try {
-            const result = await sessionRef.current.updatePreferences({ [key]: value });
+            const result = await targetSession.updatePreferences({ [key]: value });
+            if (sessionRef.current !== targetSession)
+                return;
             if (result.ok) {
                 setStatusKey("result.ok");
                 coordinator.sync();
@@ -683,7 +687,8 @@ export function DesignEditor(props) {
                 setError({ code: result.error.code, reason: { writeDelivered: result.error.reason.writeDelivered } });
         }
         catch {
-            setError({ code: "editor.infrastructure-failed" });
+            if (sessionRef.current === targetSession)
+                setError({ code: "editor.infrastructure-failed" });
         }
     }
     async function commitIdentity(patch) {
@@ -726,16 +731,16 @@ export function DesignEditor(props) {
             return;
         }
         const brand = returnsToCurrent ? currentConfig.identity.brand : parsed.value;
+        const edit = hexEditRef.current;
         const promise = commitIdentity(identity => ({ ...identity, brand })).then(ok => {
             if (sessionRef.current !== targetSession)
                 return ok;
             if (ok)
                 setStatusKey("result.ok");
             const latest = targetSession.state().config;
-            if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise)) {
+            if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise) && hexEditRef.current === edit) {
                 setHexDraft(toSrgbHex(latest.identity.brand));
-                if (ok)
-                    hexDirtyRef.current = false;
+                hexDirtyRef.current = false;
             }
             if (ok)
                 setHexError(null);
@@ -774,8 +779,11 @@ export function DesignEditor(props) {
         }
         setError(null);
         setStatusKey(null);
+        const targetSession = sessionRef.current;
         try {
-            const result = await sessionRef.current.updatePreferences({ previewDefaultWidth: parsed });
+            const result = await targetSession.updatePreferences({ previewDefaultWidth: parsed });
+            if (sessionRef.current !== targetSession)
+                return;
             if (result.ok) {
                 setWidthDraft(String(result.value.values.previewDefaultWidth));
                 widthDirtyRef.current = false;
@@ -789,6 +797,8 @@ export function DesignEditor(props) {
             }
         }
         catch {
+            if (sessionRef.current !== targetSession)
+                return;
             setWidthError(errorMessage(messages, "editor.infrastructure-failed"));
             setError({ code: "editor.infrastructure-failed" });
         }
@@ -816,8 +826,11 @@ export function DesignEditor(props) {
         }
         setError(null);
         setStatusKey(null);
+        const targetSession = sessionRef.current;
         try {
-            const result = await sessionRef.current.updatePreferences({ historyDepth: parsed });
+            const result = await targetSession.updatePreferences({ historyDepth: parsed });
+            if (sessionRef.current !== targetSession)
+                return;
             if (result.ok) {
                 setHistoryDraft(String(parsed));
                 historyDirtyRef.current = false;
@@ -831,6 +844,8 @@ export function DesignEditor(props) {
             }
         }
         catch {
+            if (sessionRef.current !== targetSession)
+                return;
             setHistoryError(errorMessage(messages, "editor.infrastructure-failed"));
             setError({ code: "editor.infrastructure-failed" });
         }
@@ -929,7 +944,7 @@ export function DesignEditor(props) {
                         void runSerializedCommand("design.setControl", { control: id, value: chosen.value });
                     } }, id));
             }
-            return (_jsx(RangeControl, { label: label, value: (() => {
+            return (_jsx(RangeControl, { resetKey: sessionRevision, label: label, value: (() => {
                     const stored = state.config?.preferences?.[state.config.activePattern]?.controls?.[id];
                     return typeof stored === "number" ? stored : Number(control.effective);
                 })(), min: control.min, max: control.max, step: control.step, unit: control.unit, onCommit: async (value) => {
@@ -1027,17 +1042,17 @@ export function DesignEditor(props) {
                     void runSerializedCommand("design.redo", {});
                 else
                     void runSerializedCommand("design.undo", {});
-            }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("div", { ref: contentRef, children: [_jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-status me-inline", children: [_jsx("span", { className: state.dirty ? "me-badge me-badge-strong me-dirty" : "me-badge", children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { className: "me-badge", children: t(`ui.origin.${state.origin}`) }), _jsx("span", { className: "me-muted", children: published ? `${t("ui.revision")} ${published.revision}` : t("ui.noPublished") })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runSerializedCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runSerializedCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runSerializedCommand("design.reset", {}); }, children: t("editor.reset") })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runSerializedCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx("span", { className: "me-primary-action", children: _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runSerializedCommand("design.publish", {}); }, children: t("editor.publish") }) })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runSerializedCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewSync.error ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewSync.error.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewSync.error.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack me-main", children: [_jsxs(EditorSection, { id: `${instanceId}-identity`, title: t("ui.identity"), description: t("ui.identity.description"), defaultOpen: true, children: [identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-hex`, children: t("ui.brandHex") }), _jsx("input", { ref: hexInputRef, id: `${instanceId}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${instanceId}-hex-error` : undefined, onChange: event => { hexDirtyRef.current = true; setHexDraft(event.currentTarget.value); }, onBlur: () => { void commitHex(); }, onKeyDown: event => {
+            }, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsxs("div", { ref: contentRef, children: [_jsxs("header", { children: [chrome ? (_jsx("div", { ref: chromeRef, className: "me-chrome", children: chrome({ requestLeave: requestLeaveApi, published: published ?? null }) })) : null, _jsx("h1", { children: t("editor.title") }), _jsxs("p", { className: "me-status me-inline", children: [_jsx("span", { className: state.dirty ? "me-badge me-badge-strong me-dirty" : "me-badge", children: state.dirty ? t("ui.dirty") : t("ui.saved") }), _jsx("span", { className: "me-badge", children: t(`ui.origin.${state.origin}`) }), _jsx("span", { className: "me-muted", children: published ? `${t("ui.revision")} ${published.revision}` : t("ui.noPublished") })] }), publishedInvalid && publishedErrorText ? (_jsx("div", { role: "alert", className: "me-error", children: publishedErrorText })) : null, _jsxs("div", { ref: actionBarRef, className: "me-actions", role: "toolbar", "aria-label": t("editor.title"), children: [_jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.undo"), disabled: !state.canUndo, onAction: () => { void runSerializedCommand("design.undo", {}); }, children: t("editor.undo") }), _jsx(ButtonSlot, { label: t("editor.redo"), disabled: !state.canRedo, onAction: () => { void runSerializedCommand("design.redo", {}); }, children: t("editor.redo") }), _jsx(ButtonSlot, { label: t("editor.reset"), onAction: () => { void runSerializedCommand("design.reset", {}); }, children: t("editor.reset") })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.save"), onAction: () => { void runSerializedCommand("design.save", {}); }, children: t("editor.save") }), _jsx(ButtonSlot, { label: t("editor.reload"), onAction: () => { void handleReload(); }, children: t("editor.reload") }), _jsx("span", { className: "me-primary-action", children: _jsx(ButtonSlot, { label: t("editor.publish"), onAction: () => { void runSerializedCommand("design.publish", {}); }, children: t("editor.publish") }) })] }), _jsxs("div", { className: "me-action-group", children: [_jsx(ButtonSlot, { label: t("editor.migrate"), onAction: () => { void runSerializedCommand("design.migrate", {}); }, children: t("editor.migrate") }), _jsx(ButtonSlot, { label: t("editor.leave"), onAction: () => { void handleLeave(); }, children: t("editor.leave") })] })] }), _jsx("div", { role: "status", "aria-live": "polite", className: "me-hint", children: statusKey ? t(statusKey) : "" }), errorText ? _jsxs("div", { role: "alert", className: "me-error", children: [errorText, displayError?.code === "editor.unsaved-changes" ? ` ${t("ui.saveFirst")}` : ""] }) : null, previewSync.error ? (_jsx("div", { role: "alert", className: "me-error", children: `${t("ui.preview.error")}: ${previewSync.error.reason?.reason === "missing-target" ? t("ui.preview.compare.unavailable") : errorMessage(messages, previewSync.error.code)}` })) : null] }), _jsxs("div", { className: "me-layout", children: [_jsxs("main", { className: "me-stack me-main", children: [_jsxs(EditorSection, { id: `${instanceId}-identity`, title: t("ui.identity"), description: t("ui.identity.description"), defaultOpen: true, children: [identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.brand") }), _jsxs("div", { className: "me-field", children: [_jsx("label", { htmlFor: `${instanceId}-hex`, children: t("ui.brandHex") }), _jsx("input", { ref: hexInputRef, id: `${instanceId}-hex`, type: "text", value: hexDraft, "aria-invalid": hexError ? "true" : undefined, "aria-describedby": hexError ? `${instanceId}-hex-error` : undefined, onChange: event => { hexDirtyRef.current = true; hexEditRef.current++; setHexDraft(event.currentTarget.value); }, onBlur: () => { void commitHex(); }, onKeyDown: event => {
                                                                         if (event.key === "Enter") {
                                                                             event.preventDefault();
                                                                             void commitHex();
                                                                         }
-                                                                    } }), hexError ? _jsx("span", { id: `${instanceId}-hex-error`, role: "alert", className: "me-reason", children: hexError }) : null] }), _jsx(RangeControl, { label: t("ui.brandLightness"), value: identity.brand.l, min: limits.brand.l.min, max: limits.brand.l.max, step: limits.brand.l.step, unit: "", disabled: outOfLimit(identity.brand.l, limits.brand.l), reason: limitReason(identity.brand.l, limits.brand.l), onCommit: value => commitIdentity(current => ({ ...current, brand: { ...current.brand, l: value } })) }), _jsx(RangeControl, { label: t("ui.brandChroma"), value: identity.brand.c, min: limits.brand.c.min, max: limits.brand.c.max, step: limits.brand.c.step, unit: "", disabled: outOfLimit(identity.brand.c, limits.brand.c), reason: limitReason(identity.brand.c, limits.brand.c), onCommit: value => commitIdentity(current => ({ ...current, brand: { ...current.brand, c: value } })) }), _jsx(RangeControl, { label: t("ui.brandHue"), value: identity.brand.h, min: limits.brand.h.min, max: limits.brand.h.max, step: limits.brand.h.step, unit: "\u00B0", disabled: outOfLimit(identity.brand.h, limits.brand.h), reason: limitReason(identity.brand.h, limits.brand.h), onCommit: value => commitIdentity(current => ({ ...current, brand: { ...current.brand, h: value } })) })] })) : null, identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.identity") }), _jsx(SelectSlot, { label: t("ui.contrast"), value: identity.contrast, options: [{ value: "standard", label: t("ui.contrast.standard") }, { value: "high", label: t("ui.contrast.high") }], onValueChange: value => { if (value === "standard" || value === "high")
+                                                                    } }), hexError ? _jsx("span", { id: `${instanceId}-hex-error`, role: "alert", className: "me-reason", children: hexError }) : null] }), _jsx(RangeControl, { resetKey: sessionRevision, label: t("ui.brandLightness"), value: identity.brand.l, min: limits.brand.l.min, max: limits.brand.l.max, step: limits.brand.l.step, unit: "", disabled: outOfLimit(identity.brand.l, limits.brand.l), reason: limitReason(identity.brand.l, limits.brand.l), onCommit: value => commitIdentity(current => ({ ...current, brand: { ...current.brand, l: value } })) }, "brand-l"), _jsx(RangeControl, { resetKey: sessionRevision, label: t("ui.brandChroma"), value: identity.brand.c, min: limits.brand.c.min, max: limits.brand.c.max, step: limits.brand.c.step, unit: "", disabled: outOfLimit(identity.brand.c, limits.brand.c), reason: limitReason(identity.brand.c, limits.brand.c), onCommit: value => commitIdentity(current => ({ ...current, brand: { ...current.brand, c: value } })) }, "brand-c"), _jsx(RangeControl, { resetKey: sessionRevision, label: t("ui.brandHue"), value: identity.brand.h, min: limits.brand.h.min, max: limits.brand.h.max, step: limits.brand.h.step, unit: "\u00B0", disabled: outOfLimit(identity.brand.h, limits.brand.h), reason: limitReason(identity.brand.h, limits.brand.h), onCommit: value => commitIdentity(current => ({ ...current, brand: { ...current.brand, h: value } })) }, "brand-h")] })) : null, identity ? (_jsxs("fieldset", { children: [_jsx("legend", { children: t("ui.identity") }), _jsx(SelectSlot, { label: t("ui.contrast"), value: identity.contrast, options: [{ value: "standard", label: t("ui.contrast.standard") }, { value: "high", label: t("ui.contrast.high") }], onValueChange: value => { if (value === "standard" || value === "high")
                                                                 void commitIdentity({ contrast: value }); } }), _jsx(SelectSlot, { label: t("ui.fonts"), value: identity.fonts, options: fontOptions, onValueChange: value => {
                                                                 if (!fontOptions.some(option => option.value === value) || value === identity.fonts)
                                                                     return;
                                                                 void commitIdentity({ fonts: value });
-                                                            } }), _jsx(RangeControl, { label: t("ui.space"), value: identity.space, min: limits.space.min, max: limits.space.max, step: limits.space.step, unit: "px", disabled: outOfLimit(identity.space, limits.space), reason: limitReason(identity.space, limits.space), onCommit: value => commitIdentity(current => ({ ...current, space: value })) }), _jsx(RangeControl, { label: t("ui.radius"), value: identity.radius, min: limits.radius.min, max: limits.radius.max, step: limits.radius.step, unit: "px", disabled: outOfLimit(identity.radius, limits.radius), reason: limitReason(identity.radius, limits.radius), onCommit: value => commitIdentity(current => ({ ...current, radius: value })) }), _jsx(RangeControl, { label: t("ui.motion"), value: identity.motion, min: limits.motion.min, max: limits.motion.max, step: limits.motion.step, unit: "ms", disabled: outOfLimit(identity.motion, limits.motion), reason: limitReason(identity.motion, limits.motion), onCommit: value => commitIdentity(current => ({ ...current, motion: value })) })] })) : null] }), _jsx(EditorSection, { id: `${instanceId}-pattern`, title: t("ui.pattern"), description: t("ui.pattern.description"), defaultOpen: true, children: state.config ? (_jsx(SelectSlot, { label: t("ui.pattern"), value: state.config.activePattern, options: patternOptions, onValueChange: pattern => {
+                                                            } }), _jsx(RangeControl, { resetKey: sessionRevision, label: t("ui.space"), value: identity.space, min: limits.space.min, max: limits.space.max, step: limits.space.step, unit: "px", disabled: outOfLimit(identity.space, limits.space), reason: limitReason(identity.space, limits.space), onCommit: value => commitIdentity(current => ({ ...current, space: value })) }, "space"), _jsx(RangeControl, { resetKey: sessionRevision, label: t("ui.radius"), value: identity.radius, min: limits.radius.min, max: limits.radius.max, step: limits.radius.step, unit: "px", disabled: outOfLimit(identity.radius, limits.radius), reason: limitReason(identity.radius, limits.radius), onCommit: value => commitIdentity(current => ({ ...current, radius: value })) }, "radius"), _jsx(RangeControl, { resetKey: sessionRevision, label: t("ui.motion"), value: identity.motion, min: limits.motion.min, max: limits.motion.max, step: limits.motion.step, unit: "ms", disabled: outOfLimit(identity.motion, limits.motion), reason: limitReason(identity.motion, limits.motion), onCommit: value => commitIdentity(current => ({ ...current, motion: value })) }, "motion")] })) : null] }), _jsx(EditorSection, { id: `${instanceId}-pattern`, title: t("ui.pattern"), description: t("ui.pattern.description"), defaultOpen: true, children: state.config ? (_jsx(SelectSlot, { label: t("ui.pattern"), value: state.config.activePattern, options: patternOptions, onValueChange: pattern => {
                                                     const config = stateRef.current.config;
                                                     const manifestVersion = sessionRef.current.manifest?.patterns.find(item => item.id === pattern)?.version;
                                                     const version = config?.patterns[pattern] ?? manifestVersion;

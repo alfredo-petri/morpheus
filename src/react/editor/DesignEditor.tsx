@@ -238,12 +238,14 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const commandChainRef = useRef<Promise<boolean>>(Promise.resolve(true))
   const hexPendingRef = useRef<{ readonly key: string; readonly promise: Promise<boolean> } | null>(null)
   const hexDirtyRef = useRef(false)
+  const hexEditRef = useRef(0)
   const widthDirtyRef = useRef(false)
   const historyDirtyRef = useRef(false)
   const lastSessionRef = useRef(session)
   const stateRef = useRef(state)
   const preferencesRef = useRef(preferences)
   const sessionRef = useRef(session)
+  const [sessionRevision, setSessionRevision] = useState(0)
   const [dialog, setDialogState] = useState<DialogState | null>(null)
   const setDialog = (next: DialogState | null) => {
     dialogStateRef.current = next
@@ -283,7 +285,6 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
   const effectivePreviewTheme = preferences.effective.previewTheme
   const effectivePreviewMotion = mediaReduced || preferences.effective.previewMotion === "reduced" ? "reduced" : "full"
   const previewUpdate = previewUpdateFor(state.resolution, effectivePreviewTheme, effectivePreviewMotion)
-  const previewUpdateRef = useRef<ReturnType<typeof previewUpdateFor>>(previewUpdate)
   const workingRef = useRef<PreviewWorkingGetters>({
     getWorkingConfig: () => sessionRef.current.state().config,
     getWorkingLocale: () => sessionRef.current.preferences().locale,
@@ -320,7 +321,6 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     preferencesRef.current = preferences
     sessionRef.current = session
     mediaReducedRef.current = mediaReduced
-    previewUpdateRef.current = previewUpdate
   })
 
   // Subscribe to the single owner of state; listener snapshots are frozen and stable.
@@ -353,6 +353,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     settleLeaveRequests({ status: "cancelled" })
     commandChainRef.current = Promise.resolve(true)
     hexPendingRef.current = null
+    setSessionRevision(value => value + 1)
     hexDirtyRef.current = false
     widthDirtyRef.current = false
     historyDirtyRef.current = false
@@ -735,15 +736,17 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     setError(null)
     setStatusKey(null)
     if (preferencesRef.current.lockedOptions.includes(key as never)) return
+    const targetSession = sessionRef.current
     try {
-      const result = await sessionRef.current.updatePreferences({ [key]: value } as never)
+      const result = await targetSession.updatePreferences({ [key]: value } as never)
+      if (sessionRef.current !== targetSession) return
       if (result.ok) {
         setStatusKey("result.ok")
         coordinator.sync()
       } else if (result.error.code === "editor.preferences-invalid") setError({ code: result.error.code, reason: result.error.reason })
       else setError({ code: result.error.code, reason: { writeDelivered: result.error.reason.writeDelivered } })
     } catch {
-      setError({ code: "editor.infrastructure-failed" })
+      if (sessionRef.current === targetSession) setError({ code: "editor.infrastructure-failed" })
     }
   }
 
@@ -785,13 +788,14 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       return
     }
     const brand = returnsToCurrent ? currentConfig.identity.brand : parsed.value
+    const edit = hexEditRef.current
     const promise: Promise<boolean> = commitIdentity(identity => ({ ...identity, brand })).then(ok => {
       if (sessionRef.current !== targetSession) return ok
       if (ok) setStatusKey("result.ok")
       const latest = targetSession.state().config
-      if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise)) {
+      if (latest && (!hexPendingRef.current || hexPendingRef.current.promise === promise) && hexEditRef.current === edit) {
         setHexDraft(toSrgbHex(latest.identity.brand))
-        if (ok) hexDirtyRef.current = false
+        hexDirtyRef.current = false
       }
       if (ok) setHexError(null)
       return ok
@@ -826,8 +830,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     }
     setError(null)
     setStatusKey(null)
+    const targetSession = sessionRef.current
     try {
-      const result = await sessionRef.current.updatePreferences({ previewDefaultWidth: parsed })
+      const result = await targetSession.updatePreferences({ previewDefaultWidth: parsed })
+      if (sessionRef.current !== targetSession) return
       if (result.ok) {
         setWidthDraft(String(result.value.values.previewDefaultWidth))
         widthDirtyRef.current = false
@@ -839,6 +845,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         setError({ code: result.error.code, reason })
       }
     } catch {
+      if (sessionRef.current !== targetSession) return
       setWidthError(errorMessage(messages, "editor.infrastructure-failed"))
       setError({ code: "editor.infrastructure-failed" })
     }
@@ -865,8 +872,10 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
     }
     setError(null)
     setStatusKey(null)
+    const targetSession = sessionRef.current
     try {
-      const result = await sessionRef.current.updatePreferences({ historyDepth: parsed })
+      const result = await targetSession.updatePreferences({ historyDepth: parsed })
+      if (sessionRef.current !== targetSession) return
       if (result.ok) {
         setHistoryDraft(String(parsed))
         historyDirtyRef.current = false
@@ -878,6 +887,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         setError({ code: result.error.code, reason })
       }
     } catch {
+      if (sessionRef.current !== targetSession) return
       setHistoryError(errorMessage(messages, "editor.infrastructure-failed"))
       setError({ code: "editor.infrastructure-failed" })
     }
@@ -1001,6 +1011,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
         return (
           <RangeControl
             key={id}
+            resetKey={sessionRevision}
             label={label}
             value={(() => {
               const stored = state.config?.preferences?.[state.config.activePattern]?.controls?.[id]
@@ -1265,7 +1276,7 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                     value={hexDraft}
                     aria-invalid={hexError ? "true" : undefined}
                     aria-describedby={hexError ? `${instanceId}-hex-error` : undefined}
-                    onChange={event => { hexDirtyRef.current = true; setHexDraft(event.currentTarget.value) }}
+                    onChange={event => { hexDirtyRef.current = true; hexEditRef.current++; setHexDraft(event.currentTarget.value) }}
                     onBlur={() => { void commitHex() }}
                     onKeyDown={event => {
                       if (event.key === "Enter") {
@@ -1277,6 +1288,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   {hexError ? <span id={`${instanceId}-hex-error`} role="alert" className="me-reason">{hexError}</span> : null}
                 </div>
                 <RangeControl
+                  key={"brand-l"}
+                  resetKey={sessionRevision}
                   label={t("ui.brandLightness")}
                   value={identity.brand.l}
                   min={limits.brand.l.min}
@@ -1288,6 +1301,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   onCommit={value => commitIdentity(current => ({ ...current, brand: { ...current.brand, l: value } }))}
                 />
                 <RangeControl
+                  key={"brand-c"}
+                  resetKey={sessionRevision}
                   label={t("ui.brandChroma")}
                   value={identity.brand.c}
                   min={limits.brand.c.min}
@@ -1299,6 +1314,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   onCommit={value => commitIdentity(current => ({ ...current, brand: { ...current.brand, c: value } }))}
                 />
                 <RangeControl
+                  key={"brand-h"}
+                  resetKey={sessionRevision}
                   label={t("ui.brandHue")}
                   value={identity.brand.h}
                   min={limits.brand.h.min}
@@ -1330,6 +1347,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   }}
                 />
                 <RangeControl
+                  key={"space"}
+                  resetKey={sessionRevision}
                   label={t("ui.space")}
                   value={identity.space}
                   min={limits.space.min}
@@ -1341,6 +1360,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   onCommit={value => commitIdentity(current => ({ ...current, space: value }))}
                 />
                 <RangeControl
+                  key={"radius"}
+                  resetKey={sessionRevision}
                   label={t("ui.radius")}
                   value={identity.radius}
                   min={limits.radius.min}
@@ -1352,6 +1373,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
                   onCommit={value => commitIdentity(current => ({ ...current, radius: value }))}
                 />
                 <RangeControl
+                  key={"motion"}
+                  resetKey={sessionRevision}
                   label={t("ui.motion")}
                   value={identity.motion}
                   min={limits.motion.min}
