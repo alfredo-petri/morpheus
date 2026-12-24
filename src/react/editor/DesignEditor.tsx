@@ -963,6 +963,8 @@ export function DesignEditor(props: DesignEditorProps): ReactElement {
       data-editor-motion={effectiveMotion}
       data-editor-panel={preferences.values.editorPanel}
       data-editor-density={preferences.values.editorDensity}
+      data-preview-status={previewSync.status}
+      data-preview-confirmed={previewSync.confirmedMode ?? "none"}
       onFocusCapture={event => {
         if (event.target instanceof HTMLElement) lastFocusRef.current = event.target
       }}

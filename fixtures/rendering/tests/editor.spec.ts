@@ -61,8 +61,7 @@ async function openEditor(page: Page, host: Host, query = "lang=en&theme=light")
   await expect(page.locator("h1")).toContainText(/Design editor|Editor de design/)
   await expect(page.locator("iframe")).toBeAttached()
   await expect(frameOf(page).locator("[data-section]").first()).toBeAttached()
-  // Let the initial macOS/WebKit-ready handshake settle before tests edit the working config.
-  await page.waitForTimeout(250)
+  await expect(page.locator('[data-preview-status="ready"], [data-preview-status="stale"]')).toBeAttached({ timeout: 10_000 })
 }
 
 const frameOf = (page: Page): Frame => {
@@ -131,7 +130,10 @@ async function alignment(page: Page) {
 }
 
 async function expectAligned(page: Page, message = "") {
-  await expect.poll(async () => (await alignment(page)).aligned, { timeout: 10_000, message }).toBe(true)
+  await expect.poll(async () => {
+    const ready = await page.locator('[data-preview-status="ready"]').count()
+    return ready > 0 && (await alignment(page)).aligned
+  }, { timeout: 10_000, message }).toBe(true)
   await page.waitForTimeout(350)
   const final = await alignment(page)
   expect(final.aligned, `${message} ${JSON.stringify(final)}`).toBe(true)

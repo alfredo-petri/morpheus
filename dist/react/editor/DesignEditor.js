@@ -784,7 +784,7 @@ export function DesignEditor(props) {
         const invalidMessages = session.preferences().messages;
         return (_jsxs("div", { lang: locale, className: scopeClass, "data-editor-theme": effectiveTheme, "data-editor-motion": effectiveMotion, "data-editor-panel": preferences.values.editorPanel, children: [_jsx("style", { dangerouslySetInnerHTML: { __html: css } }), _jsx("div", { role: "alert", className: "me-error", children: messageFor(invalidMessages, "error.editor.config-invalid") })] }));
     }
-    return (_jsx(PreviewCoordinatorContext.Provider, { value: coordinator, children: _jsxs("div", { ref: rootRef, lang: locale, className: scopeClass, "data-editor-theme": effectiveTheme, "data-editor-motion": effectiveMotion, "data-editor-panel": preferences.values.editorPanel, "data-editor-density": preferences.values.editorDensity, onFocusCapture: event => {
+    return (_jsx(PreviewCoordinatorContext.Provider, { value: coordinator, children: _jsxs("div", { ref: rootRef, lang: locale, className: scopeClass, "data-editor-theme": effectiveTheme, "data-editor-motion": effectiveMotion, "data-editor-panel": preferences.values.editorPanel, "data-editor-density": preferences.values.editorDensity, "data-preview-status": previewSync.status, "data-preview-confirmed": previewSync.confirmedMode ?? "none", onFocusCapture: event => {
                 if (event.target instanceof HTMLElement)
                     lastFocusRef.current = event.target;
             }, onKeyDown: event => {
