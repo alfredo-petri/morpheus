@@ -285,6 +285,13 @@ test("the preview session stays in its organization and administrative POSTs che
       await attacker.close()
     }
     expect(await page.evaluate(() => harness.logout("x".repeat(43)))).toBe(403)
+    // A valid admin cookie and CSRF token from the preview Origin are still refused because Origin must be the editor.
+    const adminCsrf = await page.evaluate(() => JSON.parse(document.getElementById("data")!.textContent!).adminCsrf as string)
+    const forgedLogout = await context.request.post(`${EDITOR}/logout`, {
+      headers: { origin: PREVIEW, "x-csrf-token": adminCsrf }, failOnStatusCode: false,
+    })
+    expect(forgedLogout.status()).toBe(403)
+    expect(host.log.at(-1)).toMatchObject({ site: "editor", method: "POST", url: "/logout", origin: PREVIEW, cookie: expect.stringContaining("__Host-admin=") })
     expect(await submit(page)).toEqual({ ok: true })
     expect(await page.evaluate(() => harness.logout())).toBe(204)
     expect(await submit(page)).toEqual({ ok: false, error: { code: "preview.session-invalid" } })

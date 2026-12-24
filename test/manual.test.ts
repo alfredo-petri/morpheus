@@ -389,3 +389,19 @@ it("documents the round 3 timeout contract and the formal preview scale and pres
   expect(preview).toMatch(/late answer[^\n]*ignored/i)
   expect(preview).toMatch(/restores the path of the previous document/i)
 })
+
+
+it("documents the delivered 0.9.0 editor and preview docs and the integrated spec base without stale leftovers (round 4 B audit)", () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  expect(rendering).not.toContain("remain planned for v0.9.0")
+  expect(rendering).toContain("available since v0.9.0")
+  const publication = readFileSync("docs/publication.md", "utf8")
+  expect(publication).not.toContain("isolated preview are planned for v0.9.0")
+  expect(publication).toContain("ship in v0.9.0")
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).not.toContain("Base integrada: `main` em `49ac57a`")
+  expect(spec).toContain("Base integrada: `main` em `86fbbb6`")
+  expect(spec).not.toContain("A base é a `main` em `49ac57a`")
+  expect(spec).not.toMatch(/prévia neste PR; UI do editor no seguinte/)
+  expect((spec.match(/verifySession\(request: PreviewServerRequest & \{ readonly expectedContext: DesignContext \}\)/g) ?? []).length).toBe(1)
+})

@@ -103,11 +103,11 @@ export function createPreviewHost(frame, binding, options) {
     }
     /** Starts the life of the next document. Call it right before the load or the submission. */
     function begin(nonce, target, resolve, restorePath) {
-        // Before the first document the iframe may still fire the load event of about:blank.
-        const overlaps = !current?.loaded;
+        // A document replaced before firing its load event may still fire one stale load event.
+        const staleLoads = current !== null && !current.loaded ? 1 : 0;
         retire();
         const next = {
-            nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, abandoned: false, loaded: false,
+            nonce, target, staleLoads, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, abandoned: false, loaded: false,
             timer: window.setTimeout(() => {
                 next.expired = true;
                 const { resolve: settle } = next;
@@ -137,9 +137,6 @@ export function createPreviewHost(frame, binding, options) {
     function accept(document, error) {
         window.clearTimeout(document.timer);
         document.answer = error ? error.code : "ready";
-        // A load event before the first message may be of the document this one replaced.
-        if (document.overlaps)
-            document.loaded = false;
         if (!error && document.rendered !== null && latest === document.rendered)
             latest = null;
         deliver();
@@ -176,8 +173,21 @@ export function createPreviewHost(frame, binding, options) {
             }
             else if (message.type === "morpheus:focus-editor")
                 notify(() => callbacks.onFocusEditor?.());
-            else if (!error)
+            else if (!error) {
+                // A successful reload after an error page restores the channel and announces readiness.
+                const recovered = current.answer !== "ready";
+                if (recovered)
+                    current.answer = "ready";
                 again(current);
+                if (recovered)
+                    notify(() => callbacks.onReady?.());
+            }
+            else if (silence !== undefined && current.answer === "ready") {
+                // The iframe reloaded and the new document is an error page: stop delivering updates.
+                current.answer = error.code;
+                clearSilence();
+                report(error);
+            }
             else {
                 // An error page repeats its own code when it connects again; any other error happened later.
                 if (error.code === current.answer && !error.reason)
@@ -200,6 +210,10 @@ export function createPreviewHost(frame, binding, options) {
     function onLoad() {
         if (!current)
             return;
+        if (current.staleLoads > 0) {
+            current.staleLoads--;
+            return;
+        }
         if (!current.loaded)
             current.loaded = true;
         else if (current.answer) {

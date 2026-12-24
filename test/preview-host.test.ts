@@ -310,6 +310,44 @@ describe("messages of the bound document (C15)", () => {
     expect(preview.events.slice(4)).toEqual(["ready", "error", "focus"])
   })
 
+  it("refreshes the bound answer on a same-correlation reload and keeps runtime errors (round 4 A1)", () => {
+    const [first, second] = [updateOf(), updateOf(withActive(profiles, "product"))]
+    const updates = (preview: ReturnType<typeof previewHost>) => preview.sent.map(item => item.message.update)
+    // Error page -> reload ready: the last update is delivered and onReady fires.
+    const fromError = previewHost()
+    fromError.host.update(first)
+    fromError.host.beginExternalLoad(LOAD)
+    fromError.message("error", LOAD)
+    expect(fromError.events).toEqual(["error"])
+    expect(updates(fromError)).toEqual([])
+    fromError.message("ready", LOAD)
+    expect(fromError.events).toEqual(["error", "ready"])
+    expect(updates(fromError)).toEqual([first])
+    // Ready -> error by reload: updates stop reaching the error page; the next ready resumes them.
+    const toError = previewHost()
+    toError.open()
+    toError.host.update(first)
+    expect(updates(toError)).toEqual([first])
+    toError.load()
+    toError.load()
+    toError.message("error", LOAD)
+    toError.host.update(second)
+    expect(updates(toError)).toEqual([first])
+    expect(toError.events).toEqual(["ready", "error"])
+    toError.message("ready", LOAD)
+    expect(toError.events).toEqual(["ready", "error", "ready"])
+    expect(updates(toError)).toEqual([first, second])
+    // A normal execution error keeps the channel open.
+    const runtime = previewHost()
+    runtime.open()
+    runtime.load()
+    runtime.host.update(first)
+    runtime.message("error", LOAD, { code: "preview.config-invalid", reason: { field: "body" } })
+    runtime.message("error", LOAD)
+    runtime.host.update(second)
+    expect(updates(runtime)).toEqual([first, second])
+  })
+
   it("refuses page messages with host-only codes, free text or nested detail", () => {
     const preview = previewHost()
     preview.open()
@@ -522,6 +560,8 @@ describe("life of each document (preview round 1, item 1)", () => {
     ["a reload of the iframe itself", ["get", "ready", "load", "first ready", "load", "wait"], [], true],
     ["a reload of the iframe that answers after its load event", ["get", "ready", "load", "load", "first ready", "wait"], [], true],
     ["Back to a mute page after a reload of the iframe", ["get", "ready", "load", "first ready", "load", "load", "wait"], [H], false],
+    ["a page that connects after its load event reports Back to the old document (round 4 A2)", ["get", "load", "ready", "post", "load", "ready", "load", "wait"], [H], false],
+    ["chained submissions do not raise a false history warning (round 4 A2)", ["get", "ready", "post", "load", "post", "load", "ready", "load", "wait"], [], true],
     ["dispose while a mute page is being timed", ["get", "ready", "load", "load", "dispose", "wait"], [], false],
     ["dispose before the answer", ["get", "load", "dispose", "ready", "wait", "timeout"], [], false],
   ])("%s", (_name, steps, codes, connected) => {
