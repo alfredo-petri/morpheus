@@ -1,6 +1,6 @@
 # Rendering adapters: CSS, Tailwind, React and Astro
 
-Available since v0.7.0. This guide covers the host-facing rendering layer: converting brand hex colors, generating a host-scoped stylesheet from a resolution, deriving surface attributes, mapping section variants to static Tailwind classes, and applying a resolution in React or Astro without a theme or motion flash. The headless editor session and MCP design tools shipped since v0.8.0 ([editor guide](editor.md), [design MCP](design-mcp.md)); the React editor components and preview remain planned for v0.9.0.
+Available since v0.7.0. This guide covers the host-facing rendering layer: converting brand hex colors, generating a host-scoped stylesheet from a resolution, deriving surface attributes, mapping section variants to static Tailwind classes, and applying a resolution in React or Astro without a theme or motion flash. The headless editor session and MCP design tools shipped since v0.8.0 ([editor guide](editor.md), [design MCP](design-mcp.md)); the React editor components and preview are available since v0.9.0 ([visual editor guide](editor-ui.md), [preview guide](preview.md)).
 
 ## Installation
 

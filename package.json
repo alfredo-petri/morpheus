@@ -40,6 +40,10 @@
       "types": "./dist/react/index.d.ts",
       "default": "./dist/react/index.js"
     },
+    "./react/editor": {
+      "types": "./dist/react/editor/index.d.ts",
+      "default": "./dist/react/editor/index.js"
+    },
     "./astro": {
       "types": "./dist/astro/index.d.ts",
       "default": "./dist/astro/index.js"

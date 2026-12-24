@@ -1,0 +1,15 @@
+---
+import EditorApp from "../components/EditorApp.tsx"
+const lang = "en"
+---
+
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Design editor</title>
+  </head>
+  <body>
+    <div id="editor-root"><EditorApp client:only="react" /></div>
+  </body>
+</html>

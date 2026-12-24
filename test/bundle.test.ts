@@ -23,7 +23,10 @@ describe("C7 public bundle budget", () => {
     expect(report.totalGzipBytes).toBeLessThanOrEqual(BUDGETS.total)
     expect(report.deltaTotalGzipBytes).toBe(report.totalGzipBytes - report.baselineTotalGzipBytes)
     expect(report.publicWithZodGzipBytes).toBeGreaterThan(report.totalGzipBytes)
-    expect(report.others.map(entry => entry.name)).toEqual(expect.arrayContaining(["core", "astro"]))
+    expect(report.others.map(entry => entry.name)).toEqual(expect.arrayContaining(["core", "astro", "react/editor"]))
+    const visualEditor = report.others.find(entry => entry.name === "react/editor")
+    expect(visualEditor?.proposedCeilingGzipBytes).toBe(30000)
+    expect(visualEditor?.withinProposedCeiling).toBe(true)
     expect(formatReport(report)).toContain("public with zod")
     for (const entry of report.entries) {
       const inputs = entry.inputs.join("\n")

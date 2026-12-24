@@ -39,6 +39,8 @@ it("C7: confines imports per entry point in sources and dist/", () => {
     ["src/internal", ".ts", /^\.\.?\//],
     ["src/tailwind", ".ts", /^\.\.?\//, specifier => specifier.startsWith("../core/types")],
     ["src/react", ".ts", /^(\.\.?\/|react$|react\/jsx-runtime$)/],
+    ["src/react/editor", ".ts", /^(\.\.?\/|react$|react\/jsx-runtime$)/],
+    ["src/react/editor", ".tsx", /^(\.\.?\/|react$|react\/jsx-runtime$|react-dom$)/],
     ["src/astro", ".ts", /^\.\.\/css\//],
     ["src/editor", ".ts", /^(\.\.?\/|zod$)/],
     ["src/mcp", ".ts", /^(\.\.?\/|zod$)/],
@@ -50,6 +52,7 @@ it("C7: confines imports per entry point in sources and dist/", () => {
     ["dist/internal", ".js", /^\.\.?\//],
     ["dist/tailwind", ".js", /^$/, specifier => false],
     ["dist/react", ".js", /^(\.\.?\/|react$|react\/jsx-runtime$)/],
+    ["dist/react/editor", ".js", /^(\.\.?\/|react$|react\/jsx-runtime$|react-dom$)/],
     ["dist/astro", ".js", /^\.\.\/css\//],
     ["dist/editor", ".js", /^(\.\.?\/|zod$)/],
     ["dist/mcp", ".js", /^(\.\.?\/|zod$)/],
@@ -65,7 +68,7 @@ it("C7: confines imports per entry point in sources and dist/", () => {
   }
 
   // The browser runtime never reaches Zod, the CSS Zod entry or any planned editor/preview module.
-  const runtimeFiles = files("dist/react", ".js")
+  const runtimeFiles = files("dist/react", ".js").filter(file => !file.path.startsWith("dist/react/editor/"))
   const reached = new Set<string>(runtimeFiles.map(file => file.path))
   expect([...reached].some(path => /(?:^|\/)(editor|mcp|preview|react\/editor)\//.test(path))).toBe(false)
   for (const file of runtimeFiles) {
@@ -76,8 +79,16 @@ it("C7: confines imports per entry point in sources and dist/", () => {
     }
   }
   const packageJson: { exports: Record<string, unknown> } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
-  expect(packageJson.exports).not.toHaveProperty("./react/editor")
-  expect(existsSync(join(root, "src/react/editor"))).toBe(false)
+  expect(packageJson.exports).toHaveProperty("./react/editor")
+  expect(existsSync(join(root, "src/react/editor"))).toBe(true)
+  const visualEditor = files("dist/react/editor", ".js")
+  expect(visualEditor.length).toBeGreaterThan(0)
+  for (const file of visualEditor) {
+    expect(file.text, file.path).not.toMatch(/preview\/server|ConfirmationStore|createEditorSession/)
+  }
+  for (const file of files("src/react/editor", ".tsx").concat(files("src/react/editor", ".ts"))) {
+    expect(file.text, file.path).not.toMatch(/preview\/server\.ts|ConfirmationStore|createEditorSession/)
+  }
   const texts = files("dist", ".js").map(file => file.text)
   expect(texts.some(text => text.includes("createDesignPublication"))).toBe(true)
 })

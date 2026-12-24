@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { deepFreeze, isRecord } from "../core/own.js";
+import { enBase } from "./catalog-en.js";
 import { editorMessages } from "./messages.js";
 const ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const LOCALE = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/;
@@ -232,7 +233,7 @@ function buildCatalogs(base, added, onMissing) {
         const missing = Object.keys(editorMessages.en).filter(key => !Object.hasOwn(partial, key)).sort();
         if (missing.length > 0)
             onMissing?.(missing);
-        const completed = { ...base };
+        const completed = { ...editorMessages.en, ...base };
         for (const key of Object.keys(editorMessages.en)) {
             const present = partial[key];
             if (present !== undefined)
@@ -301,8 +302,9 @@ export function resolveEditorPreferences(input) {
         : hostLocale === "pt-BR"
             ? { ...editorMessages["pt-BR"] }
             : catalogsInspection.raw[hostLocale] ?? undefined;
+    const baseKeys = Object.keys(enBase);
     const hostComplete = hostCatalogRaw !== undefined
-        && Object.keys(editorMessages.en).every(key => Object.hasOwn(hostCatalogRaw, key));
+        && baseKeys.every(key => Object.hasOwn(hostCatalogRaw, key));
     const base = hostComplete && hostCatalogRaw ? { ...hostCatalogRaw } : { ...editorMessages.en };
     const effectiveCatalogs = buildCatalogs(base, catalogsInspection.raw, missing => {
         diagnostics.push({ code: "locale-fallback", layer: "host", option: "locale", reason: { keys: [...missing] } });

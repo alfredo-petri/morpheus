@@ -130,13 +130,19 @@ interface FrameDocument {
   readonly target: PreviewTarget
   /** Update the submitted working design already includes; an accepted answer makes it redundant. */
   readonly rendered: PreviewUpdate | null
-  /** The document before it had not fired its load event, which may still arrive. */
-  readonly overlaps: boolean
+  /** Load events still expected from documents replaced before they fired theirs. */
+  staleLoads: number
   /** Pending submission; undefined for a load and after the submission was resolved. */
   resolve: ((result: PreviewSubmitResult) => void) | undefined
   /** First message; null while the document has not spoken. */
   answer: "ready" | PreviewErrorCode | null
   expired: boolean
+  /** A runtime-looking error that becomes an error page if the reload finishes with a load event. */
+  pendingError: PreviewError | null
+  /** Started by a submission, so a later unasked load is a history traversal rather than a reload. */
+  readonly submitted: boolean
+  /** A timed-out submission is abandoned: its late answer never binds the document. */
+  abandoned: boolean
   /** Its load event arrived, so another one belongs to a document nobody asked for. */
   loaded: boolean
   timer: number
@@ -198,26 +204,31 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
   function retire(): void {
     clearSilence()
     if (!current) return
-    const { nonce, answer, resolve, timer } = current
+    const { nonce, answer, resolve, timer, abandoned } = current
     window.clearTimeout(timer)
-    obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true)
+    if (!abandoned) obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true)
     current = null
     resolve?.(refusal(disposed ? "preview.disposed" : "preview.superseded"))
   }
 
   /** Starts the life of the next document. Call it right before the load or the submission. */
-  function begin(nonce: string, target: PreviewTarget, resolve?: (result: PreviewSubmitResult) => void): void {
-    // Before the first document the iframe may still fire the load event of about:blank.
-    const overlaps = !current?.loaded
+  function begin(nonce: string, target: PreviewTarget, resolve?: (result: PreviewSubmitResult) => void, restorePath?: string): void {
+    // A document replaced before firing its load event may still fire one stale load event.
+    const staleLoads = current !== null && !current.loaded ? 1 : 0
     retire()
     const next: FrameDocument = {
-      nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, loaded: false,
+      nonce, target, staleLoads, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, pendingError: null, submitted: resolve !== undefined, abandoned: false, loaded: false,
       timer: window.setTimeout(() => {
         next.expired = true
         const { resolve: settle } = next
         next.resolve = undefined
-        if (resolve) settle?.(refusal("preview.timeout"))
-        else report({ code: "preview.timeout", reason: { phase: "initial" } })
+        if (resolve) {
+          // The submission failed; abandon its document and restore the previous path so the next
+          // structural edit posts to the document still announced by the caller.
+          next.abandoned = true
+          if (restorePath !== undefined) path = restorePath
+          settle?.(refusal("preview.timeout"))
+        } else report({ code: "preview.timeout", reason: { phase: "initial" } })
       }, timeoutMs),
     }
     current = next
@@ -234,8 +245,6 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
   function accept(document: FrameDocument, error: PreviewError | null): void {
     window.clearTimeout(document.timer)
     document.answer = error ? error.code : "ready"
-    // A load event before the first message may be of the document this one replaced.
-    if (document.overlaps) document.loaded = false
     if (!error && document.rendered !== null && latest === document.rendered) latest = null
     deliver()
     const { resolve } = document
@@ -260,12 +269,31 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
     const { nonce } = message
     const error = message.type === "morpheus:error" ? deepFreeze<PreviewError>({ code: message.code, ...(message.reason ? { reason: message.reason } : {}) }) : null
     if (current?.nonce === nonce) {
+      if (current.abandoned) return
       if (!current.answer) {
         if (message.type !== "morpheus:focus-editor") accept(current, error)
-      } else if (message.type === "morpheus:focus-editor") notify(() => callbacks.onFocusEditor?.())
-      else if (!error) again(current)
-      else {
+      } else if (message.type === "morpheus:focus-editor") {
+        notify(() => callbacks.onFocusEditor?.())
+      }
+      else if (!error) {
+        // A successful reload after an error page restores the channel and announces readiness.
+        const recovered = current.answer !== "ready"
+        current.pendingError = null
+        if (recovered) current.answer = "ready"
+        again(current)
+        if (recovered) notify(() => callbacks.onReady?.())
+      } else if (silence !== undefined && current.answer === "ready") {
+        // The iframe reloaded and the new document is an error page: stop delivering updates.
+        current.answer = error.code
+        current.pendingError = null
+        clearSilence()
+        report(error)
+      } else {
         // An error page repeats its own code when it connects again; any other error happened later.
+        // A reasonless error after the document load may be the error page of a reload whose load event
+        // arrives after its message; the next load confirms it and stops updates without a false history.
+        if (current.answer === "ready" && !error.reason && current.loaded && !current.submitted) current.pendingError = error
+        else current.pendingError = null
         if (error.code === current.answer && !error.reason) again(current)
         report(error)
       }
@@ -282,6 +310,16 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
   /** The history can also bring a browser error page for an old POST, which never says anything. */
   function onLoad(): void {
     if (!current) return
+    if (current.staleLoads > 0) {
+      current.staleLoads--
+      return
+    }
+    if (current.pendingError !== null && current.answer === "ready" && current.loaded) {
+      current.answer = current.pendingError.code
+      current.pendingError = null
+      clearSilence()
+      return
+    }
     if (!current.loaded) current.loaded = true
     else if (current.answer) {
       clearSilence()
@@ -354,9 +392,10 @@ export function createPreviewHost(frame: PreviewHostFrame, binding: EditorPrevie
     if (!values) return invalid("working-values")
     return new Promise(resolve => {
       const nonce = newNonce()
+      const previousPath = path
       path = destination
       watchFrame()
-      begin(nonce, target, resolve)
+      begin(nonce, target, resolve, previousPath)
       send(url.href, { [csrf.field]: csrf.token, nonce, ...values })
     })
   }

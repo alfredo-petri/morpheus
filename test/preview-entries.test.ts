@@ -129,6 +129,15 @@ describe("preview entries (C15, C19, C21)", () => {
     for (const module of ["server.ts", "client.ts"]) expect(readFileSync(join(root, "src/preview", module), "utf8")).not.toMatch(/["']\*["']/)
   })
 
+  it("keeps the visual editor entry free of server, publication and credentials modules (C7, C15, C21)", async () => {
+    const visual = await reach("src/react/editor/index.ts")
+    expect(visual.packages.sort()).toEqual(["react", "react/jsx-runtime", "zod"])
+    expect(visual.modules.filter(module => /preview\/server|publication|postgres|mcp\/|react-dom/.test(module))).toEqual([])
+    const dist = await reach("dist/react/editor/index.js")
+    expect(dist.packages.sort()).toEqual(["react", "react/jsx-runtime", "zod"])
+    expect(dist.modules.filter(module => /preview\/server|publication|postgres|mcp\/|react-dom/.test(module))).toEqual([])
+  })
+
   it("reports the three entries apart from the public budget, which does not change", async () => {
     const report = await measurePackage(root)
     expect(report.others.map(entry => entry.name)).toEqual(expect.arrayContaining(["preview", "preview/server", "preview/client"]))

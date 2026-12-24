@@ -242,6 +242,7 @@ export type DesignOptionsControl =
 export interface DesignOptions {
   readonly controls: Readonly<Record<string, DesignOptionsControl>>
   readonly sections: Readonly<Record<string, {
+    readonly type: string
     readonly effective: string
     readonly pattern?: string
     readonly values: readonly SectionOptionValue[]
@@ -251,7 +252,7 @@ export interface DesignOptions {
   readonly suspended: readonly {
     readonly pattern: string
     readonly controls?: Readonly<Record<string, ControlValue>>
-    readonly sections?: Readonly<Record<string, { readonly variant: string; readonly pattern?: string }>>
+    readonly sections?: Readonly<Record<string, { readonly type: string; readonly variant: string; readonly pattern?: string }>>
   }[]
 }
 
@@ -482,6 +483,8 @@ export type EditorSessionListener = (snapshot: {
 }) => void
 
 export interface EditorSession {
+  /** Frozen manifest captured when the session was created; optional for older host proxies. */
+  readonly manifest?: DesignManifest
   execute(command: string, input: unknown, envelope?: CommandEnvelope): Promise<ExecuteResult>
   state(): EditorState
   preferences(): ResolvedEditorPreferences

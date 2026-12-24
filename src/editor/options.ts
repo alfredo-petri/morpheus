@@ -88,7 +88,8 @@ export function designOptions(input: DesignInput): OptionsResult {
     }
   }
 
-  const sections: Record<string, { effective: string; pattern?: string; values: readonly SectionOptionValue[] }> = {}
+  const sectionTypes = new Map(input.capabilities.sections.map(section => [section.id, section.type]))
+  const sections: Record<string, { type: string; effective: string; pattern?: string; values: readonly SectionOptionValue[] }> = {}
   const chosen = own(config.preferences, active.id)?.sections
   for (const section of input.capabilities.sections) {
     const offered = [...(own(input.capabilities.renderers, section.type) ?? [])]
@@ -101,7 +102,7 @@ export function designOptions(input: DesignInput): OptionsResult {
         offered.includes(variant)
           ? { variant, allowed: true }
           : { variant, allowed: false, code: "variant.unsupported", reason: { type: section.type, offered } })
-      sections[section.id] = { effective: effectiveVariant, values }
+      sections[section.id] = { type: section.type, effective: effectiveVariant, values }
     } else {
       const definition = own(active.sections, section.type)
       if (!definition) continue
@@ -120,7 +121,7 @@ export function designOptions(input: DesignInput): OptionsResult {
             : { pattern: source.id, variant, allowed: false, code: "variant.unsupported", reason: { type: section.type, offered } })
         }
       }
-      sections[section.id] = { effective: effectiveVariant, pattern: effectivePattern, values }
+      sections[section.id] = { type: section.type, effective: effectiveVariant, pattern: effectivePattern, values }
     }
   }
 
@@ -134,7 +135,7 @@ export function designOptions(input: DesignInput): OptionsResult {
   const suspendedBuckets = new Map<string, {
     pattern: string
     controls?: Record<string, ControlValue>
-    sections?: Record<string, { variant: string; pattern?: string }>
+    sections?: Record<string, { type: string; variant: string; pattern?: string }>
   }>()
   for (const item of resolution.suspended) {
     const bucket = suspendedBuckets.get(item.pattern) ?? { pattern: item.pattern }
@@ -145,7 +146,7 @@ export function designOptions(input: DesignInput): OptionsResult {
       if (value !== undefined) bucket.controls = { ...(bucket.controls ?? {}), [item.id]: value }
     } else {
       const choice = own(profile?.sections, item.id)
-      if (choice) bucket.sections = { ...(bucket.sections ?? {}), [item.id]: { variant: choice.variant, ...(choice.pattern === undefined ? {} : { pattern: choice.pattern }) } }
+      if (choice) bucket.sections = { ...(bucket.sections ?? {}), [item.id]: { type: sectionTypes.get(item.id) ?? item.id, variant: choice.variant, ...(choice.pattern === undefined ? {} : { pattern: choice.pattern }) } }
     }
   }
   const suspended = [...suspendedBuckets.values()]

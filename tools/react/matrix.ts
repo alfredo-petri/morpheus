@@ -27,8 +27,8 @@ for (const major of versions) {
   try {
     writeFileSync(join(work, "package.json"), `${JSON.stringify({ name: `react-matrix-${major}`, private: true, type: "module" }, null, 2)}\n`)
     writeFileSync(join(work, "tsconfig.json"), `${JSON.stringify({
-      compilerOptions: { strict: true, target: "ES2024", module: "NodeNext", moduleResolution: "NodeNext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: false, types: ["node"], jsx: "preserve" },
-      include: ["test/**/*.ts"],
+      compilerOptions: { strict: true, target: "ES2024", module: "NodeNext", moduleResolution: "NodeNext", noEmit: true, allowImportingTsExtensions: true, skipLibCheck: false, types: ["node"], jsx: "react-jsx" },
+      include: ["test/**/*.ts", "test/**/*.tsx"],
     }, null, 2)}\n`)
     mkdirSync(join(work, "test"))
     copyFileSync(join(root, "test/react.test.ts"), join(work, "test/react.test.ts"))
@@ -37,7 +37,13 @@ for (const major of versions) {
     copyFileSync(join(root, "test/compat-old.ts"), join(work, "test/compat-old.ts"))
     copyFileSync(join(root, "test/compat-react.test.ts"), join(work, "test/compat-react.test.ts"))
     copyFileSync(join(root, "test/fixtures.ts"), join(work, "test/fixtures.ts"))
-    const testFiles = ["test/react.test.ts", "test/react-ssr.test.ts", "test/react-hydration.test.ts", "test/compat-react.test.ts"]
+    copyFileSync(join(root, "test/react-editor.test.tsx"), join(work, "test/react-editor.test.tsx"))
+    copyFileSync(join(root, "test/react-editor-ssr.test.ts"), join(work, "test/react-editor-ssr.test.ts"))
+    copyFileSync(join(root, "test/react-editor-hydration.test.tsx"), join(work, "test/react-editor-hydration.test.tsx"))
+    const testFiles = [
+      "test/react.test.ts", "test/react-ssr.test.ts", "test/react-hydration.test.ts", "test/compat-react.test.ts",
+      "test/react-editor.test.tsx", "test/react-editor-ssr.test.ts", "test/react-editor-hydration.test.tsx",
+    ]
     if (major === "19") {
       copyFileSync(join(root, "test/react-activity.test.ts"), join(work, "test/react-activity.test.ts"))
       testFiles.push("test/react-activity.test.ts")

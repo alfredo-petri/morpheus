@@ -150,6 +150,27 @@ it("documents the preview guide, tables and example verbatim and runs it (C20)",
   expect(firstColumn(section("docs/preview.md", "Policy actions")).sort()).toEqual([...PREVIEW_ACTIONS].sort())
 })
 
+it("documents the visual editor guide, lists every export, example and the browser proxy (C14, C17, C18, C20)", async () => {
+  const code = section("docs/editor-ui.md", "Example").find((token): token is Tokens.Code => token.type === "code")
+  expect(code?.lang).toBe("ts")
+  expect(`${code?.text}\n`).toBe(read("examples/editor-ui.ts"))
+  await expect(import("../examples/editor-ui.ts")).resolves.toBeDefined()
+  expect(read("docs/INDEX.md")).toContain("(editor-ui.md)")
+  expect(read("docs/editor.md")).toContain("(editor-ui.md)")
+  expect(read("docs/preview.md")).toContain("(editor-ui.md)")
+  const guide = read("docs/editor-ui.md")
+  for (const exported of ["DesignEditor", "PreviewFrame", "validateEditorPreviewBinding", "EditorButton", "EditorDialog", "EditorRadioGroup", "EditorSelect"]) {
+    expect(guide).toContain(exported)
+  }
+  expect(guide).toContain("onValueChange(value)")
+  expect(guide).toContain("editor.session-expired")
+  expect(guide).toContain("WCAG 2.2")
+  expect(guide).toContain("color-scheme: light dark")
+  const pkg: { exports: Record<string, unknown> } = JSON.parse(read("package.json"))
+  expect(pkg.exports).toHaveProperty("./react/editor")
+  expect(read("README.md")).toContain("./react/editor")
+})
+
 it("documents the 0.9.0 literal reference manifest and the preview snapshot failure detail", () => {
   const rendering = readFileSync("docs/rendering.md", "utf8")
   expect(rendering).toContain("referenceManifestLiteral")
@@ -349,4 +370,73 @@ it("documents the Activity limit of the cleanup and the 1700 B React budget amen
   expect(cleanup).toMatch(/`Activity`[^.;]*hidden[^.;]*(cleared|removed)/)
   const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
   expect(spec.split("\n").find(line => line.startsWith("| Q23 "))).toMatch(/1700 B/)
+})
+
+
+it("documents the round 3 timeout contract and the formal preview scale and preset limitations", () => {
+  const guide = readFileSync("docs/editor-ui.md", "utf8")
+  expect(guide).toMatch(/visual scale/i)
+  expect(guide).toMatch(/PreviewFrame[^\n]*does not scale or zoom|does not scale or zoom/i)
+  expect(guide).toMatch(/does not read the captured preset registry/i)
+  expect(guide).toMatch(/intentionally exposes no presets list/i)
+  expect(guide).toMatch(/formal limitation|limitation in 0\.9\.0/i)
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).toMatch(/Emenda formal da rodada 3/i)
+  expect(spec).toMatch(/escala visual[^\n]*(não entregue|limitação|adiada)/i)
+  expect(spec).toMatch(/presets registrados[^\n]*(não|limitação)/i)
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/timed-out submission is abandoned/i)
+  expect(preview).toMatch(/late answer[^\n]*ignored/i)
+  expect(preview).toMatch(/restores the path of the previous document/i)
+})
+
+
+it("documents the delivered 0.9.0 editor and preview docs and the integrated spec base without stale leftovers (round 4 B audit)", () => {
+  const rendering = readFileSync("docs/rendering.md", "utf8")
+  expect(rendering).not.toContain("remain planned for v0.9.0")
+  expect(rendering).toContain("available since v0.9.0")
+  const publication = readFileSync("docs/publication.md", "utf8")
+  expect(publication).not.toContain("isolated preview are planned for v0.9.0")
+  expect(publication).toContain("ship in v0.9.0")
+  const spec = readFileSync("specs/005-editor-adapters.md", "utf8")
+  expect(spec).not.toContain("Base integrada: `main` em `49ac57a`")
+  expect(spec).toContain("Base integrada: `main` em `86fbbb6`")
+  expect(spec).not.toContain("A base é a `main` em `49ac57a`")
+  expect(spec).not.toMatch(/prévia neste PR; UI do editor no seguinte/)
+  expect((spec.match(/verifySession\(request: PreviewServerRequest & \{ readonly expectedContext: DesignContext \}\)/g) ?? []).length).toBe(1)
+})
+
+
+it("documents the visual editor, preview binding export and validators as delivered 0.9.0 state (round 4 item 13)", () => {
+  const core = readFileSync("docs/core.md", "utf8")
+  expect(core).not.toContain("Not available yet: the visual React editor")
+  expect(core).not.toContain("The visual editor is planned for v0.9.0")
+  expect(core).toContain("editor-ui.md")
+  const design = readFileSync("docs/design.md", "utf8")
+  expect(design).not.toContain("remain planned for v0.9.0")
+  expect(design).not.toContain("visual editor, preview and React editor components are planned for v0.9.0")
+  expect(design).toContain("editor-ui.md")
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).not.toContain("will be exported as `validateEditorPreviewBinding(binding)`")
+  expect(preview).toMatch(/exported as `validateEditorPreviewBinding\(binding\)` from `\.\/react\/editor`/i)
+})
+
+
+it("documents no unavailable reference renderers, error-page preview focus and no fixed editor bundle number (round 5 items 7 and 8, round 6 item 5)", () => {
+  const design = readFileSync("docs/design.md", "utf8")
+  expect(design).not.toMatch(/reference renderers are available/)
+  const preview = readFileSync("docs/preview.md", "utf8")
+  expect(preview).toMatch(/bound error page[^\n]*focus|focus[^\n]*bound error page/i)
+  const editorUi = readFileSync("docs/editor-ui.md", "utf8")
+  expect(editorUi).not.toMatch(/\b\d{1,3}(?:,\d{3})+ B gzip/)
+  expect(editorUi).not.toContain("29,988")
+  expect(editorUi).not.toContain("29,726")
+  expect(editorUi).not.toContain("29,739")
+  expect(editorUi).toContain("administrative bundle is measured and has a proposed ceiling")
+})
+
+it("documents the React portal dialog slot focus-trap limitation (round 6 item 6)", () => {
+  const editorUi = readFileSync("docs/editor-ui.md", "utf8")
+  expect(editorUi).toMatch(/portal/i)
+  expect(editorUi).toMatch(/focus trap|focus-trap|focus containment/i)
 })

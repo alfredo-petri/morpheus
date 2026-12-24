@@ -29,6 +29,7 @@ export const EXAMPLES: Readonly<Record<string, string>> = {
 /** Documented examples that need React (and react-dom/server); they run only in React consumers. */
 export const REACT_EXAMPLES: Readonly<Record<string, string>> = {
   "examples/react.ts": "react example: server markup without inline styles",
+  "examples/editor-ui.ts": "editor-ui example: PreviewFrame validated the binding without a URL correlation in server markup",
 }
 
 /** Compiled files behind every `exports` entry; they must be in the tagged tree and the installation. */
@@ -48,6 +49,8 @@ export const ENTRY_POINTS: readonly string[] = [
   "dist/tailwind/theme.css",
   "dist/react/index.js",
   "dist/react/index.d.ts",
+  "dist/react/editor/index.js",
+  "dist/react/editor/index.d.ts",
   "dist/astro/index.js",
   "dist/astro/index.d.ts",
   "dist/editor/index.js",

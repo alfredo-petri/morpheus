@@ -94,25 +94,32 @@ export function createPreviewHost(frame, binding, options) {
         clearSilence();
         if (!current)
             return;
-        const { nonce, answer, resolve, timer } = current;
+        const { nonce, answer, resolve, timer, abandoned } = current;
         window.clearTimeout(timer);
-        obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true);
+        if (!abandoned)
+            obsolete.set(nonce, answer !== null || obsolete.get(nonce) === true);
         current = null;
         resolve?.(refusal(disposed ? "preview.disposed" : "preview.superseded"));
     }
     /** Starts the life of the next document. Call it right before the load or the submission. */
-    function begin(nonce, target, resolve) {
-        // Before the first document the iframe may still fire the load event of about:blank.
-        const overlaps = !current?.loaded;
+    function begin(nonce, target, resolve, restorePath) {
+        // A document replaced before firing its load event may still fire one stale load event.
+        const staleLoads = current !== null && !current.loaded ? 1 : 0;
         retire();
         const next = {
-            nonce, target, overlaps, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, loaded: false,
+            nonce, target, staleLoads, resolve, rendered: resolve && target.kind === "draft" ? latest : null, answer: null, expired: false, pendingError: null, submitted: resolve !== undefined, abandoned: false, loaded: false,
             timer: window.setTimeout(() => {
                 next.expired = true;
                 const { resolve: settle } = next;
                 next.resolve = undefined;
-                if (resolve)
+                if (resolve) {
+                    // The submission failed; abandon its document and restore the previous path so the next
+                    // structural edit posts to the document still announced by the caller.
+                    next.abandoned = true;
+                    if (restorePath !== undefined)
+                        path = restorePath;
                     settle?.(refusal("preview.timeout"));
+                }
                 else
                     report({ code: "preview.timeout", reason: { phase: "initial" } });
             }, timeoutMs),
@@ -130,9 +137,6 @@ export function createPreviewHost(frame, binding, options) {
     function accept(document, error) {
         window.clearTimeout(document.timer);
         document.answer = error ? error.code : "ready";
-        // A load event before the first message may be of the document this one replaced.
-        if (document.overlaps)
-            document.loaded = false;
         if (!error && document.rendered !== null && latest === document.rendered)
             latest = null;
         deliver();
@@ -161,16 +165,40 @@ export function createPreviewHost(frame, binding, options) {
         const { nonce } = message;
         const error = message.type === "morpheus:error" ? deepFreeze({ code: message.code, ...(message.reason ? { reason: message.reason } : {}) }) : null;
         if (current?.nonce === nonce) {
+            if (current.abandoned)
+                return;
             if (!current.answer) {
                 if (message.type !== "morpheus:focus-editor")
                     accept(current, error);
             }
-            else if (message.type === "morpheus:focus-editor")
+            else if (message.type === "morpheus:focus-editor") {
                 notify(() => callbacks.onFocusEditor?.());
-            else if (!error)
+            }
+            else if (!error) {
+                // A successful reload after an error page restores the channel and announces readiness.
+                const recovered = current.answer !== "ready";
+                current.pendingError = null;
+                if (recovered)
+                    current.answer = "ready";
                 again(current);
+                if (recovered)
+                    notify(() => callbacks.onReady?.());
+            }
+            else if (silence !== undefined && current.answer === "ready") {
+                // The iframe reloaded and the new document is an error page: stop delivering updates.
+                current.answer = error.code;
+                current.pendingError = null;
+                clearSilence();
+                report(error);
+            }
             else {
                 // An error page repeats its own code when it connects again; any other error happened later.
+                // A reasonless error after the document load may be the error page of a reload whose load event
+                // arrives after its message; the next load confirms it and stops updates without a false history.
+                if (current.answer === "ready" && !error.reason && current.loaded && !current.submitted)
+                    current.pendingError = error;
+                else
+                    current.pendingError = null;
                 if (error.code === current.answer && !error.reason)
                     again(current);
                 report(error);
@@ -191,6 +219,16 @@ export function createPreviewHost(frame, binding, options) {
     function onLoad() {
         if (!current)
             return;
+        if (current.staleLoads > 0) {
+            current.staleLoads--;
+            return;
+        }
+        if (current.pendingError !== null && current.answer === "ready" && current.loaded) {
+            current.answer = current.pendingError.code;
+            current.pendingError = null;
+            clearSilence();
+            return;
+        }
         if (!current.loaded)
             current.loaded = true;
         else if (current.answer) {
@@ -267,9 +305,10 @@ export function createPreviewHost(frame, binding, options) {
             return invalid("working-values");
         return new Promise(resolve => {
             const nonce = newNonce();
+            const previousPath = path;
             path = destination;
             watchFrame();
-            begin(nonce, target, resolve);
+            begin(nonce, target, resolve, previousPath);
             send(url.href, { [csrf.field]: csrf.token, nonce, ...values });
         });
     }

@@ -242,6 +242,29 @@ describe("structural submissions (C15, C17)", () => {
     expect([preview.events.filter(event => event === "error"), preview.sent]).toEqual([[], []])
   })
 
+  it("abandons a timed-out submission, ignores its late answer and restores the working path for the next edit (round 3 item 5)", async () => {
+    const preview = previewHost({ timeoutMs: 1000 })
+    preview.open()
+    const navigation = preview.host.navigate({ path: "/published" })
+    expect(preview.submissions).toHaveLength(1)
+    expect(preview.submissions[0]).toMatchObject({ action: `${PREVIEW}/published` })
+    expect(preview.submissions[0]!.fields).not.toHaveProperty("config")
+    vi.advanceTimersByTime(1000)
+    expect(await navigation).toEqual({ ok: false, error: { code: "preview.timeout" } })
+    // A late ready from the timed-out published document does not bind it or call callbacks.
+    preview.answer()
+    preview.message("error", preview.nonce(), { code: "preview.config-invalid" })
+    expect(preview.events).toEqual(["ready"])
+    // The next structural edit targets the previous working path and carries the configuration.
+    const edit = preview.host.submitStructural()
+    expect(preview.submissions).toHaveLength(2)
+    expect(preview.submissions[1]!.action).toBe(`${PREVIEW}/preview`)
+    expect(JSON.parse(preview.submissions[1]!.fields.config!)).toEqual(profiles)
+    expect(preview.submissions[1]!.fields).toMatchObject({ locale: "en" })
+    preview.answer()
+    expect(await edit).toEqual({ ok: true })
+  })
+
   it("refuses unknown paths, paths without POST and bad values without ending the pending one", async () => {
     const preview = previewHost()
     preview.open()
@@ -285,6 +308,52 @@ describe("messages of the bound document (C15)", () => {
     preview.message("focus-editor", nonce)
     preview.message("focus-editor", LOAD)
     expect(preview.events.slice(4)).toEqual(["ready", "error", "focus"])
+  })
+
+  it("notifies focus from a bound error page (round 5 item 3)", () => {
+    const preview = previewHost()
+    preview.host.beginExternalLoad(LOAD)
+    preview.message("error", LOAD)
+    preview.message("focus-editor", LOAD)
+    expect(preview.events).toEqual(["error", "focus"])
+  })
+
+  it("refreshes the bound answer on a same-correlation reload and keeps runtime errors (round 4 A1)", () => {
+    const [first, second] = [updateOf(), updateOf(withActive(profiles, "product"))]
+    const updates = (preview: ReturnType<typeof previewHost>) => preview.sent.map(item => item.message.update)
+    // Error page -> reload ready: the last update is delivered and onReady fires.
+    const fromError = previewHost()
+    fromError.host.update(first)
+    fromError.host.beginExternalLoad(LOAD)
+    fromError.message("error", LOAD)
+    expect(fromError.events).toEqual(["error"])
+    expect(updates(fromError)).toEqual([])
+    fromError.message("ready", LOAD)
+    expect(fromError.events).toEqual(["error", "ready"])
+    expect(updates(fromError)).toEqual([first])
+    // Ready -> error by reload: updates stop reaching the error page; the next ready resumes them.
+    const toError = previewHost()
+    toError.open()
+    toError.host.update(first)
+    expect(updates(toError)).toEqual([first])
+    toError.load()
+    toError.load()
+    toError.message("error", LOAD)
+    toError.host.update(second)
+    expect(updates(toError)).toEqual([first])
+    expect(toError.events).toEqual(["ready", "error"])
+    toError.message("ready", LOAD)
+    expect(toError.events).toEqual(["ready", "error", "ready"])
+    expect(updates(toError)).toEqual([first, second])
+    // A normal execution error keeps the channel open.
+    const runtime = previewHost()
+    runtime.open()
+    runtime.load()
+    runtime.host.update(first)
+    runtime.message("error", LOAD, { code: "preview.config-invalid", reason: { field: "body" } })
+    runtime.message("error", LOAD)
+    runtime.host.update(second)
+    expect(updates(runtime)).toEqual([first, second])
   })
 
   it("refuses page messages with host-only codes, free text or nested detail", () => {
@@ -475,7 +544,7 @@ describe("life of each document (preview round 1, item 1)", () => {
   // One letter-like step per browser event. `mute load` is a document that loads and never speaks.
   type Step = "get" | "post" | "load" | "ready" | "refused" | "runtime" | "first ready" | "timeout" | "wait" | "dispose"
   const T = "preview.timeout", H = "preview.superseded", E = "preview.config-invalid"
-  it.each<[string, Step[], string[], boolean]>([
+  it.each<[string, Step[], string[], boolean, boolean?]>([
     ["a load that answers before its load event", ["get", "ready", "load", "wait"], [], true],
     ["a load that answers after its load event", ["get", "load", "ready", "wait"], [], true],
     ["GET after a mute load", ["get", "load", "timeout", "get", "ready", "load", "wait"], [T], true],
@@ -499,9 +568,12 @@ describe("life of each document (preview round 1, item 1)", () => {
     ["a reload of the iframe itself", ["get", "ready", "load", "first ready", "load", "wait"], [], true],
     ["a reload of the iframe that answers after its load event", ["get", "ready", "load", "load", "first ready", "wait"], [], true],
     ["Back to a mute page after a reload of the iframe", ["get", "ready", "load", "first ready", "load", "load", "wait"], [H], false],
+    ["a page that connects after its load event reports Back to the old document (round 4 A2)", ["get", "load", "ready", "post", "load", "ready", "load", "wait"], [H], false],
+    ["a reload error page whose error precedes its load event stops updates without a false history warning (round 4 item 6)", ["get", "ready", "load", "refused", "load", "wait"], [E], false, true],
+    ["chained submissions do not raise a false history warning (round 4 A2)", ["get", "ready", "post", "load", "post", "load", "ready", "load", "wait"], [], true],
     ["dispose while a mute page is being timed", ["get", "ready", "load", "load", "dispose", "wait"], [], false],
     ["dispose before the answer", ["get", "load", "dispose", "ready", "wait", "timeout"], [], false],
-  ])("%s", (_name, steps, codes, connected) => {
+  ])("%s", (_name, steps, codes, connected, focusGiven) => {
     const preview = previewHost()
     let letter = 97
     let first = ""
@@ -528,7 +600,7 @@ describe("life of each document (preview round 1, item 1)", () => {
     preview.events.length = 0
     preview.host.update(updateOf())
     preview.message("focus-editor", current)
-    expect([preview.sent.length, preview.events]).toEqual(connected ? [1, ["focus"]] : [0, []])
+    expect([preview.sent.length, preview.events]).toEqual(connected ? [1, ["focus"]] : focusGiven ? [0, ["focus"]] : [0, []])
   })
 })
 

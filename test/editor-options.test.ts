@@ -38,7 +38,8 @@ describe("C8: applicable options with reasons", () => {
       })
       expect(effects.values).toContainEqual({ value: "off", allowed: true })
     }
-    expect(result.value.sections.work).toMatchObject({ effective: "grid" })
+    expect(result.value.sections.work).toMatchObject({ type: "projects", effective: "grid" })
+    expect(result.value.sections.notes).toMatchObject({ type: "articles", effective: "cards" })
     expect(result.value.sections.work?.values).toContainEqual(
       { variant: "bento", allowed: false, code: "variant.unsupported", reason: { type: "projects", offered: ["list", "grid"] } },
     )
@@ -104,6 +105,15 @@ describe("C8: applicable options with reasons", () => {
     ])
     expect(blocked.value.suspended).toEqual([
       { pattern: "editorial", controls: { readingWidth: 70 } },
+    ])
+  })
+
+  it("tags suspended section preferences with the section type", () => {
+    const result = designOptions({ context, capabilities, manifest: referenceManifest, config: profiles })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.suspended).toEqual([
+      { pattern: "product", sections: { work: { type: "projects", variant: "bento" } } },
     ])
   })
 

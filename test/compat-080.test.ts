@@ -245,7 +245,7 @@ describeCompat("compatibility with the published 0.8.0 dist", () => {
 
   // Everything 0.9.0 adds to the entries of 0.8.0. Any other difference is a change of contract.
   const ADDED_EXPORTS = { core: ["referenceManifestLiteral"], css: [], astro: [], publication: [], editor: [] } as const
-  const ADDED_ENTRIES = ["./preview", "./preview/client", "./preview/server"]
+  const ADDED_ENTRIES = ["./preview", "./preview/client", "./preview/server", "./react/editor"]
 
   it("adds only the listed runtime exports and keeps the referenceManifest value", () => {
     for (const key of ["core", "css", "astro", "publication", "editor"] as const) {
@@ -279,6 +279,22 @@ describeCompat("compatibility with the published 0.8.0 dist", () => {
     const declared = added.literal.exec(readFileSync(join(root, "dist/core/reference.d.ts"), "utf8"))?.[1] ?? ""
     const value = new Function(`return ${declared.replaceAll("readonly ", "").replaceAll(";", ",")}`)() as unknown
     expect(value).toEqual(oldModules.core.referenceManifest)
+  })
+
+  it("adds only manifest? and sections[*].type to the editor declarations (round 3 item 15)", () => {
+    const before = readFileSync(join(oldRoot, "./dist/editor/types.d.ts"), "utf8")
+    const now = readFileSync(join(root, "./dist/editor/types.d.ts"), "utf8")
+    const allowed = [
+      ["    /** Frozen manifest captured when the session was created; optional for older host proxies. */\n    readonly manifest?: DesignManifest;\n", 1],
+      ["            readonly type: string;\n", 1],
+      ["        readonly type: string;\n", 1],
+    ] as const
+    let stripped = now
+    for (const [text, count] of allowed) {
+      expect(stripped.split(text).length - 1, text).toBe(count)
+      stripped = stripped.replaceAll(text, "")
+    }
+    expect(stripped).toBe(before)
   })
 
   it("ignores undefined keys in diffDesign (0.8.0 reported them)", () => {

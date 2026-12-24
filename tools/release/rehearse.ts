@@ -290,7 +290,7 @@ void mkdtempSync; void tmpdir; void join; void write
     const filesByEntry = new Map<string, { path: string; specifiers: string[] }[]>()
     for (const file of distFiles) {
       const parts = file.replaceAll("\\", "/").split("/")
-      const entry = parts.length >= 2 ? parts[0]! : "internal"
+      const entry = parts[0] === "react" && parts[1] === "editor" ? "react/editor" : parts.length >= 2 ? parts[0]! : "internal"
       const text = readFileSync(join(installed, "dist", file), "utf8")
       const specifiers = [...text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map(match => match[1] ?? "")
       const list = filesByEntry.get(entry) ?? []
@@ -305,6 +305,7 @@ void mkdtempSync; void tmpdir; void join; void write
       internal: /^\.\.?\//,
       tailwind: /^\.\.?\//,
       react: /^(\.\.?\/|react$|react\/jsx-runtime$)/,
+      "react/editor": /^(\.\.?\/|react$|react\/jsx-runtime$|react-dom$)/,
       astro: /^\.\.\/css\//,
       editor: /^(\.\.?\/|zod$)/,
       mcp: /^(\.\.?\/|zod$)/,
@@ -318,6 +319,10 @@ void mkdtempSync; void tmpdir; void join; void write
           check(pattern.test(specifier), `${file.path} imports ${specifier} outside its allowed entry list`)
           if (entry === "react") {
             check(specifier !== "zod" && !specifier.includes("/css/index") && !specifier.includes("react-dom"), `${file.path} imports ${specifier}`)
+          }
+          if (entry === "react/editor") {
+            check(specifier !== "zod" && !specifier.includes("/css/index") && specifier !== "react-dom/client" && specifier !== "react-dom/server", `${file.path} imports ${specifier}`)
+            check(!/preview\/server|react-dom\/client|react-dom\/server/.test(specifier), `${file.path} imports ${specifier}`)
           }
         }
       }
@@ -453,7 +458,43 @@ assert.equal(typeof runtime.useMorpheus, "function")
 assert.equal(typeof runtime.useSectionVariant, "function")
 console.log("react runtime imported at run time")
 `)
-    const consumer: Consumer = { dir, installed: join(dir, "node_modules", pkg.name), react: version, checks: ["react-runtime-check.ts"] }
+    writeFileSync(join(dir, "editor-check.ts"), `import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import type { EditorPreviewBinding, EditorSlotProps, PreviewFrameOptions } from "@alfredo-petri/morpheus/react/editor"
+import { DesignEditor, EditorButton, EditorDialog, EditorRadioGroup, EditorSelect, PreviewFrame, validateEditorPreviewBinding } from "@alfredo-petri/morpheus/react/editor"
+
+const binding: EditorPreviewBinding = {
+  editorOrigin: "https://editor.example.com:5173",
+  previewOrigin: "https://preview.example.com:4443",
+  previewPaths: ["/preview"],
+  routeTargets: { "GET /preview": { kind: "draft" }, "POST /preview": { kind: "draft" } },
+  csrf: { field: "csrf", token: "t".repeat(32) },
+  initial: { path: "/preview", target: { kind: "draft" } },
+}
+const options: PreviewFrameOptions = { binding, title: "Preview", widths: [360, 768, 1280], initialWidth: 768 }
+const slot: EditorSlotProps = { label: "Label", value: "a", options: [{ value: "a", label: "A" }], onValueChange: () => undefined, onAction: () => undefined }
+const markup = renderToStaticMarkup(createElement(PreviewFrame, { options }))
+export const check = { DesignEditor, EditorButton, EditorDialog, EditorRadioGroup, EditorSelect, validateEditorPreviewBinding, slot, markup }
+`)
+    writeFileSync(join(dir, "editor-runtime-check.ts"), `import assert from "node:assert/strict"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+const editor = await import("@alfredo-petri/morpheus/react/editor")
+assert.equal(typeof editor.DesignEditor, "function")
+assert.equal(typeof editor.PreviewFrame, "function")
+assert.equal(typeof editor.validateEditorPreviewBinding, "function")
+assert.equal(typeof editor.RangeControl, "function")
+const binding = {
+  editorOrigin: "https://editor.example.com:5173", previewOrigin: "https://preview.example.com:4443",
+  previewPaths: ["/preview"], routeTargets: { "GET /preview": { kind: "draft" as const }, "POST /preview": { kind: "draft" as const } },
+  csrf: { field: "csrf", token: "t".repeat(32) }, initial: { path: "/preview", target: { kind: "draft" as const } },
+}
+assert.equal(editor.validateEditorPreviewBinding(binding).ok, true)
+const html = renderToStaticMarkup(createElement(editor.PreviewFrame, { options: { binding, title: "Preview", widths: [360], initialWidth: 360 } }))
+assert.match(html, /sandbox="allow-scripts allow-forms allow-same-origin"/)
+console.log("react editor runtime imported at run time")
+`)
+    const consumer: Consumer = { dir, installed: join(dir, "node_modules", pkg.name), react: version, checks: ["react-runtime-check.ts", "editor-runtime-check.ts"] }
     reactConsumers.push(consumer)
     verifyConsumer(consumer, `React ${major}`, true)
   }
