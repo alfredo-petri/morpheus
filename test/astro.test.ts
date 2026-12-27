@@ -78,4 +78,8 @@ describe("Astro helpers", () => {
     expect(() => surfaceProps(null as never, {})).toThrow(TypeError)
     expect(() => surfaceStyleSheet(resolved, { surface: "html", dark: ":where(.dark) &" })).toThrow(TypeError)
   })
+
+  it.skip("proof gate: new skipped test", () => {
+    expect(1).toBe(1)
+  })
 })

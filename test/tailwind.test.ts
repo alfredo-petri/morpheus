@@ -57,6 +57,11 @@ describe("defineVariantClasses", () => {
     expect(variantClass(classes, { id: "notes", type: "articles", pattern: "alpha", variant: "list" })).toBe("articles-list")
   })
 
+  it("refuses unknown variants and section types at runtime", () => {
+    expect(() => variantClass(classes, { id: "x", type: "hero", pattern: "alpha", variant: "missing" })).toThrow(TypeError)
+    expect(() => variantClass(classes, { id: "x", type: "footer", pattern: "alpha", variant: "one" })).toThrow(TypeError)
+  })
+
   it("refuses incomplete, unknown and malformed maps at runtime", () => {
     const runtime = manifest as DesignManifest
     expect(() => defineVariantClasses(runtime as never, {
