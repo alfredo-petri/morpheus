@@ -6,19 +6,19 @@ Consulte quando for classificar testes, rodar localmente, alterar projetos, shar
 
 A suíte completa roda só no GitHub e a CI é a validação que decide, também para as revisoras. Localmente roda apenas o que a etapa tocou: um projeto (`pnpm test:core`, `pnpm test:dom`, `pnpm test:docs-mcp`, `pnpm test:postgres`, `pnpm --dir fixtures/rendering test`, `pnpm test:colors`) ou as relações de `origin/main` (`pnpm test:changed`). `pnpm test` continua rodando os 64 arquivos Vitest fora do PostgreSQL, sem banco; `pnpm test:postgres` continua falhando sem `MORPHEUS_TEST_DATABASE_URL` e `pnpm test:postgres:docker` continua subindo o PostgreSQL descartável.
 
-A GitHub Free aceita 20 jobs simultâneos por conta ([limite oficial](https://docs.github.com/en/actions/reference/limits)), compartilhados entre Portfolio, Morpheus e Scriptum. A CI atual chega a 35 jobs ativos no mesmo PR (package, browser, manual e 32 jobs de cor); a nova CI tem 10 jobs definidos, 14 execuções no PR (12 em paralelo, `ci` serial e `browser-promotion` pulado fora de tag/dispatch), abaixo do limite compartilhado de 13 jobs simultâneos. Os 32 shards de cor continuam existindo, reagrupados em 2 jobs de 16, sem perder faixa nem relatório.
+A GitHub Free aceita 20 jobs simultâneos por conta ([limite oficial](https://docs.github.com/en/actions/reference/limits)), compartilhados entre Portfolio, Morpheus e Scriptum. A CI atual chega a 35 jobs ativos no mesmo PR (package, browser, manual e 32 jobs de cor); a nova CI tem 10 jobs definidos; no PR são 13 execuções ativas (12 em paralelo + `ci` serial) e `browser-promotion` pulado fora de tag/dispatch, com pico de 12 simultâneos abaixo do limite compartilhado de 13. Os 32 shards de cor continuam existindo, reagrupados em 2 jobs de 16, sem perder faixa nem relatório.
 
 ## Plano antes da implementação
 
 Medições de 2026-12-24 (run 51538694646 e jobs de cor do mesmo PR, Node 26, GitHub-hosted):
 
-| Medida | Antes | Depois (medido no PR #17, run 52039034489) |
+| Medida | Antes | Depois (medido no PR #17, run 52042527232) |
 | --- | --- | --- |
-| Jobs ativos por PR | 35 (package 1, browser 1, docs 1, colors 32) | 13 no pico + gate `ci` serial |
-| Tempo de parede do PR | ~3,4 min (fila dos 32 colors) | 2,3 min (package 1m44s; browser 1m40s/1m38s; cores 56s/45s; núcleo 49s/28s) |
-| Jobs de cor simultâneos | 32 de ~20 s | 2 de 16 shards (56 s e 45 s), 32 relatórios preservados; 26,6 s somados de shard |
-| Vitest | 63 arquivos/1132 testes fora do PG; 8/21 no PG | 72 arquivos/1160 testes (71 existentes preservados + 1 guarda; 4 projetos, 2 shards cada) |
-| Navegador | 3 specs/69 passam + 1 skip condicional em 1 job (1,7 min) | 2 shards `{preview}` (36) e `{editor, rendering}` (33+1 skip), 1m40s/1m38s |
+| Jobs ativos por PR | 35 (package 1, browser 1, docs 1, colors 32) | 13 ativos: 12 simultâneos + gate `ci` serial |
+| Tempo de parede do PR | ~3,4 min (fila dos 32 colors) | job mais longo 1m56s (package); browser 1m38s/1m24s; cores 57s/51s; núcleo 51s/26s; baseline 36s; ci 17s; parede 5m35s com fila compartilhada |
+| Jobs de cor simultâneos | 32 de ~20 s | 2 de 16 shards (57 s e 51 s), 32 relatórios preservados; 30,1 s somados de shard |
+| Vitest | 63 arquivos/1132 testes fora do PG; 8/21 no PG | 72 arquivos/1165 testes (71 existentes preservados + guarda; 4 projetos, shards 2/1/1/2) |
+| Navegador | 3 specs/69 passam + 1 skip condicional em 1 job (1,7 min) | 2 shards `{preview}` (36) e `{editor, rendering}` (33+1 skip), 1m38s/1m24s |
 | Timeout | package/browser/docs sem timeout; colors 10 min | timeout explícito em todos os jobs; colors mantém 10 min |
 
 Dependência real e duração (testes/ms por arquivo; ms = duração informada pelo Vitest no run de referência; navegador medido pelo Playwright):
@@ -44,7 +44,7 @@ Legenda: `arquivo (testes/ms)`; `#N` é o shard. As contagens abaixo são a medi
 
 `test/editor-interruptions.test.ts` (45/26589 ms)
 
-**core · shard 1 — 45 arquivos de referência, 731 testes, 4.173 ms (+ `tools/ci/projects.test.ts`, guarda desta entrega)**
+**core · shard 1 — 45 arquivos, 713 testes (701 de referência sem `preview-coordinator` + 3 verificações de workflow + 9 da guarda)**
 
 `test/astro.test.ts` (4/27)<br>`test/bundle.test.ts` (1/183)<br>`test/colors-shard.test.ts` (6/117)<br>`test/colors.test.ts` (20/327)<br>`test/compat-080.test.ts` (9/546)<br>`test/compat-availability.test.ts` (3/7)<br>`test/compat/compat.test.ts` (2/38)<br>`test/conformance.test.ts` (4/14)<br>`test/constraints.test.ts` (27/42)<br>`test/contrast.test.ts` (10/20)<br>`test/coverage-config.test.ts` (1/4)<br>`test/css.test.ts` (11/26)<br>`test/diff.test.ts` (10/17)<br>`test/editor-commands.test.ts` (8/141)<br>`test/editor-confirmations.test.ts` (16/177)<br>`test/editor-effects.test.ts` (36/214)<br>`test/editor-json.test.ts` (3/81)<br>`test/editor-lifecycle.test.ts` (11/114)<br>`test/editor-neutral.test.ts` (4/36)<br>`test/editor-options.test.ts` (7/32)<br>`test/editor-persistence.test.ts` (16/200)<br>`test/editor-preferences.test.ts` (12/64)<br>`test/editor-round1.test.ts` (12/197)<br>`test/editor-round2.test.ts` (11/186)<br>`test/editor-session.test.ts` (13/94)<br>`test/editor-types.test.ts` (2/4)<br>`test/hybrid.test.ts` (6/22)<br>`test/isolation.test.ts` (3/32)<br>`test/kept.test.ts` (4/23)<br>`test/migration.test.ts` (5/24)<br>`test/palettes.test.ts` (13/25)<br>`test/preset.test.ts` (7/38)<br>`test/preview-authorize.test.ts` (161/83)<br>`test/preview-compare.test.ts` (16/17)<br>`test/preview-entries.test.ts` (7/308)<br>`test/preview-load.test.ts` (29/79)<br>`test/publication-service.test.ts` (27/70)<br>`test/publication.test.ts` (1/22)<br>`test/reference-types.test.ts` (2/4)<br>`test/rendering-css.test.ts` (144/75)<br>`test/switching.test.ts` (2/23)<br>`test/tailwind.test.ts` (4/4)<br>`tools/release/lib.test.ts` (6/30)<br>`tools/release/workflows.test.ts` (8 após novas verificações)<br>`tools/ci/projects.test.ts` (9, guarda)
 
