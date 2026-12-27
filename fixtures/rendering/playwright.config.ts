@@ -1,12 +1,14 @@
 import { defineConfig } from "@playwright/test"
 
 // Chromium is pinned by this fixture's lockfile; other browsers run only on promotion.
+const ciReport = process.env.MORPHEUS_CI_REPORT
+
 export default defineConfig({
   testDir: "tests",
   timeout: 30_000,
   fullyParallel: true,
   workers: 1,
-  reporter: "list",
+  reporter: ciReport ? [["list"], ["json", { outputFile: ciReport }]] : "list",
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
     { name: "firefox", use: { browserName: "firefox" } },

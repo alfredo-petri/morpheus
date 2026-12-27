@@ -1,0 +1,259 @@
+// Source of truth for test project membership, shards, CI matrices and local repeat commands.
+// Every test file belongs to exactly one project and one shard; guards and CI reject drift.
+
+export interface ProjectShard {
+  readonly id: number
+  readonly files: readonly string[]
+}
+
+export interface MembershipProject {
+  readonly name: string
+  readonly shards: readonly ProjectShard[]
+}
+
+export interface VitestProject extends MembershipProject {
+  readonly job: string
+  readonly script: string
+}
+
+export interface BrowserProject extends MembershipProject {
+  readonly job: string
+}
+
+export const VITEST_PROJECTS: readonly VitestProject[] = [
+  {
+    name: "core",
+    job: "core",
+    script: "test:core",
+    shards: [
+      { id: 0, files: ["test/editor-interruptions.test.ts"] },
+      {
+        id: 1,
+        files: [
+          "test/astro.test.ts",
+          "test/bundle.test.ts",
+          "test/colors-shard.test.ts",
+          "test/colors.test.ts",
+          "test/compat-080.test.ts",
+          "test/compat-availability.test.ts",
+          "test/compat/compat.test.ts",
+          "test/conformance.test.ts",
+          "test/constraints.test.ts",
+          "test/contrast.test.ts",
+          "test/coverage-config.test.ts",
+          "test/css.test.ts",
+          "test/diff.test.ts",
+          "test/editor-commands.test.ts",
+          "test/editor-confirmations.test.ts",
+          "test/editor-effects.test.ts",
+          "test/editor-json.test.ts",
+          "test/editor-lifecycle.test.ts",
+          "test/editor-neutral.test.ts",
+          "test/editor-options.test.ts",
+          "test/editor-persistence.test.ts",
+          "test/editor-preferences.test.ts",
+          "test/editor-round1.test.ts",
+          "test/editor-round2.test.ts",
+          "test/editor-session.test.ts",
+          "test/editor-types.test.ts",
+          "test/hybrid.test.ts",
+          "test/isolation.test.ts",
+          "test/kept.test.ts",
+          "test/migration.test.ts",
+          "test/palettes.test.ts",
+          "test/preset.test.ts",
+          "test/preview-authorize.test.ts",
+          "test/preview-compare.test.ts",
+          "test/preview-coordinator.test.ts",
+          "test/preview-entries.test.ts",
+          "test/preview-load.test.ts",
+          "test/publication-service.test.ts",
+          "test/publication.test.ts",
+          "test/reference-types.test.ts",
+          "test/rendering-css.test.ts",
+          "test/switching.test.ts",
+          "test/tailwind.test.ts",
+          "tools/ci/projects.test.ts",
+          "tools/release/lib.test.ts",
+          "tools/release/workflows.test.ts",
+        ],
+      },
+    ],
+  },
+  {
+    name: "dom",
+    job: "dom",
+    script: "test:dom",
+    shards: [
+      { id: 0, files: ["test/react-editor.test.tsx"] },
+      {
+        id: 1,
+        files: [
+          "test/compat-react.test.ts",
+          "test/preview-connect.test.ts",
+          "test/preview-host.test.ts",
+          "test/react-activity.test.ts",
+          "test/react-editor-hydration.test.tsx",
+          "test/react-editor-ssr.test.ts",
+          "test/react-hydration.test.ts",
+          "test/react-ssr.test.ts",
+          "test/react.test.ts",
+        ],
+      },
+    ],
+  },
+  {
+    name: "docs-mcp",
+    job: "docs",
+    script: "test:docs-mcp",
+    shards: [
+      { id: 0, files: ["test/manual.test.ts", "tools/docs-mcp/links.test.ts"] },
+      {
+        id: 1,
+        files: [
+          "test/editor-mcp.test.ts",
+          "test/identity.test.ts",
+          "test/mcp-assets.test.ts",
+          "test/react-editor-internal.test.ts",
+          "tools/docs-mcp/server.test.ts",
+        ],
+      },
+    ],
+  },
+  {
+    name: "postgres",
+    job: "postgres",
+    script: "test:postgres",
+    shards: [
+      {
+        id: 0,
+        files: [
+          "test/postgres/concurrency.test.ts",
+          "test/postgres/example.test.ts",
+          "test/postgres/roles.test.ts",
+        ],
+      },
+      {
+        id: 1,
+        files: [
+          "test/postgres/conformance.test.ts",
+          "test/postgres/numbers.test.ts",
+          "test/postgres/pagination.test.ts",
+          "test/postgres/schema-rename.test.ts",
+          "test/postgres/schema.test.ts",
+        ],
+      },
+    ],
+  },
+]
+
+export const BROWSER_PROJECT: BrowserProject = {
+  name: "browser",
+  job: "browser",
+  shards: [
+    { id: 0, files: ["fixtures/rendering/tests/preview.spec.ts"] },
+    {
+      id: 1,
+      files: [
+        "fixtures/rendering/tests/editor.spec.ts",
+        "fixtures/rendering/tests/rendering.spec.ts",
+      ],
+    },
+  ],
+}
+
+export interface ColorGroup {
+  readonly id: number
+  readonly shards: readonly number[]
+}
+
+export const COLOR_COVERAGE = {
+  shards: 32,
+  totalColors: 0x1000000,
+  groups: [
+    { id: 0, shards: Array.from({ length: 16 }, (_, index) => index) },
+    { id: 1, shards: Array.from({ length: 16 }, (_, index) => index + 16) },
+  ] as readonly ColorGroup[],
+} as const
+
+export function vitestProject(name: string): VitestProject {
+  const project = VITEST_PROJECTS.find(candidate => candidate.name === name)
+  if (!project) throw new Error(`Unknown Vitest project: ${name}`)
+  return project
+}
+
+export function projectShard(project: MembershipProject, shard: number): ProjectShard {
+  const found = project.shards.find(candidate => candidate.id === shard)
+  if (!found) throw new Error(`Unknown shard ${shard} in project ${project.name}`)
+  return found
+}
+
+/** Every Vitest file in the project, in manifest order. */
+export function projectFiles(project: VitestProject): string[] {
+  return project.shards.flatMap(shard => [...shard.files])
+}
+
+export function ciReportName(project: string, shard: number): string {
+  return `ci-report-${project}-${shard}.json`
+}
+
+export function repeatCommand(project: string, file?: string): string {
+  if (project === "colors") return "pnpm test:colors --shard=0/32"
+  if (project === "browser") {
+    const relative = file?.replace(/^fixtures\/rendering\//, "") ?? "tests"
+    return `pnpm --dir fixtures/rendering test ${relative}`
+  }
+  const definition = vitestProject(project)
+  if (project === "postgres") return `pnpm test:postgres:docker${file ? ` ${file}` : ""}`
+  return `pnpm ${definition.script}${file ? ` ${file}` : ""}`
+}
+
+/** Reject files without a project/shard, duplicate membership, stale entries and empty projects/shards. */
+export function membershipErrors(allFiles: readonly string[], projects: readonly MembershipProject[]): string[] {
+  const errors: string[] = []
+  const known = new Set(allFiles)
+  const owners = new Map<string, string[]>()
+  if (projects.length === 0) errors.push("no projects defined")
+  for (const project of projects) {
+    if (project.shards.length === 0) errors.push(`project ${project.name} has no shards`)
+    const shardIds = new Set<number>()
+    for (const shard of project.shards) {
+      if (shardIds.has(shard.id)) errors.push(`project ${project.name} repeats shard ${shard.id}`)
+      shardIds.add(shard.id)
+      if (shard.files.length === 0) errors.push(`project ${project.name} shard ${shard.id} is empty`)
+      for (const file of shard.files) {
+        const owner = `${project.name}/${shard.id}`
+        owners.set(file, [...(owners.get(file) ?? []), owner])
+        if (!known.has(file)) errors.push(`project ${project.name} shard ${shard.id} lists missing file ${file}`)
+      }
+    }
+  }
+  for (const file of allFiles) {
+    const assigned = owners.get(file) ?? []
+    if (assigned.length === 0) errors.push(`test file has no project: ${file}`)
+    else if (assigned.length > 1) errors.push(`test file belongs to multiple project shards (${assigned.join(", ")}): ${file}`)
+  }
+  return errors
+}
+
+export function colorGroupErrors(groups: readonly ColorGroup[], totalShards = COLOR_COVERAGE.shards): string[] {
+  const errors: string[] = []
+  const seen = new Map<number, number>()
+  if (groups.length === 0) errors.push("no color groups defined")
+  for (const group of groups) {
+    if (group.shards.length === 0) errors.push(`color group ${group.id} is empty`)
+    for (const shard of group.shards) {
+      if (!Number.isInteger(shard) || shard < 0 || shard >= totalShards) {
+        errors.push(`color group ${group.id} has invalid shard ${shard}`)
+        continue
+      }
+      seen.set(shard, (seen.get(shard) ?? 0) + 1)
+    }
+  }
+  for (let shard = 0; shard < totalShards; shard++) {
+    const count = seen.get(shard) ?? 0
+    if (count === 0) errors.push(`color shard ${shard} is missing from the CI groups`)
+    else if (count > 1) errors.push(`color shard ${shard} appears in multiple CI groups`)
+  }
+  return errors
+}
