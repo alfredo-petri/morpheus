@@ -147,4 +147,4 @@ const report: CiReport = {
 }
 writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`)
 appendSummary(summaryMarkdown(report))
-process.exitCode = reportOk ? 0 : (status ?? 1)
+process.exitCode = reportOk ? 0 : (status !== null && status !== 0 ? status : 1)
