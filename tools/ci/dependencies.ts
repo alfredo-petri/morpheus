@@ -27,8 +27,13 @@ function scriptKind(file: string): ts.ScriptKind {
   return ts.ScriptKind.TS
 }
 
+const specifierCache = new Map<string, string[]>()
+const resolutionCache = new Map<string, string | undefined>()
+
 /** Runtime module specifiers of a single source file; type-only imports and type queries are ignored. */
 export function runtimeSpecifiers(file: string): string[] {
+  const cached = specifierCache.get(file)
+  if (cached) return cached
   const text = readFileSync(file, "utf8")
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKind(file))
   const specifiers: string[] = []
@@ -60,10 +65,19 @@ export function runtimeSpecifiers(file: string): string[] {
     ts.forEachChild(node, visit)
   }
   visit(source)
+  specifierCache.set(file, specifiers)
   return specifiers
 }
 
 function resolveLocal(root: string, fromFile: string, specifier: string): string | undefined {
+  const cacheKey = `${root}\0${fromFile}\0${specifier}`
+  if (resolutionCache.has(cacheKey)) return resolutionCache.get(cacheKey)
+  const resolved = resolveLocalUncached(root, fromFile, specifier)
+  resolutionCache.set(cacheKey, resolved)
+  return resolved
+}
+
+function resolveLocalUncached(root: string, fromFile: string, specifier: string): string | undefined {
   if (specifier.startsWith(".")) {
     const base = resolve(dirname(fromFile), specifier)
     for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base.replace(/\.js$/, ".ts")]) {
