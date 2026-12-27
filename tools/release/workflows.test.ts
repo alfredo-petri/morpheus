@@ -65,6 +65,8 @@ it("pins the Node runtime used for measurements through .node-version", () => {
 
 it("runs every manifest shard in fail-fast false matrices with timeouts, caches and PR cancellation", () => {
   expect(workflow).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}")
+  expect(workflow).toContain("branches: [main]")
+  expect(workflow).toContain('tags: ["**"]')
   expect(workflow).toContain("group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}")
   expect(workflow).not.toMatch(/--retry|retries:/)
   const jobs = ["package", "core", "dom", "docs", "postgres", "browser", "browser-promotion", "colors", "ci"]
