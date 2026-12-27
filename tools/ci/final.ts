@@ -1,15 +1,22 @@
 // Final CI gate: only this check decides. It rejects failures, cancellations, unexpected skips,
-// missing shard reports, failed tests and incomplete color coverage, then publishes a summary.
+// missing shard reports, failed tests, removed baseline tests and incomplete color coverage.
 import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { appendSummary, seconds, type CiReport } from "./report.ts"
+import { appendSummary, seconds, type CiCase, type CiReport } from "./report.ts"
 import {
   BROWSER_PROJECT,
   COLOR_COVERAGE,
+  EXPECTED_SKIPS,
+  REMOVED_TESTS,
   VITEST_PROJECTS,
+  baselineComparisonErrors,
   ciReportName,
   colorGroupErrors,
+  conditionalJobSkipAllowed,
+  expectedSkipReason,
   repeatCommand,
+  testId,
+  unexpectedSkipErrors,
 } from "./projects.ts"
 
 interface NeedResult {
@@ -28,6 +35,12 @@ interface ColorReport {
   readonly status: string
 }
 
+interface BaselineArtifact {
+  readonly base?: string
+  readonly sha?: string
+  readonly tests: readonly { readonly id: string; readonly kind?: string; readonly file?: string; readonly name?: string }[]
+}
+
 const root = resolve(import.meta.dirname, "../..")
 const reportsDir = resolve(process.env.CI_REPORTS_DIR ?? join(root, "reports"))
 const needsRaw = process.env.CI_NEEDS
@@ -41,20 +54,24 @@ const ref = process.env.CI_REF ?? ""
 const errors: string[] = []
 const expectedJobs = [
   "package",
+  "baseline",
   ...new Set(VITEST_PROJECTS.map(project => project.job)),
   BROWSER_PROJECT.job,
   "browser-promotion",
   "colors",
 ]
-const promotionExpected = event === "workflow_dispatch" || (event === "push" && ref.startsWith("refs/tags/v"))
 
-for (const job of expectedJobs) {
-  const result = needs[job]?.result
+// Any direct dependency in needs must succeed, except declared conditional skips when inactive.
+for (const [job, value] of Object.entries(needs)) {
+  const result = value?.result
   if (result === "success") continue
-  if (job === "browser-promotion" && result === "skipped" && !promotionExpected) continue
-  if (result === undefined) errors.push(`job ${job} is missing from needs`)
-  else if (result === "skipped" && job === "browser-promotion") errors.push(`browser-promotion was skipped on ${event} ${ref}`)
+  if (result === "skipped" && conditionalJobSkipAllowed(job, event, ref)) continue
+  if (result === "skipped") errors.push(`job ${job} was skipped unexpectedly on ${event} ${ref}`)
+  else if (result === undefined) errors.push(`job ${job} has no result in needs`)
   else errors.push(`job ${job} result is ${result}`)
+}
+for (const job of expectedJobs) {
+  if (!(job in needs)) errors.push(`job ${job} is missing from needs`)
 }
 
 function readReport(name: string): unknown {
@@ -73,6 +90,7 @@ function readReport(name: string): unknown {
 
 const summaries: CiReport[] = []
 const failures: { file: string; test: string; command: string }[] = []
+const allCases: CiCase[] = []
 
 function checkShard(project: string, shard: number, shardCount: number, expectedFiles: readonly string[]): void {
   const name = ciReportName(project, shard)
@@ -88,6 +106,11 @@ function checkShard(project: string, shard: number, shardCount: number, expected
   if (!report.ok) errors.push(`${name} is not ok`)
   if (report.failed !== 0) errors.push(`${name} reports ${report.failed} failed test(s)`)
   if (report.tests <= 0) errors.push(`${name} ran no tests`)
+  const cases = Array.isArray(report.cases) ? report.cases : []
+  if (cases.length !== report.tests) errors.push(`${name} recorded ${cases.length} test case(s) for ${report.tests} test(s)`)
+  const reportedSkipped = cases.filter(item => item.status === "skipped").length
+  if (reportedSkipped !== report.skipped) errors.push(`${name} recorded ${reportedSkipped} skipped case(s) for ${report.skipped} skipped test(s)`)
+  allCases.push(...cases)
   summaries.push(report)
   for (const failure of report.failures ?? []) failures.push(failure)
 }
@@ -96,6 +119,35 @@ for (const project of VITEST_PROJECTS) {
   for (const shard of project.shards) checkShard(project.name, shard.id, project.shards.length, shard.files)
 }
 for (const shard of BROWSER_PROJECT.shards) checkShard(BROWSER_PROJECT.name, shard.id, BROWSER_PROJECT.shards.length, shard.files)
+
+const seenCaseIds = new Map<string, string>()
+for (const item of allCases) {
+  const owner = item.id
+  if (seenCaseIds.has(owner)) errors.push(`test case recorded more than once: ${owner}`)
+  else seenCaseIds.set(owner, item.status)
+}
+for (const error of unexpectedSkipErrors(allCases)) errors.push(error)
+const expectedSkipped = allCases.filter(item => item.status === "skipped" && expectedSkipReason(item.file, item.name))
+for (const skip of EXPECTED_SKIPS) {
+  if (!skip.reason.trim()) errors.push(`expected skip ${skip.file} > ${skip.test} lacks a reason`)
+}
+
+const baselineRaw = readReport("baseline-tests.json") as BaselineArtifact | undefined
+const baselineIds: string[] = []
+let baselineBase = "origin/main"
+if (baselineRaw) {
+  baselineBase = baselineRaw.sha ?? baselineRaw.base ?? baselineBase
+  if (!Array.isArray(baselineRaw.tests)) errors.push("baseline-tests.json has no tests list")
+  else {
+    for (const item of baselineRaw.tests) baselineIds.push(item.id)
+    const currentIds = allCases.map(item => item.id)
+    for (const error of baselineComparisonErrors(baselineIds, currentIds, REMOVED_TESTS)) errors.push(error)
+  }
+}
+const currentIdSet = new Set(allCases.map(item => item.id))
+const newTests = baselineIds.filter(id => !currentIdSet.has(id) && !REMOVED_TESTS.some(entry => entry.id === id)).length === 0
+  ? allCases.filter(item => !baselineIds.includes(item.id)).length
+  : 0
 
 const colorRows: string[] = []
 let totalChecked = 0
@@ -134,6 +186,12 @@ if (failures.length > 0) {
     lines.push(`- \`${failure.file}\` › ${failure.test}`, `  - repeat: \`${failure.command}\``)
   }
 }
+if (expectedSkipped.length > 0) {
+  lines.push("", "## Expected skips")
+  for (const item of expectedSkipped) {
+    lines.push(`- \`${item.file}\` > ${item.name} — ${expectedSkipReason(item.file, item.name)}`)
+  }
+}
 lines.push("", `| Color shard | Checked colors | Divergences | Duration | Status |`)
 lines.push(`| --- | ---: | ---: | ---: | --- |`)
 lines.push(...colorRows)
@@ -147,6 +205,7 @@ const browserTotals = summaries.filter(report => report.kind === "playwright").r
 )
 lines.push("", `Vitest tests: ${vitestTotals.tests} (${vitestTotals.passed} passed, ${vitestTotals.failed} failed, ${vitestTotals.skipped} skipped)`)
 lines.push(`Browser tests: ${browserTotals.tests} (${browserTotals.passed} passed, ${browserTotals.failed} failed, ${browserTotals.skipped} skipped)`)
+lines.push(`Baseline ${baselineBase}: ${baselineIds.length} tests; new test cases not in baseline: ${newTests}; declared removals: ${REMOVED_TESTS.length}`)
 lines.push(`Color shards passed: ${colorStatuses.filter(status => status === "passed").length}/${COLOR_COVERAGE.shards} (${totalChecked} colors, ${seconds(totalColorDuration)} summed shard time)`)
 lines.push(`Color local repeat: \`${repeatCommand("colors")}\``)
 appendSummary(`${lines.join("\n")}\n`)

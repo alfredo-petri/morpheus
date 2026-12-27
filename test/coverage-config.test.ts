@@ -4,7 +4,7 @@ import { coverage } from "../vitest.config.ts"
 it("excludes the CLI-only command scripts that run as entry points from coverage", () => {
   for (const script of [
     "tools/build/copy-assets.ts", "tools/bundle/run.ts", "tools/react/matrix.ts",
-    "tools/ci/run-shard.ts", "tools/ci/run-browser-shard.ts", "tools/ci/run-colors.ts", "tools/ci/changed.ts", "tools/ci/final.ts",
+    "tools/ci/run-shard.ts", "tools/ci/run-browser-shard.ts", "tools/ci/run-colors.ts", "tools/ci/changed.ts", "tools/ci/baseline.ts", "tools/ci/final.ts",
   ]) {
     expect(coverage.exclude, script).toContain(script)
   }

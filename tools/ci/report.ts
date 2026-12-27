@@ -7,6 +7,13 @@ export interface CiFailure {
   readonly command: string
 }
 
+export interface CiCase {
+  readonly id: string
+  readonly file: string
+  readonly name: string
+  readonly status: "passed" | "failed" | "skipped"
+}
+
 export interface CiReport {
   readonly kind: "vitest" | "playwright"
   readonly project: string
@@ -20,6 +27,7 @@ export interface CiReport {
   readonly durationMs: number
   readonly ok: boolean
   readonly failures: readonly CiFailure[]
+  readonly cases: readonly CiCase[]
 }
 
 export function seconds(ms: number): string {

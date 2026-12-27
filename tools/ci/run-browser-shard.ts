@@ -3,44 +3,11 @@
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { performance } from "node:perf_hooks"
-import { appendSummary, failureFor, summaryMarkdown, type CiFailure, type CiReport } from "./report.ts"
-import { BROWSER_PROJECT, ciReportName, projectShard } from "./projects.ts"
-
-interface PlaywrightResult {
-  readonly status: string
-  readonly duration?: number
-}
-
-interface PlaywrightTest {
-  readonly results?: readonly PlaywrightResult[]
-  readonly status?: string
-}
-
-interface PlaywrightSpec {
-  readonly title: string
-  readonly ok?: boolean
-  readonly tests?: readonly PlaywrightTest[]
-}
-
-interface PlaywrightSuite {
-  readonly title: string
-  readonly file?: string
-  readonly specs?: readonly PlaywrightSpec[]
-  readonly suites?: readonly PlaywrightSuite[]
-}
-
-interface PlaywrightReport {
-  readonly suites: readonly PlaywrightSuite[]
-  readonly stats?: {
-    readonly expected?: number
-    readonly unexpected?: number
-    readonly skipped?: number
-    readonly flaky?: number
-    readonly duration?: number
-  }
-}
+import { appendSummary, failureFor, summaryMarkdown, type CiCase, type CiFailure, type CiReport } from "./report.ts"
+import { BROWSER_PROJECT, ciReportName, expectedSkipReason, projectShard, testId } from "./projects.ts"
+import { collectPlaywrightCases, type PlaywrightReport } from "./playwright.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 const fixtureDir = join(root, "fixtures/rendering")
@@ -68,6 +35,7 @@ if (result.error) {
 }
 const durationMs = Math.round(performance.now() - started)
 const failures: CiFailure[] = []
+const cases: CiCase[] = []
 const actualFiles: string[] = []
 let tests = 0
 let passed = 0
@@ -88,38 +56,30 @@ try {
   rmSync(temp, { recursive: true, force: true })
 }
 
-function normalizeFile(file: string | undefined): string | undefined {
-  if (!file) return undefined
-  const normalized = file.replaceAll("\\", "/")
-  if (normalized.startsWith("fixtures/rendering/tests/")) return normalized
-  const candidates = [
-    relative(root, resolve(fixtureDir, normalized)),
-    relative(root, resolve(fixtureDir, "tests", normalized)),
-    relative(root, resolve(root, normalized)),
-  ].map(candidate => candidate.replaceAll("\\", "/"))
-  const matched = candidates.find(candidate => candidate.startsWith("fixtures/rendering/tests/"))
-  if (matched) return matched
-  if (candidates[0]?.startsWith("fixtures/rendering/")) return candidates[0]
-  return `fixtures/rendering/tests/${normalized.replace(/^\.?\//, "")}`
-}
-
-function walk(suite: PlaywrightSuite, inheritedFile: string | undefined): void {
-  const file = normalizeFile(suite.file) ?? inheritedFile
-  if (file && !actualFiles.includes(file)) actualFiles.push(file)
-  for (const spec of suite.specs ?? []) {
-    const specFailed = spec.ok === false || (spec.tests ?? []).some(test => test.results?.some(item => item.status !== "passed" && item.status !== "skipped" && item.status !== "interrupted") && test.status !== "expected")
-    if (specFailed && file) failures.push(failureFor(BROWSER_PROJECT.name, file, spec.title))
-  }
-  for (const child of suite.suites ?? []) walk(child, file)
-}
-
 if (parsed) {
-  for (const suite of parsed.suites) walk(suite, undefined)
-  const stats = parsed.stats ?? {}
-  passed = stats.expected ?? 0
-  failed = (stats.unexpected ?? 0) + (stats.flaky ?? 0)
-  skipped = stats.skipped ?? 0
+  const collected = collectPlaywrightCases(parsed, root, fixtureDir)
+  for (const file of collected.files) actualFiles.push(file)
+  for (const item of collected.cases) {
+    const id = testId(item.file, item.title)
+    cases.push({ id, file: item.file, name: item.title, status: item.status })
+    if (item.status === "failed") {
+      failed++
+      failures.push(failureFor(BROWSER_PROJECT.name, item.file, item.title))
+    } else if (item.status === "skipped") {
+      skipped++
+      if (!expectedSkipReason(item.file, item.title)) {
+        failures.push(failureFor(BROWSER_PROJECT.name, item.file, `unexpected skipped test: ${item.title}`))
+        reportOk = false
+      }
+    } else passed++
+  }
   tests = passed + failed + skipped
+  if ((parsed.errors ?? []).length > 0) {
+    reportOk = false
+    for (const error of parsed.errors ?? []) {
+      failures.push(failureFor(BROWSER_PROJECT.name, shard.files[0] ?? BROWSER_PROJECT.name, `playwright error: ${typeof error === "string" ? error : JSON.stringify(error)}`))
+    }
+  }
   const expected = [...shard.files].sort()
   const missing = expected.filter(file => !actualFiles.includes(file))
   for (const file of missing) failures.push(failureFor(BROWSER_PROJECT.name, file, "expected spec did not run"))
@@ -140,6 +100,7 @@ const report: CiReport = {
   durationMs,
   ok: reportOk,
   failures,
+  cases,
 }
 writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`)
 appendSummary(summaryMarkdown(report))

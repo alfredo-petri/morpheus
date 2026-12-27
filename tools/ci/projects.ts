@@ -64,7 +64,6 @@ export const VITEST_PROJECTS: readonly VitestProject[] = [
           "test/preset.test.ts",
           "test/preview-authorize.test.ts",
           "test/preview-compare.test.ts",
-          "test/preview-coordinator.test.ts",
           "test/preview-entries.test.ts",
           "test/preview-load.test.ts",
           "test/publication-service.test.ts",
@@ -85,16 +84,17 @@ export const VITEST_PROJECTS: readonly VitestProject[] = [
     job: "dom",
     script: "test:dom",
     shards: [
-      { id: 0, files: ["test/react-editor.test.tsx"] },
       {
-        id: 1,
+        id: 0,
         files: [
           "test/compat-react.test.ts",
           "test/preview-connect.test.ts",
+          "test/preview-coordinator.test.ts",
           "test/preview-host.test.ts",
           "test/react-activity.test.ts",
           "test/react-editor-hydration.test.tsx",
           "test/react-editor-ssr.test.ts",
+          "test/react-editor.test.tsx",
           "test/react-hydration.test.ts",
           "test/react-ssr.test.ts",
           "test/react.test.ts",
@@ -107,14 +107,15 @@ export const VITEST_PROJECTS: readonly VitestProject[] = [
     job: "docs",
     script: "test:docs-mcp",
     shards: [
-      { id: 0, files: ["test/manual.test.ts", "tools/docs-mcp/links.test.ts"] },
       {
-        id: 1,
+        id: 0,
         files: [
           "test/editor-mcp.test.ts",
           "test/identity.test.ts",
+          "test/manual.test.ts",
           "test/mcp-assets.test.ts",
           "test/react-editor-internal.test.ts",
+          "tools/docs-mcp/links.test.ts",
           "tools/docs-mcp/server.test.ts",
         ],
       },
@@ -232,6 +233,90 @@ export function membershipErrors(allFiles: readonly string[], projects: readonly
     const assigned = owners.get(file) ?? []
     if (assigned.length === 0) errors.push(`test file has no project: ${file}`)
     else if (assigned.length > 1) errors.push(`test file belongs to multiple project shards (${assigned.join(", ")}): ${file}`)
+  }
+  return errors
+}
+
+
+export interface ExpectedSkip {
+  readonly file: string
+  readonly test: string
+  readonly reason: string
+}
+
+/** Conditional skips explicitly allowed; any other skipped test fails the shard and the gate. */
+export const EXPECTED_SKIPS: readonly ExpectedSkip[] = [
+  {
+    file: "fixtures/rendering/tests/editor.spec.ts",
+    test: "captures editor screenshots in both languages, themes and widths",
+    reason: "Screenshot capture is opt-in; the test skips in normal CI unless MORPHEUS_CAPTURE_DIR is set.",
+  },
+]
+
+export interface RemovedTest {
+  readonly id: string
+  readonly reason: string
+}
+
+/** Intentional removals against the main baseline must be declared here with a reason. */
+export const REMOVED_TESTS: readonly RemovedTest[] = []
+
+export function expectedSkipReason(file: string, test: string): string | undefined {
+  return EXPECTED_SKIPS.find(skip => skip.file === file && skip.test === test)?.reason
+}
+
+export function expectedSkipErrors(skips: readonly ExpectedSkip[] = EXPECTED_SKIPS): string[] {
+  const errors: string[] = []
+  const seen = new Set<string>()
+  for (const skip of skips) {
+    const id = testId(skip.file, skip.test)
+    if (!skip.file || !skip.test) errors.push("expected skip needs file and test name")
+    if (!skip.reason.trim()) errors.push(`expected skip ${id} needs a reason`)
+    if (seen.has(id)) errors.push(`expected skip is declared twice: ${id}`)
+    seen.add(id)
+  }
+  return errors
+}
+
+/** Only declared conditional jobs may be skipped when their condition is inactive. */
+export function conditionalJobSkipAllowed(job: string, event: string, ref: string): boolean {
+  return job === "browser-promotion" && !(event === "workflow_dispatch" || (event === "push" && ref.startsWith("refs/tags/v")))
+}
+
+export function testId(file: string, name: string): string {
+  return `${file} > ${name}`
+}
+
+/** Compare executed/recorded test IDs with the main baseline; additions are free, removals explicit. */
+export function baselineComparisonErrors(
+  baseline: readonly string[],
+  current: readonly string[],
+  removed: readonly RemovedTest[],
+): string[] {
+  const errors: string[] = []
+  const currentSet = new Set(current)
+  const removedById = new Map<string, RemovedTest>()
+  for (const entry of removed) {
+    if (!entry.id.trim()) errors.push("removed test declaration needs an id")
+    if (!entry.reason.trim()) errors.push(`removed test ${entry.id || "<empty>"} needs a reason`)
+    if (removedById.has(entry.id)) errors.push(`removed test is declared twice: ${entry.id}`)
+    removedById.set(entry.id, entry)
+    if (!baseline.includes(entry.id)) errors.push(`declared removed test is not in the main baseline: ${entry.id}`)
+    if (currentSet.has(entry.id)) errors.push(`declared removed test still runs: ${entry.id}`)
+  }
+  for (const id of new Set(baseline)) {
+    if (!currentSet.has(id) && !removedById.has(id)) {
+      errors.push(`test missing compared to main (declare an explicit removal with reason): ${id}`)
+    }
+  }
+  return errors
+}
+
+export function unexpectedSkipErrors(cases: readonly { readonly file: string; readonly name: string; readonly status: string }[]): string[] {
+  const errors: string[] = []
+  for (const item of cases) {
+    if (item.status !== "skipped") continue
+    if (!expectedSkipReason(item.file, item.name)) errors.push(`unexpected skipped test: ${testId(item.file, item.name)}`)
   }
   return errors
 }

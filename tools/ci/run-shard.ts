@@ -5,8 +5,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { performance } from "node:perf_hooks"
-import { appendSummary, failureFor, summaryMarkdown, type CiFailure, type CiReport } from "./report.ts"
-import { ciReportName, projectShard, vitestProject } from "./projects.ts"
+import { appendSummary, failureFor, summaryMarkdown, type CiCase, type CiFailure, type CiReport } from "./report.ts"
+import { ciReportName, expectedSkipReason, projectShard, testId, vitestProject } from "./projects.ts"
 
 interface JsonAssertion {
   readonly ancestorTitles: readonly string[]
@@ -69,6 +69,7 @@ try {
 
 const durationMs = Math.round(performance.now() - started)
 const failures: CiFailure[] = []
+const cases: CiCase[] = []
 const actualFiles: string[] = []
 let tests = 0
 let passed = 0
@@ -97,12 +98,24 @@ if (parsed) {
     const file = relative(root, resolve(root, fileResult.name)).replaceAll("\\", "/")
     actualFiles.push(file)
     for (const assertion of fileResult.assertionResults) {
+      const name = assertion.ancestorTitles.length > 0 ? `${assertion.ancestorTitles.join(" > ")} > ${assertion.title}` : assertion.title
+      const display = assertion.ancestorTitles.length > 0 ? `${assertion.ancestorTitles.join(" › ")} › ${assertion.title}` : assertion.title
       tests++
-      if (assertion.status === "passed") passed++
-      else if (assertion.status === "failed") {
+      if (assertion.status === "passed") {
+        passed++
+        cases.push({ id: testId(file, name), file, name, status: "passed" })
+      } else if (assertion.status === "failed") {
         failed++
-        failures.push(failureFor(project.name, file, assertion.ancestorTitles.length > 0 ? `${assertion.ancestorTitles.join(" › ")} › ${assertion.title}` : assertion.title))
-      } else skipped++
+        cases.push({ id: testId(file, name), file, name, status: "failed" })
+        failures.push(failureFor(project.name, file, display))
+      } else {
+        skipped++
+        cases.push({ id: testId(file, name), file, name, status: "skipped" })
+        if (!expectedSkipReason(file, name)) {
+          failures.push(failureFor(project.name, file, `unexpected skipped test: ${display}`))
+          reportOk = false
+        }
+      }
     }
     if (fileResult.status === "failed" && !fileResult.assertionResults.some(assertion => assertion.status === "failed")) {
       failed++
@@ -130,6 +143,7 @@ const report: CiReport = {
   durationMs,
   ok: reportOk,
   failures,
+  cases,
 }
 writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`)
 appendSummary(summaryMarkdown(report))

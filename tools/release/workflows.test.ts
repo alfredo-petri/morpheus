@@ -59,8 +59,8 @@ it("pins the Node runtime used for measurements through .node-version", () => {
   const pinned = readFileSync(join(root, ".node-version"), "utf8").trim()
   expect(pinned).toMatch(/^26\.\d+\.\d+$/)
   expect(workflow).not.toMatch(/node-version: 26\s*$/m)
-  expect(workflow.match(/node-version-file: \.node-version/g)).toHaveLength(9)
-  expect(workflow.match(/fetch-depth: 0/g)).toHaveLength(9)
+  expect(workflow.match(/node-version-file: \.node-version/g)).toHaveLength(10)
+  expect(workflow.match(/fetch-depth: 0/g)).toHaveLength(10)
 })
 
 it("runs every manifest shard in fail-fast false matrices with timeouts, caches and PR cancellation", () => {
@@ -69,7 +69,7 @@ it("runs every manifest shard in fail-fast false matrices with timeouts, caches 
   expect(workflow).toContain('tags: ["**"]')
   expect(workflow).toContain("group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}")
   expect(workflow).not.toMatch(/--retry|retries:/)
-  const jobs = ["package", "core", "dom", "docs", "postgres", "browser", "browser-promotion", "colors", "ci"]
+  const jobs = ["package", "baseline", "core", "dom", "docs", "postgres", "browser", "browser-promotion", "colors", "ci"]
   expect(globSync(".github/workflows/*.yml", { cwd: root })).toEqual([".github/workflows/package.yml"])
   for (const job of jobs) expect(jobBlock(job), job).toMatch(/^\s*timeout-minutes: \d+$/m)
   for (const project of VITEST_PROJECTS) {
@@ -87,7 +87,7 @@ it("runs every manifest shard in fail-fast false matrices with timeouts, caches 
   expect(colors).toContain(`group: [${COLOR_COVERAGE.groups.map(group => group.id).join(", ")}]`)
   expect(colors).toContain("node tools/ci/run-colors.ts ${{ matrix.group }}")
   expect(colors).toContain("timeout-minutes: 10")
-  expect(workflow.match(/package-manager-cache: true/g)).toHaveLength(8)
+  expect(workflow.match(/package-manager-cache: true/g)).toHaveLength(9)
   expect(workflow.match(/actions\/cache@0057852bfaa89a56745cba8c7296529d2fc39830/g)).toHaveLength(2)
   expect(workflow.match(/path: ~\/\.cache\/ms-playwright/g)).toHaveLength(2)
 })
@@ -95,15 +95,17 @@ it("runs every manifest shard in fail-fast false matrices with timeouts, caches 
 it("keeps one final ci job depending on every job and guarding results, shards and color coverage", () => {
   const ci = jobBlock("ci")
   expect(ci).toContain("if: always()")
-  expect(ci).toContain("needs: [package, core, dom, docs, postgres, browser, browser-promotion, colors]")
+  expect(ci).toContain("needs: [package, baseline, core, dom, docs, postgres, browser, browser-promotion, colors]")
   expect(ci).toContain("node tools/ci/final.ts")
   expect(ci).toContain("CI_NEEDS: ${{ toJSON(needs) }}")
   expect(ci).toContain("actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093")
   expect(ci).toContain("merge-multiple: true")
+  expect(jobBlock("baseline")).toContain("node tools/ci/baseline.ts")
+  expect(jobBlock("baseline")).toContain("name: baseline-tests")
   expect(jobBlock("browser-promotion")).toContain("if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))")
   const jobsSection = workflow.slice(workflow.indexOf("\njobs:\n") + "\njobs:\n".length)
   const names = [...jobsSection.matchAll(/^  ([A-Za-z0-9_-]+):$/gm)].map(match => match[1])
-  expect(names).toEqual(["package", "core", "dom", "docs", "postgres", "browser", "browser-promotion", "colors", "ci"])
+  expect(names).toEqual(["package", "baseline", "core", "dom", "docs", "postgres", "browser", "browser-promotion", "colors", "ci"])
 })
 
 it("keeps local project commands and CI wiring aligned with the manifest", () => {

@@ -13,7 +13,7 @@ export const coverage = {
     // CLI and stdio entry scripts not imported by tests run in a child process or by command; V8 cannot observe them.
     "tools/docs-mcp/server.ts", "tools/release/check.ts", "tools/release/rehearse.ts",
     "tools/build/copy-assets.ts", "tools/bundle/run.ts", "tools/react/matrix.ts",
-    "tools/ci/run-shard.ts", "tools/ci/run-browser-shard.ts", "tools/ci/run-colors.ts", "tools/ci/changed.ts", "tools/ci/final.ts",
+    "tools/ci/run-shard.ts", "tools/ci/run-browser-shard.ts", "tools/ci/run-colors.ts", "tools/ci/changed.ts", "tools/ci/baseline.ts", "tools/ci/final.ts",
   ],
   reporter: ["text-summary", "json-summary", "html"],
   reportsDirectory: "coverage",
