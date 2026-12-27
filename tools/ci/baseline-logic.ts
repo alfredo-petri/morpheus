@@ -50,9 +50,16 @@ export function resolveBaselineSelection(input: BaselineInputs, isValidCommit: (
     return { sha: head, source: "push main without valid before; candidate fallback", self: true }
   }
   if (input.eventName === "workflow_dispatch") {
-    if (isCommitSha(input.inputBase)) {
-      const sha = input.inputBase.toLowerCase()
-      if (isValidCommit(sha)) return { sha, source: "workflow_dispatch.inputs.base", self: sha === head }
+    const requested = input.inputBase?.trim() ?? ""
+    if (requested !== "") {
+      if (!isCommitSha(requested)) {
+        throw new Error(`workflow_dispatch.inputs.base ${JSON.stringify(requested)} is invalid`)
+      }
+      const sha = requested.toLowerCase()
+      if (!isValidCommit(sha)) {
+        throw new Error(`workflow_dispatch.inputs.base ${sha} is not available in this checkout`)
+      }
+      return { sha, source: "workflow_dispatch.inputs.base", self: sha === head }
     }
     return { sha: head, source: "workflow_dispatch without base; candidate fallback", self: true }
   }

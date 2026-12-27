@@ -1,5 +1,6 @@
 // Shared Playwright JSON report parsing for the browser shard runner and the main baseline discovery.
 import { relative, resolve } from "node:path"
+import { testId } from "./projects.ts"
 
 export interface PlaywrightResult {
   readonly status: string
@@ -38,8 +39,10 @@ export interface PlaywrightReport {
 }
 
 export interface PlaywrightCase {
+  readonly id: string
   readonly file: string
   readonly title: string
+  readonly name: string
   readonly status: "passed" | "failed" | "skipped"
 }
 
@@ -79,17 +82,20 @@ export function collectPlaywrightCases(
   const files: string[] = []
   const cases: PlaywrightCase[] = []
   const failedSuites: { file: string; title: string }[] = []
-  function walk(suite: PlaywrightSuite, inheritedFile: string | undefined): void {
+  function walk(suite: PlaywrightSuite, inheritedFile: string | undefined, ancestors: readonly string[], fileRoot: boolean): void {
     const file = normalizePlaywrightFile(root, fixtureDir, suite.file) ?? inheritedFile
     if (file && !files.includes(file)) files.push(file)
+    // The top-level suite represents the file itself; only child suites are describes.
+    const describeTitles = fileRoot ? [] : [...ancestors, suite.title]
     for (const spec of suite.specs ?? []) {
       if (!file) continue
       const status = specStatus(spec)
-      cases.push({ file, title: spec.title, status })
+      const name = [...describeTitles, spec.title].join(" > ")
+      cases.push({ id: testId(file, name), file, title: spec.title, name, status })
       if (status === "failed") failedSuites.push({ file, title: spec.title })
     }
-    for (const child of suite.suites ?? []) walk(child, file)
+    for (const child of suite.suites ?? []) walk(child, file, describeTitles, false)
   }
-  for (const suite of report.suites ?? []) walk(suite, undefined)
+  for (const suite of report.suites ?? []) walk(suite, undefined, [], true)
   return { files, cases, failedSuites }
 }

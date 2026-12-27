@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { performance } from "node:perf_hooks"
 import { appendSummary, failureFor, summaryMarkdown, type CiCase, type CiFailure, type CiReport } from "./report.ts"
-import { BROWSER_PROJECT, ciReportName, expectedSkipReason, projectShard, testId } from "./projects.ts"
+import { BROWSER_PROJECT, ciReportName, expectedSkipReason, projectShard } from "./projects.ts"
 import { collectPlaywrightCases, type PlaywrightReport } from "./playwright.ts"
 
 const root = resolve(import.meta.dirname, "../..")
@@ -60,15 +60,14 @@ if (parsed) {
   const collected = collectPlaywrightCases(parsed, root, fixtureDir)
   for (const file of collected.files) actualFiles.push(file)
   for (const item of collected.cases) {
-    const id = testId(item.file, item.title)
-    cases.push({ id, file: item.file, name: item.title, status: item.status })
+    cases.push({ id: item.id, file: item.file, name: item.name, status: item.status })
     if (item.status === "failed") {
       failed++
-      failures.push(failureFor(BROWSER_PROJECT.name, item.file, item.title))
+      failures.push(failureFor(BROWSER_PROJECT.name, item.file, item.name))
     } else if (item.status === "skipped") {
       skipped++
-      if (!expectedSkipReason(item.file, item.title)) {
-        failures.push(failureFor(BROWSER_PROJECT.name, item.file, `unexpected skipped test: ${item.title}`))
+      if (!expectedSkipReason(item.file, item.name)) {
+        failures.push(failureFor(BROWSER_PROJECT.name, item.file, `unexpected skipped test: ${item.name}`))
         reportOk = false
       }
     } else passed++

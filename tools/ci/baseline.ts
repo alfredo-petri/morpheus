@@ -135,8 +135,8 @@ try {
     ...playwrightCases.cases.map(entry => ({
       kind: "playwright",
       file: entry.file,
-      name: entry.title,
-      id: testId(entry.file, entry.title),
+      name: entry.name,
+      id: entry.id,
     })),
   ].sort((left, right) => left.id.localeCompare(right.id))
   const duplicates = entries.map(entry => entry.id).filter((id, index, all) => all.indexOf(id) !== index)

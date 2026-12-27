@@ -331,18 +331,22 @@ export function baselineComparisonErrors(
   const baselineSet = new Set(baseline)
   const currentSet = new Set(current)
   const currentRemoved = new Map<string, RemovedTest>()
+  const baselineRemovedById = new Map<string, RemovedTest>()
+  for (const entry of baselineRemoved) {
+    if (!baselineRemovedById.has(entry.id)) baselineRemovedById.set(entry.id, entry)
+  }
   for (const entry of removed) {
     if (!entry.id.trim()) errors.push("removed test declaration needs an id")
     if (!entry.reason.trim()) errors.push(`removed test ${entry.id || "<empty>"} needs a reason`)
     if (currentRemoved.has(entry.id)) errors.push(`removed test is declared twice: ${entry.id}`)
     currentRemoved.set(entry.id, entry)
-    if (baselineSet.has(entry.id) && currentSet.has(entry.id)) {
+    const historical = baselineRemovedById.get(entry.id)
+    const historicalSame = historical !== undefined && historical.reason === entry.reason
+    // Historical identical declarations are inert when the case is present. Only a new or
+    // changed declaration is invalid while the case continues to run.
+    if (!historicalSame && currentSet.has(entry.id)) {
       errors.push(`declared removed test still runs: ${entry.id}`)
     }
-  }
-  const baselineRemovedById = new Map<string, RemovedTest>()
-  for (const entry of baselineRemoved) {
-    if (!baselineRemovedById.has(entry.id)) baselineRemovedById.set(entry.id, entry)
   }
   for (const id of baselineSet) {
     if (currentSet.has(id)) continue

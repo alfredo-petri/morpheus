@@ -17,7 +17,7 @@ export const CONFIG_SLICES: readonly ConfigSlice[] = [
   {
     path: "vitest.postgres.config.ts",
     reason: "PostgreSQL Vitest configuration",
-    vitest: ["tools/ci/projects.test.ts", "test/coverage-config.test.ts"],
+    vitest: ["test/postgres/schema.test.ts"],
   },
   {
     path: "fixtures/rendering/playwright.config.ts",
