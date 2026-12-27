@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | **Geral** | [Constituição](../constitution.md) | Princípios e precedência |
 | **Geral** | [Desenvolvimento](desenvolvimento.md) | Processo, qualidade e release |
+| Projetar, rodar ou alterar testes, shards e CI | [Testes e CI](testes.md) | Projetos, shards, comandos locais, matriz, caches e gate `ci` |
 | Projetar tokens, patterns, publicação ou adapters | [Arquitetura](arquitetura.md) | Domínios e decisões (inclui D-040: renomear para Morpheus) |
 | Alterar a fundação ou o leitor | [Spec 001](../specs/001-foundation.md) | Aceite e sequência |
 | Alterar o núcleo de design | [Spec 002](../specs/002-design-core.md) | Aprovada (D-002) e implementada: resolução, tokens, padrões e adapter CSS |

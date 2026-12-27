@@ -6,3 +6,4 @@ coverage/
 colors-report-*.json
 .env*
 !.env.example
+ci-report-*.json
