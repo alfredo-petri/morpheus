@@ -1,8 +1,11 @@
 // Run only test files changed relative to the base branch (default origin/main), grouped by project.
+// Changed Vitest/Playwright configuration or manifests select a small directed slice or print an
+// explicit targeted command; they never run the full local suite (D-070).
 // Usage: node tools/ci/changed.ts [--base=origin/main] [--project=core|dom|docs-mcp|postgres|browser]
 import { spawnSync } from "node:child_process"
 import { join, resolve } from "node:path"
-import { BROWSER_PROJECT, VITEST_PROJECTS, projectFiles, vitestProject } from "./projects.ts"
+import { selectChangedTests, CONFIG_SLICES } from "./changed-logic.ts"
+import { VITEST_PROJECTS, vitestProject } from "./projects.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 const fixtureDir = join(root, "fixtures/rendering")
@@ -23,15 +26,7 @@ function git(...gitArgs: string[]): string {
 
 const diff = git("diff", "--name-only", "--diff-filter=ACMR", base)
 const untracked = git("ls-files", "--others", "--exclude-standard")
-const changed = new Set([...`${diff}\n${untracked}`.split("\n").map(file => file.replaceAll("\\", "/")).filter(Boolean)])
-
-const owners = new Map<string, string>()
-for (const project of VITEST_PROJECTS) {
-  for (const file of projectFiles(project)) owners.set(file, project.name)
-}
-const browserFiles = new Set(BROWSER_PROJECT.shards.flatMap(shard => [...shard.files]))
-const changedVitest = [...changed].filter(file => owners.has(file)).sort()
-const changedBrowser = [...changed].filter(file => browserFiles.has(file)).sort()
+const changed = [...`${diff}\n${untracked}`.split("\n").map(file => file.replaceAll("\\", "/")).filter(Boolean)]
 
 if (filter) {
   if (filter !== "browser" && !VITEST_PROJECTS.some(project => project.name === filter)) {
@@ -39,17 +34,27 @@ if (filter) {
     process.exit(2)
   }
 }
-const vitestToRun = changedVitest.filter(file => !filter || owners.get(file) === filter)
-const browserToRun = changedBrowser.filter(() => !filter || filter === "browser")
+
+const selection = selectChangedTests(changed, filter)
+for (const path of selection.configTriggers) {
+  const slice = CONFIG_SLICES.find(candidate => candidate.path === path)
+  console.log(`[changed] config ${path}: ${slice?.reason ?? "configuration"} -> directed slice`)
+}
+const vitestToRun = selection.vitestFiles
+const browserToRun = selection.browserFiles
 
 if (vitestToRun.length === 0 && browserToRun.length === 0) {
+  if (selection.guidance.length > 0) {
+    console.error(selection.guidance.join("\n"))
+    process.exit(1)
+  }
   console.log(`No${filter ? ` ${filter}` : ""} test files changed relative to ${base}.`)
   process.exit(0)
 }
 
 let exitCode = 0
 for (const project of VITEST_PROJECTS) {
-  const files = vitestToRun.filter(file => owners.get(file) === project.name)
+  const files = vitestToRun.filter(entry => entry.project === project.name).map(entry => entry.file)
   if (files.length === 0) continue
   console.log(`[changed] ${project.name}: ${files.join(", ")}`)
   let result

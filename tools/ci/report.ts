@@ -54,6 +54,13 @@ export function appendSummary(markdown: string): void {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown)
 }
 
+
+/** Verdict and every cause belong to the summary artifact itself, not only to stderr. */
+export function finalVerdictLines(errors: readonly string[]): string[] {
+  if (errors.length === 0) return ["Verdict: **PASSED**"]
+  return ["Verdict: **FAILED**", "", "## Gate failures", "", ...errors.map(error => `- ${error}`)]
+}
+
 export function failureFor(project: string, file: string, test: string): CiFailure {
   return { file, test, command: repeatCommand(project, file) }
 }

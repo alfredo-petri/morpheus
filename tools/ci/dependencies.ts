@@ -20,10 +20,16 @@ const ALIASES: Readonly<Record<string, string>> = {
   "@alfredo-petri/morpheus/postgres": "src/postgres/index.ts",
 }
 
+const sourceExtensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] as const
+
+function isSourceFile(file: string): boolean {
+  return sourceExtensions.some(extension => file.endsWith(extension))
+}
+
 function scriptKind(file: string): ts.ScriptKind {
   if (file.endsWith(".tsx")) return ts.ScriptKind.TSX
   if (file.endsWith(".jsx")) return ts.ScriptKind.JSX
-  if (file.endsWith(".js") || file.endsWith(".mjs")) return ts.ScriptKind.JS
+  if (file.endsWith(".js") || file.endsWith(".mjs") || file.endsWith(".cjs")) return ts.ScriptKind.JS
   return ts.ScriptKind.TS
 }
 
@@ -80,9 +86,19 @@ function resolveLocal(root: string, fromFile: string, specifier: string): string
 function resolveLocalUncached(root: string, fromFile: string, specifier: string): string | undefined {
   if (specifier.startsWith(".")) {
     const base = resolve(dirname(fromFile), specifier)
-    for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`, base.replace(/\.js$/, ".ts")]) {
+    const candidates = [base]
+    const javascriptExtension = /\.(?:js|jsx|mjs|cjs)$/.exec(base)?.[0]
+    if (javascriptExtension) {
+      const stem = base.slice(0, -javascriptExtension.length)
+      for (const extension of sourceExtensions) candidates.push(`${stem}${extension}`)
+    }
+    for (const extension of sourceExtensions) {
+      candidates.push(`${base}${extension}`)
+      candidates.push(`${base}/index${extension}`)
+    }
+    for (const candidate of new Set(candidates)) {
       try {
-        if ((candidate.endsWith(".ts") || candidate.endsWith(".tsx")) && statSync(candidate).isFile()) return candidate
+        if (isSourceFile(candidate) && statSync(candidate).isFile()) return candidate
       } catch {
         // keep trying candidates
       }

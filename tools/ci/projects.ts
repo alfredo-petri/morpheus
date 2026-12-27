@@ -1,5 +1,6 @@
 // Source of truth for test project membership, shards, CI matrices and local repeat commands.
 // Every test file belongs to exactly one project and one shard; guards and CI reject drift.
+import { readFileSync } from "node:fs"
 
 export interface ProjectShard {
   readonly id: number
@@ -258,8 +259,29 @@ export interface RemovedTest {
   readonly reason: string
 }
 
-/** Intentional removals against the main baseline must be declared here with a reason. */
-export const REMOVED_TESTS: readonly RemovedTest[] = []
+/** Intentional removals are declared in a small JSON manifest with a reason and an authorizing cycle. */
+export function parseRemovedTests(source: string, label = "removed-tests.json"): RemovedTest[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(source)
+  } catch (error) {
+    throw new Error(`${label} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!Array.isArray(parsed)) throw new TypeError(`${label} must be a JSON array`)
+  return parsed.map((entry, index): RemovedTest => {
+    if (entry === null || typeof entry !== "object") throw new TypeError(`${label}[${index}] must be an object`)
+    const record = entry as Record<string, unknown>
+    if (typeof record.id !== "string" || record.id.trim() === "") throw new TypeError(`${label}[${index}].id must be a non-empty string`)
+    if (typeof record.reason !== "string" || record.reason.trim() === "") throw new TypeError(`${label}[${index}].reason must be a non-empty string`)
+    return { id: record.id, reason: record.reason }
+  })
+}
+
+export function loadRemovedTests(source = readFileSync(new URL("./removed-tests.json", import.meta.url), "utf8")): RemovedTest[] {
+  return parseRemovedTests(source)
+}
+
+export const REMOVED_TESTS: readonly RemovedTest[] = loadRemovedTests()
 
 export function expectedSkipReason(file: string, test: string): string | undefined {
   return EXPECTED_SKIPS.find(skip => skip.file === file && skip.test === test)?.reason
@@ -287,26 +309,52 @@ export function testId(file: string, name: string): string {
   return `${file} > ${name}`
 }
 
-/** Compare executed/recorded test IDs with the main baseline; additions are free, removals explicit. */
+export function newTestCount(baseline: readonly string[], current: readonly string[]): number {
+  const baselineIds = new Set(baseline)
+  return current.filter(id => !baselineIds.has(id)).length
+}
+
+/**
+ * Compare executed test IDs with the main baseline. Additions are free. A removal passes when the
+ * current declaration carries a reason and was not already an identical authorization in the base
+ * (a historical authorization cannot cover a reintroduced test removed again). Stale declarations
+ * are inert, so the next PR after a removal does not need immediate cleanup and no permanent
+ * exception is granted.
+ */
 export function baselineComparisonErrors(
   baseline: readonly string[],
   current: readonly string[],
   removed: readonly RemovedTest[],
+  baselineRemoved: readonly RemovedTest[] = [],
 ): string[] {
   const errors: string[] = []
+  const baselineSet = new Set(baseline)
   const currentSet = new Set(current)
-  const removedById = new Map<string, RemovedTest>()
+  const currentRemoved = new Map<string, RemovedTest>()
   for (const entry of removed) {
     if (!entry.id.trim()) errors.push("removed test declaration needs an id")
     if (!entry.reason.trim()) errors.push(`removed test ${entry.id || "<empty>"} needs a reason`)
-    if (removedById.has(entry.id)) errors.push(`removed test is declared twice: ${entry.id}`)
-    removedById.set(entry.id, entry)
-    if (!baseline.includes(entry.id)) errors.push(`declared removed test is not in the main baseline: ${entry.id}`)
-    if (currentSet.has(entry.id)) errors.push(`declared removed test still runs: ${entry.id}`)
+    if (currentRemoved.has(entry.id)) errors.push(`removed test is declared twice: ${entry.id}`)
+    currentRemoved.set(entry.id, entry)
+    if (baselineSet.has(entry.id) && currentSet.has(entry.id)) {
+      errors.push(`declared removed test still runs: ${entry.id}`)
+    }
   }
-  for (const id of new Set(baseline)) {
-    if (!currentSet.has(id) && !removedById.has(id)) {
+  const baselineRemovedById = new Map<string, RemovedTest>()
+  for (const entry of baselineRemoved) {
+    if (!baselineRemovedById.has(entry.id)) baselineRemovedById.set(entry.id, entry)
+  }
+  for (const id of baselineSet) {
+    if (currentSet.has(id)) continue
+    const declaration = currentRemoved.get(id)
+    if (!declaration) {
       errors.push(`test missing compared to main (declare an explicit removal with reason): ${id}`)
+      continue
+    }
+    if (!declaration.reason.trim()) continue
+    const historical = baselineRemovedById.get(id)
+    if (historical && historical.reason === declaration.reason) {
+      errors.push(`historical removal authorization does not cover a reintroduced test: ${id}`)
     }
   }
   return errors

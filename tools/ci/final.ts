@@ -2,7 +2,7 @@
 // missing shard reports, failed tests, removed baseline tests and incomplete color coverage.
 import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { appendSummary, seconds, type CiCase, type CiReport } from "./report.ts"
+import { appendSummary, finalVerdictLines, seconds, type CiCase, type CiReport } from "./report.ts"
 import {
   BROWSER_PROJECT,
   COLOR_COVERAGE,
@@ -14,8 +14,8 @@ import {
   colorGroupErrors,
   conditionalJobSkipAllowed,
   expectedSkipReason,
+  newTestCount,
   repeatCommand,
-  testId,
   unexpectedSkipErrors,
 } from "./projects.ts"
 
@@ -38,6 +38,8 @@ interface ColorReport {
 interface BaselineArtifact {
   readonly base?: string
   readonly sha?: string
+  readonly source?: string
+  readonly removedTests?: readonly { readonly id: string; readonly reason: string }[]
   readonly tests: readonly { readonly id: string; readonly kind?: string; readonly file?: string; readonly name?: string }[]
 }
 
@@ -134,20 +136,20 @@ for (const skip of EXPECTED_SKIPS) {
 
 const baselineRaw = readReport("baseline-tests.json") as BaselineArtifact | undefined
 const baselineIds: string[] = []
-let baselineBase = "origin/main"
+let baselineBase = "unresolved baseline"
 if (baselineRaw) {
   baselineBase = baselineRaw.sha ?? baselineRaw.base ?? baselineBase
   if (!Array.isArray(baselineRaw.tests)) errors.push("baseline-tests.json has no tests list")
   else {
     for (const item of baselineRaw.tests) baselineIds.push(item.id)
     const currentIds = allCases.map(item => item.id)
-    for (const error of baselineComparisonErrors(baselineIds, currentIds, REMOVED_TESTS)) errors.push(error)
+    const baselineRemoved = Array.isArray(baselineRaw.removedTests) ? baselineRaw.removedTests : []
+    for (const error of baselineComparisonErrors(baselineIds, currentIds, REMOVED_TESTS, baselineRemoved)) errors.push(error)
   }
 }
 const currentIdSet = new Set(allCases.map(item => item.id))
-const newTests = baselineIds.filter(id => !currentIdSet.has(id) && !REMOVED_TESTS.some(entry => entry.id === id)).length === 0
-  ? allCases.filter(item => !baselineIds.includes(item.id)).length
-  : 0
+const newTests = newTestCount(baselineIds, allCases.map(item => item.id))
+const activeRemovals = REMOVED_TESTS.filter(entry => baselineIds.includes(entry.id) && !currentIdSet.has(entry.id)).length
 
 const colorRows: string[] = []
 let totalChecked = 0
@@ -174,7 +176,7 @@ for (const group of COLOR_COVERAGE.groups) {
 for (const error of colorGroupErrors(COLOR_COVERAGE.groups)) errors.push(`color groups: ${error}`)
 if (totalChecked !== COLOR_COVERAGE.totalColors) errors.push(`color coverage checked ${totalChecked} colors instead of ${COLOR_COVERAGE.totalColors}`)
 
-const lines: string[] = ["# CI summary", ""]
+const lines: string[] = ["# CI summary", "", finalVerdictLines(errors)[0] ?? "", ""]
 lines.push("| Project | Shard | Files | Tests | Failed | Skipped | Duration | Status |")
 lines.push("| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |")
 for (const report of summaries) {
@@ -205,9 +207,12 @@ const browserTotals = summaries.filter(report => report.kind === "playwright").r
 )
 lines.push("", `Vitest tests: ${vitestTotals.tests} (${vitestTotals.passed} passed, ${vitestTotals.failed} failed, ${vitestTotals.skipped} skipped)`)
 lines.push(`Browser tests: ${browserTotals.tests} (${browserTotals.passed} passed, ${browserTotals.failed} failed, ${browserTotals.skipped} skipped)`)
-lines.push(`Baseline ${baselineBase}: ${baselineIds.length} tests; new test cases not in baseline: ${newTests}; declared removals: ${REMOVED_TESTS.length}`)
+lines.push(`Baseline ${baselineBase}: ${baselineIds.length} tests; new test cases not in baseline: ${newTests}; active declared removals: ${activeRemovals}`)
 lines.push(`Color shards passed: ${colorStatuses.filter(status => status === "passed").length}/${COLOR_COVERAGE.shards} (${totalChecked} colors, ${seconds(totalColorDuration)} summed shard time)`)
 lines.push(`Color local repeat: \`${repeatCommand("colors")}\``)
+if (errors.length > 0) {
+  lines.push("", ...finalVerdictLines(errors).slice(1))
+}
 appendSummary(`${lines.join("\n")}\n`)
 
 if (errors.length > 0) {

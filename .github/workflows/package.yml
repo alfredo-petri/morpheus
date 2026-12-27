@@ -5,10 +5,15 @@ on:
     tags: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      base:
+        description: Optional baseline commit for promotion rehearsal (defaults to the candidate itself)
+        required: false
+        default: ""
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   package:
@@ -68,14 +73,23 @@ jobs:
       - name: Install the independent rendering fixture
         working-directory: fixtures/rendering
         run: pnpm install --frozen-lockfile
-      - name: Discover main baseline tests
+      - name: Discover base baseline tests
         run: node tools/ci/baseline.ts
-      - name: Publish the main baseline test list
+        env:
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_REF: ${{ github.ref }}
+          CI_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_BEFORE_SHA: ${{ github.event.before }}
+          CI_HEAD_SHA: ${{ github.sha }}
+          CI_INPUT_BASE: ${{ github.event.inputs.base }}
+      - name: Rehearse discovery against the candidate as base
+        run: node tools/ci/baseline.ts --base=${{ github.sha }} --output=baseline-candidate-tests.json
+      - name: Publish the baseline test lists
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: baseline-tests
-          path: baseline-tests.json
+          path: baseline-*.json
           if-no-files-found: error
 
   core:

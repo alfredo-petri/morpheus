@@ -39,6 +39,7 @@ const alias = {
 export default defineConfig({
   resolve: { alias },
   test: {
+    coverage,
     projects: VITEST_PROJECTS.map(project => ({
       resolve: { alias },
       test: {
