@@ -101,7 +101,8 @@ it("keeps one final ci job depending on every job and guarding results, shards a
   expect(ci).toContain("actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093")
   expect(ci).toContain("merge-multiple: true")
   expect(jobBlock("browser-promotion")).toContain("if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))")
-  const names = [...workflow.matchAll(/^  ([A-Za-z0-9_-]+):$/gm)].map(match => match[1])
+  const jobsSection = workflow.slice(workflow.indexOf("\njobs:\n") + "\njobs:\n".length)
+  const names = [...jobsSection.matchAll(/^  ([A-Za-z0-9_-]+):$/gm)].map(match => match[1])
   expect(names).toEqual(["package", "core", "dom", "docs", "postgres", "browser", "browser-promotion", "colors", "ci"])
 })
 
