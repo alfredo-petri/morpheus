@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { COLOR_SHARDS, TOTAL_COLORS } from "../colors/run.ts"
@@ -15,11 +16,16 @@ import {
   expectedSkipErrors,
   expectedSkipReason,
   membershipErrors,
+  newTestCount,
+  parseRemovedTests,
   projectFiles,
   testId,
   unexpectedSkipErrors,
   type MembershipProject,
 } from "./projects.ts"
+import { finalVerdictLines } from "./report.ts"
+import { mergeVitestDiscovery, resolveBaselineSelection } from "./baseline-logic.ts"
+import { selectChangedTests } from "./changed-logic.ts"
 import {
   isMcpSdkDependency,
   isPostgresDriverDependency,
@@ -134,6 +140,74 @@ describe("test project membership guard", () => {
     expect(projectDependencyErrors()).toEqual([])
   })
 
+  it("follows .mjs helpers and other accepted JS/TS extensions in dependency discovery", () => {
+    const dir = mkdtempSync(join(tmpdir(), "morpheus-dependencies-"))
+    try {
+      writeFileSync(join(dir, "entry.ts"), 'import { value } from "./helper.mjs"\nvoid value\n')
+      writeFileSync(join(dir, "helper.mjs"), 'import { createElement } from "react"\nexport const value = createElement\n')
+      expect([...runtimeDependencies(dir, "entry.ts")]).toContain("react")
+      writeFileSync(join(dir, "bridge.ts"), 'import "./helper.cjs"\n')
+      writeFileSync(join(dir, "helper.cjs"), 'require("react")\n')
+      expect([...runtimeDependencies(dir, "bridge.ts")]).toContain("react")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("merges old and projects-style Vitest inventories once each without hiding real duplicates", () => {
+    const oldRoot = [{ file: "test/astro.test.ts", name: "old" }]
+    const postgres = [{ file: "test/postgres/concurrency.test.ts", name: "pg" }]
+    expect(mergeVitestDiscovery(oldRoot, postgres).map(entry => entry.name)).toEqual(["old", "pg"])
+    const candidateRoot = [...oldRoot, ...postgres]
+    expect(mergeVitestDiscovery(candidateRoot, postgres).map(entry => entry.name)).toEqual(["old", "pg"])
+    expect(() => mergeVitestDiscovery([...oldRoot, ...oldRoot], postgres)).toThrow(/Duplicate baseline test IDs/)
+    expect(() => mergeVitestDiscovery(oldRoot, [...postgres, ...postgres])).toThrow(/Duplicate baseline test IDs/)
+  })
+
+  it("resolves the baseline from the event without moving origin/main", () => {
+    const head = "d".repeat(40)
+    const prBase = "a".repeat(40)
+    const before = "b".repeat(40)
+    const unknown = "c".repeat(40)
+    const valid = (sha: string) => [head, prBase, before].includes(sha)
+    expect(resolveBaselineSelection({ eventName: "pull_request", ref: "refs/pull/17/merge", pullRequestBaseSha: prBase, headSha: head }, valid))
+      .toEqual({ sha: prBase, source: "pull_request.base.sha", self: false })
+    expect(resolveBaselineSelection({ eventName: "push", ref: "refs/heads/main", beforeSha: before, headSha: head }, valid))
+      .toEqual({ sha: before, source: "push.before", self: false })
+    expect(resolveBaselineSelection({ eventName: "push", ref: "refs/heads/main", beforeSha: "0".repeat(40), headSha: head }, valid).sha).toBe(head)
+    expect(resolveBaselineSelection({ eventName: "push", ref: "refs/heads/main", beforeSha: unknown, headSha: head }, valid).sha).toBe(head)
+    expect(resolveBaselineSelection({ eventName: "workflow_dispatch", ref: "refs/heads/main", inputBase: prBase, headSha: head }, valid).sha).toBe(prBase)
+    expect(resolveBaselineSelection({ eventName: "workflow_dispatch", ref: "refs/heads/main", headSha: head }, valid).sha).toBe(head)
+    expect(resolveBaselineSelection({ eventName: "push", ref: "refs/tags/v1.0.0", headSha: head }, valid).sha).toBe(head)
+    expect(() => resolveBaselineSelection({ eventName: "pull_request", ref: "refs/pull/1/merge", headSha: head }, valid)).toThrow(/pull_request.*base/i)
+  })
+
+  it("uses directed config slices instead of empty success or the full local suite", () => {
+    const vitest = selectChangedTests(["vitest.config.ts"])
+    expect(vitest.vitestFiles.map(entry => entry.file)).toEqual(["test/coverage-config.test.ts", "tools/ci/projects.test.ts"])
+    expect(vitest.vitestFiles.length).toBeLessThan(5)
+    expect(vitest.configTriggers).toEqual(["vitest.config.ts"])
+    const playwright = selectChangedTests(["fixtures/rendering/playwright.config.ts"])
+    expect(playwright.browserFiles).toEqual(["fixtures/rendering/tests/rendering.spec.ts"])
+    expect(playwright.vitestFiles).toEqual([])
+    const filtered = selectChangedTests(["vitest.config.ts"], "dom")
+    expect(filtered.vitestFiles).toEqual([])
+    expect(filtered.guidance.join("\n")).toContain("pnpm test:core tools/ci/projects.test.ts test/coverage-config.test.ts")
+    const manifest = selectChangedTests(["tools/ci/projects.ts"])
+    expect(manifest.vitestFiles.length).toBeLessThan(10)
+    expect(manifest.vitestFiles.map(entry => entry.file)).not.toContain("test/editor-interruptions.test.ts")
+  })
+
+  it("prints the gate verdict and causes in the summary and counts new cases independently", () => {
+    expect(finalVerdictLines([])).toEqual(["Verdict: **PASSED**"])
+    const failed = finalVerdictLines(["missing shard report ci-report-core-1.json", "job browser result is cancelled"])
+    expect(failed.join("\n")).toContain("Verdict: **FAILED**")
+    expect(failed.join("\n")).toContain("## Gate failures")
+    expect(failed.join("\n")).toContain("missing shard report ci-report-core-1.json")
+    expect(failed.join("\n")).toContain("job browser result is cancelled")
+    expect(newTestCount(["test/a > kept", "test/a > missing"], ["test/a > kept", "test/b > new", "test/c > new"])).toBe(2)
+  })
+
   it("assigns every Playwright spec to exactly one browser shard and rejects an empty browser shard", () => {
     expect(BROWSER_PROJECT.shards.length).toBeGreaterThan(0)
     expect(membershipErrors(browserFiles(), [BROWSER_PROJECT])).toEqual([])
@@ -151,17 +225,31 @@ describe("test project membership guard", () => {
       .toEqual([`unexpected skipped test: ${testId("test/astro.test.ts", "new skipped test")}`])
   })
 
-  it("compares discovered test IDs with main: additions pass, removals need an explicit reason", () => {
-    const baseline = ["test/a.test.ts > old", "test/a.test.ts > kept"]
-    expect(baselineComparisonErrors(baseline, [...baseline, "test/a.test.ts > added"], [])).toEqual([])
-    expect(baselineComparisonErrors(baseline, ["test/a.test.ts > kept"], []))
+  it("compares discovered test IDs with main and runs the removal lifecycle across simulated bases", () => {
+    const kept = "test/a.test.ts > kept"
+    const old = "test/a.test.ts > old"
+    const added = "test/a.test.ts > added"
+    const explicit = [{ id: old, reason: "removed on purpose (covered elsewhere)" }]
+    expect(baselineComparisonErrors([kept], [kept, added], [])).toEqual([])
+    expect(baselineComparisonErrors([old, kept], [kept], []))
       .toEqual(["test missing compared to main (declare an explicit removal with reason): test/a.test.ts > old"])
-    const explicit = [{ id: "test/a.test.ts > old", reason: "removed on purpose (covered elsewhere)" }]
-    expect(baselineComparisonErrors(baseline, ["test/a.test.ts > kept"], explicit)).toEqual([])
-    expect(baselineComparisonErrors(baseline, baseline, explicit)).toContain("declared removed test still runs: test/a.test.ts > old")
-    expect(baselineComparisonErrors(baseline, baseline, [{ id: "test/a.test.ts > old", reason: "" }]))
+    // PR against the old main and push main whose before is the old main: new declaration passes.
+    expect(baselineComparisonErrors([old, kept], [kept], explicit, [])).toEqual([])
+    // Next PR after merge keeps the stale declaration with no immediate cleanup: zero base, zero current.
+    expect(baselineComparisonErrors([kept], [kept], explicit, explicit)).toEqual([])
+    // Reintroduction keeps the dead declaration but the case exists again: stale entry must not error.
+    expect(baselineComparisonErrors([kept], [kept, old], explicit, explicit)).toEqual([])
+    // Removing the reintroduced case again with the same historical authorization must fail.
+    expect(baselineComparisonErrors([kept, old], [kept], explicit, explicit))
+      .toEqual([expect.stringContaining("historical removal authorization")])
+    // A fresh reason is an explicit new authorization; a blank reason still fails.
+    expect(baselineComparisonErrors([kept, old], [kept], [{ id: old, reason: "new removal reason" }], explicit)).toEqual([])
+    expect(baselineComparisonErrors([kept, old], [kept], [{ id: old, reason: " " }], []))
       .toContain("removed test test/a.test.ts > old needs a reason")
-    expect(REMOVED_TESTS).toEqual([])
+    expect(baselineComparisonErrors([old, kept], [old, kept], explicit, []))
+      .toContain("declared removed test still runs: test/a.test.ts > old")
+    expect(REMOVED_TESTS.some(entry => !entry.reason.trim())).toBe(false)
+    expect(() => parseRemovedTests('[{"id":"test/a.test.ts > old","reason":" "}]')).toThrow(/reason/)
   })
 
   it("allows skips only for declared conditional jobs outside their activation event", () => {
