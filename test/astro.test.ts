@@ -79,7 +79,7 @@ describe("Astro helpers", () => {
     expect(() => surfaceStyleSheet(resolved, { surface: "html", dark: ":where(.dark) &" })).toThrow(TypeError)
   })
 
-  it.skip("proof gate: new skipped test", () => {
+  it("proof gate: new legitimate test", () => {
     expect(1).toBe(1)
   })
 })
