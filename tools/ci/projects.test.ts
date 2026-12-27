@@ -23,9 +23,10 @@ import {
   unexpectedSkipErrors,
   type MembershipProject,
 } from "./projects.ts"
-import { finalVerdictLines } from "./report.ts"
+import { finalVerdictLines, summaryMarkdown } from "./report.ts"
 import { mergeVitestDiscovery, resolveBaselineSelection } from "./baseline-logic.ts"
 import { selectChangedTests } from "./changed-logic.ts"
+import { collectPlaywrightCases, type PlaywrightReport } from "./playwright.ts"
 import {
   isMcpSdkDependency,
   isPostgresDriverDependency,
@@ -178,6 +179,9 @@ describe("test project membership guard", () => {
     expect(resolveBaselineSelection({ eventName: "push", ref: "refs/heads/main", beforeSha: unknown, headSha: head }, valid).sha).toBe(head)
     expect(resolveBaselineSelection({ eventName: "workflow_dispatch", ref: "refs/heads/main", inputBase: prBase, headSha: head }, valid).sha).toBe(prBase)
     expect(resolveBaselineSelection({ eventName: "workflow_dispatch", ref: "refs/heads/main", headSha: head }, valid).sha).toBe(head)
+    expect(resolveBaselineSelection({ eventName: "workflow_dispatch", ref: "refs/heads/main", inputBase: "", headSha: head }, valid).sha).toBe(head)
+    expect(() => resolveBaselineSelection({ eventName: "workflow_dispatch", ref: "refs/heads/main", inputBase: "not-a-sha", headSha: head }, valid)).toThrow(/workflow_dispatch.*base/i)
+    expect(() => resolveBaselineSelection({ eventName: "workflow_dispatch", ref: "refs/heads/main", inputBase: unknown, headSha: head }, valid)).toThrow(/workflow_dispatch.*base.*not available|not available.*workflow_dispatch/i)
     expect(resolveBaselineSelection({ eventName: "push", ref: "refs/tags/v1.0.0", headSha: head }, valid).sha).toBe(head)
     expect(() => resolveBaselineSelection({ eventName: "pull_request", ref: "refs/pull/1/merge", headSha: head }, valid)).toThrow(/pull_request.*base/i)
   })
@@ -196,6 +200,13 @@ describe("test project membership guard", () => {
     const manifest = selectChangedTests(["tools/ci/projects.ts"])
     expect(manifest.vitestFiles.length).toBeLessThan(10)
     expect(manifest.vitestFiles.map(entry => entry.file)).not.toContain("test/editor-interruptions.test.ts")
+    const postgres = selectChangedTests(["vitest.postgres.config.ts"])
+    expect(postgres.vitestFiles).toEqual([{ project: "postgres", file: "test/postgres/schema.test.ts" }])
+    expect(postgres.vitestFiles.map(entry => entry.file)).not.toContain("tools/ci/projects.test.ts")
+    const postgresFiltered = selectChangedTests(["vitest.postgres.config.ts"], "dom")
+    expect(postgresFiltered.vitestFiles).toEqual([])
+    expect(postgresFiltered.guidance.join("\n")).toContain("pnpm test:postgres:docker test/postgres/schema.test.ts")
+    expect(postgresFiltered.guidance.join("\n")).not.toContain("pnpm test:core")
   })
 
   it("prints the gate verdict and causes in the summary and counts new cases independently", () => {
@@ -206,6 +217,68 @@ describe("test project membership guard", () => {
     expect(failed.join("\n")).toContain("missing shard report ci-report-core-1.json")
     expect(failed.join("\n")).toContain("job browser result is cancelled")
     expect(newTestCount(["test/a > kept", "test/a > missing"], ["test/a > kept", "test/b > new", "test/c > new"])).toBe(2)
+  })
+
+  it("identifies Playwright cases by file, describe hierarchy and title across discovery, skips and summaries", () => {
+    const passed = [{ status: "expected", results: [{ status: "passed" }] }]
+    const skipped = [{ status: "skipped", results: [{ status: "skipped" }] }]
+    const report = {
+      suites: [{
+        title: "tests/example.spec.ts",
+        file: "tests/example.spec.ts",
+        specs: [{ title: "top level", ok: true, tests: passed }],
+        suites: [
+          {
+            title: "group A",
+            file: "tests/example.spec.ts",
+            specs: [{ title: "same title", ok: true, tests: passed }],
+            suites: [],
+          },
+          {
+            title: "group B",
+            file: "tests/example.spec.ts",
+            specs: [
+              { title: "same title", ok: true, tests: passed },
+              { title: "skip title", ok: true, tests: skipped },
+            ],
+            suites: [{
+              title: "nested",
+              file: "tests/example.spec.ts",
+              specs: [{ title: "same title", ok: true, tests: passed }],
+              suites: [],
+            }],
+          },
+        ],
+      }],
+    } satisfies PlaywrightReport
+    const collected = collectPlaywrightCases(report, root, join(root, "fixtures/rendering"))
+    const file = "fixtures/rendering/tests/example.spec.ts"
+    expect(collected.cases.map(item => item.name)).toEqual([
+      "top level",
+      "group A > same title",
+      "group B > same title",
+      "group B > skip title",
+      "group B > nested > same title",
+    ])
+    expect(collected.cases[0]?.title).toBe("top level")
+    expect(collected.cases[0]?.id).toBe(testId(file, "top level"))
+    expect(collected.cases[3]?.status).toBe("skipped")
+    expect(collected.cases[3]?.id).toBe(testId(file, "group B > skip title"))
+    expect(new Set(collected.cases.map(item => item.id)).size).toBe(5)
+    const baselineIds = collected.cases.map(item => item.id)
+    expect(baselineComparisonErrors(baselineIds, baselineIds.filter(id => !id.endsWith("group A > same title")), []))
+      .toEqual([expect.stringContaining("group A > same title")])
+    const moved = baselineIds.map(id => id.replace("group B > same title", "group C > same title"))
+    expect(baselineComparisonErrors(baselineIds, moved, []))
+      .toEqual([expect.stringContaining("group B > same title")])
+    const failed = collected.cases.find(item => item.name === "group B > nested > same title")
+    const summary = summaryMarkdown({
+      kind: "playwright", project: "browser", shard: 0, shardCount: 2, files: collected.files,
+      tests: 5, passed: 4, failed: 1, skipped: 0, durationMs: 1, ok: false,
+      failures: [{ file, test: failed?.name ?? "", command: "pnpm --dir fixtures/rendering test tests/example.spec.ts" }],
+      cases: collected.cases.map(item => ({ id: item.id, file: item.file, name: item.name, status: item.status })),
+    })
+    expect(summary).toContain("group B > nested > same title")
   })
 
   it("assigns every Playwright spec to exactly one browser shard and rejects an empty browser shard", () => {
@@ -225,29 +298,36 @@ describe("test project membership guard", () => {
       .toEqual([`unexpected skipped test: ${testId("test/astro.test.ts", "new skipped test")}`])
   })
 
-  it("compares discovered test IDs with main and runs the removal lifecycle across simulated bases", () => {
+  it("runs the removal declaration lifecycle through PR, next PR, reintroduction and self-based promotion", () => {
     const kept = "test/a.test.ts > kept"
     const old = "test/a.test.ts > old"
     const added = "test/a.test.ts > added"
-    const explicit = [{ id: old, reason: "removed on purpose (covered elsewhere)" }]
+    const historical = [{ id: old, reason: "removed on purpose (covered elsewhere)" }]
+    const fresh = [{ id: old, reason: "new justified removal" }]
     expect(baselineComparisonErrors([kept], [kept, added], [])).toEqual([])
     expect(baselineComparisonErrors([old, kept], [kept], []))
       .toEqual(["test missing compared to main (declare an explicit removal with reason): test/a.test.ts > old"])
-    // PR against the old main and push main whose before is the old main: new declaration passes.
-    expect(baselineComparisonErrors([old, kept], [kept], explicit, [])).toEqual([])
-    // Next PR after merge keeps the stale declaration with no immediate cleanup: zero base, zero current.
-    expect(baselineComparisonErrors([kept], [kept], explicit, explicit)).toEqual([])
-    // Reintroduction keeps the dead declaration but the case exists again: stale entry must not error.
-    expect(baselineComparisonErrors([kept], [kept, old], explicit, explicit)).toEqual([])
-    // Removing the reintroduced case again with the same historical authorization must fail.
-    expect(baselineComparisonErrors([kept, old], [kept], explicit, explicit))
+    // PR against old main, then push main whose before is old main: new declaration passes.
+    expect(baselineComparisonErrors([old, kept], [kept], historical, [])).toEqual([])
+    expect(baselineComparisonErrors([old, kept], [kept], historical, [])).toEqual([])
+    // Next PR after merge: case absent and stale historical entry kept, no cleanup required.
+    expect(baselineComparisonErrors([kept], [kept], historical, historical)).toEqual([])
+    // Reintroduce with the historical entry still present: historical entry stays inert.
+    expect(baselineComparisonErrors([kept], [kept, old], historical, historical)).toEqual([])
+    // Keep the case in the next PR or in a self-based promotion: historical entry is inert when present.
+    expect(baselineComparisonErrors([old, kept], [old, kept], historical, historical)).toEqual([])
+    // A second removal of the reintroduced case with the same historical declaration fails.
+    expect(baselineComparisonErrors([old, kept], [kept], historical, historical))
       .toEqual([expect.stringContaining("historical removal authorization")])
-    // A fresh reason is an explicit new authorization; a blank reason still fails.
-    expect(baselineComparisonErrors([kept, old], [kept], [{ id: old, reason: "new removal reason" }], explicit)).toEqual([])
-    expect(baselineComparisonErrors([kept, old], [kept], [{ id: old, reason: " " }], []))
-      .toContain("removed test test/a.test.ts > old needs a reason")
-    expect(baselineComparisonErrors([old, kept], [old, kept], explicit, []))
+    // Another justified authorization passes for that second removal.
+    expect(baselineComparisonErrors([old, kept], [kept], fresh, historical)).toEqual([])
+    // A new declaration for a case that keeps running must fail; a historical identical one is inert.
+    expect(baselineComparisonErrors([old, kept], [old, kept], fresh, historical))
       .toContain("declared removed test still runs: test/a.test.ts > old")
+    expect(baselineComparisonErrors([old, kept], [old, kept], fresh, []))
+      .toContain("declared removed test still runs: test/a.test.ts > old")
+    expect(baselineComparisonErrors([old, kept], [kept], [{ id: old, reason: " " }], []))
+      .toContain("removed test test/a.test.ts > old needs a reason")
     expect(REMOVED_TESTS.some(entry => !entry.reason.trim())).toBe(false)
     expect(() => parseRemovedTests('[{"id":"test/a.test.ts > old","reason":" "}]')).toThrow(/reason/)
   })
