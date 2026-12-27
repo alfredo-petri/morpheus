@@ -137,8 +137,16 @@ if (failures.length > 0) {
 lines.push("", `| Color shard | Checked colors | Divergences | Duration | Status |`)
 lines.push(`| --- | ---: | ---: | ---: | --- |`)
 lines.push(...colorRows)
-lines.push("", `Vitest tests: ${summaries.filter(report => report.kind === "vitest").reduce((sum, report) => sum + report.tests, 0)}`)
-lines.push(`Browser tests: ${summaries.filter(report => report.kind === "playwright").reduce((sum, report) => sum + report.tests, 0)}`)
+const vitestTotals = summaries.filter(report => report.kind === "vitest").reduce(
+  (total, report) => ({ tests: total.tests + report.tests, passed: total.passed + report.passed, failed: total.failed + report.failed, skipped: total.skipped + report.skipped }),
+  { tests: 0, passed: 0, failed: 0, skipped: 0 },
+)
+const browserTotals = summaries.filter(report => report.kind === "playwright").reduce(
+  (total, report) => ({ tests: total.tests + report.tests, passed: total.passed + report.passed, failed: total.failed + report.failed, skipped: total.skipped + report.skipped }),
+  { tests: 0, passed: 0, failed: 0, skipped: 0 },
+)
+lines.push("", `Vitest tests: ${vitestTotals.tests} (${vitestTotals.passed} passed, ${vitestTotals.failed} failed, ${vitestTotals.skipped} skipped)`)
+lines.push(`Browser tests: ${browserTotals.tests} (${browserTotals.passed} passed, ${browserTotals.failed} failed, ${browserTotals.skipped} skipped)`)
 lines.push(`Color shards passed: ${colorStatuses.filter(status => status === "passed").length}/${COLOR_COVERAGE.shards} (${totalChecked} colors, ${seconds(totalColorDuration)} summed shard time)`)
 lines.push(`Color local repeat: \`${repeatCommand("colors")}\``)
 appendSummary(`${lines.join("\n")}\n`)

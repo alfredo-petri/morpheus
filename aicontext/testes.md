@@ -12,13 +12,13 @@ A GitHub Free aceita 20 jobs simultâneos por conta ([limite oficial](https://do
 
 Medições de 2026-12-24 (run 51538694646 e jobs de cor do mesmo PR, Node 26, GitHub-hosted):
 
-| Medida | Antes | Depois planejado |
+| Medida | Antes | Depois (medido no PR #17, run 52039034489) |
 | --- | --- | --- |
 | Jobs ativos por PR | 35 (package 1, browser 1, docs 1, colors 32) | 13 no pico + gate `ci` serial |
-| Tempo de parede do PR | ~3,4 min (fila dos 32 colors) | ~2 min (package/rehearse ~2 min; browser ~1,5 min; cores ~1 min; núcleo ~0,7 min) |
-| Jobs de cor simultâneos | 32 de ~20 s | 2 de 16 shards (~50 s cada), 32 relatórios preservados |
-| Vitest | 63 arquivos/1132 testes fora do PG; 8/21 no PG | mesmos arquivos/testes em 4 projetos nomeados, 2 shards cada |
-| Navegador | 3 specs/69 testes em 1 job (1,7 min de Playwright) | 2 shards `{preview}` e `{editor, rendering}` |
+| Tempo de parede do PR | ~3,4 min (fila dos 32 colors) | 2,3 min (package 1m44s; browser 1m40s/1m38s; cores 56s/45s; núcleo 49s/28s) |
+| Jobs de cor simultâneos | 32 de ~20 s | 2 de 16 shards (56 s e 45 s), 32 relatórios preservados; 26,6 s somados de shard |
+| Vitest | 63 arquivos/1132 testes fora do PG; 8/21 no PG | 72 arquivos/1160 testes (71 existentes preservados + 1 guarda; 4 projetos, 2 shards cada) |
+| Navegador | 3 specs/69 passam + 1 skip condicional em 1 job (1,7 min) | 2 shards `{preview}` (36) e `{editor, rendering}` (33+1 skip), 1m40s/1m38s |
 | Timeout | package/browser/docs sem timeout; colors 10 min | timeout explícito em todos os jobs; colors mantém 10 min |
 
 Dependência real e duração (testes/ms por arquivo; ms = duração informada pelo Vitest no run de referência; navegador medido pelo Playwright):
@@ -27,7 +27,7 @@ Dependência real e duração (testes/ms por arquivo; ms = duração informada p
 
 | Projeto | Dependência real | Shards | Conteúdo e motivo da divisão |
 | --- | --- | --- | --- |
-| `core` | Node puro, sem DOM, banco ou stdio MCP; alguns testes usam tag `v0.8.0`/`dist/` e `tools/release` | 2 | 46 arquivos/776 testes/30,8 s. O shard 0 isola `test/editor-interruptions.test.ts` (45 testes/26,6 s), que sozinho define o piso `max(maior arquivo, total/n)`; o shard 1 recebe os demais (731 testes/4,2 s) com o mesmo piso mínimo possível. |
+| `core` | Node puro, sem DOM, banco ou stdio MCP; alguns testes usam tag `v0.8.0`/`dist/` e `tools/release` | 2 | 47 arquivos/783 testes (776 de referência + guarda e 3 verificações novas de workflow)/30,8 s. O shard 0 isola `test/editor-interruptions.test.ts` (45 testes/26,6 s), que sozinho define o piso `max(maior arquivo, total/n)`; o shard 1 recebe os demais (731 testes/4,2 s) com o mesmo piso mínimo possível. |
 | `dom` | Happy DOM, React 19/18 e SSR React; `preview-connect`/`preview-host` usam Happy DOM | 2 | 10 arquivos/288 testes/8,2 s. O shard 0 isola `test/react-editor.test.tsx` (88/6,7 s), piso indivisível; o shard 1 recebe os outros 9 (200/1,6 s). |
 | `docs-mcp` | Documentação, catálogos, skill, stdio MCP e identidade do repositório; sem DOM/banco | 2 | 7 arquivos/68 testes/1,6 s: shard 0 `{manual, links}` (36/0,86 s) e shard 1 `{editor-mcp, identity, mcp-assets, react-editor-internal, server}` (32/0,75 s); durações quase iguais. |
 | `postgres` | PostgreSQL 18 real pela URL `MORPHEUS_TEST_DATABASE_URL`; falha sem banco | 2 | 8 arquivos/21 testes/1,7 s: shard 0 `{concurrency, example, roles}` (13/0,81 s) e shard 1 `{conformance, numbers, pagination, schema-rename, schema}` (8/0,85 s). |
@@ -83,7 +83,7 @@ Legenda: `arquivo (testes/ms)`; `#N` é o shard. As contagens abaixo são a medi
 - Matrizes `core`, `dom`, `docs-mcp`, `postgres`, `browser` e `colors` com `fail-fast: false`, shards explícitos derivados de [tools/ci/projects.ts](../tools/ci/projects.ts). O job `postgres` usa o mesmo serviço `postgres:18-alpine@sha256:8b91ad9f…` do runner local; o job `package` mantém serviço, `pnpm type-check`, `test:bundle`, `test:react`, `release:check origin/main` e `release:rehearse`. O `browser-promotion` mantém exatamente o `if` atual (tag `vX.Y.Z` ou `workflow_dispatch`).
 - Cada shard executa seus arquivos pelo runner (`tools/ci/run-shard.ts` para Vitest e `tools/ci/run-browser-shard.ts` para Playwright), grava JSON normalizado e publica resumo em `GITHUB_STEP_SUMMARY` com projeto, shard, testes, falhas, duração, nome do teste que falhou e o comando local que repete o arquivo. Falha publica o artefato com `if: always()`; artefato ausente reprova o gate.
 - Job final único `ci` (`if: always()`, `needs` de todos os jobs) roda `tools/ci/final.ts`: reprova se qualquer job falhar ou for cancelado, se algum job for pulado sem previsão (só `browser-promotion` pode ser pulado fora de tag/dispatch), se faltar relatório de shard, se um relatório tiver falha ou arquivo esperado ausente, ou se os 32 relatórios de cor não cobrirem exatamente as 32 faixas. Ele agrega o resumo por projeto/shard e publica o total de testes.
-- Guarda em `tools/ci/projects.test.ts`: todo arquivo de teste Vitest pertence a exatamente um projeto e um shard; todo spec Playwright pertence a exatamente um shard de navegador; arquivo sem dono, arquivo ausente, shard/projeto vazio, cor fora dos grupos ou matriz do workflow divergente do manifesto reprovam. Contagem de referência: 1.153 testes Vitest (1.132 fora do PG + 21 no PG) em 71 arquivos e 69 testes Playwright em 3 specs. Os 71 arquivos existentes continuam com os mesmos testes (o `workflows.test.ts` ganha 3 verificações da nova CI, 5 → 8) e a guarda adiciona 4 testes em `core`/shard 1: total 1.160 Vitest + 69 Playwright = 1.229, sem remover nenhum. Localmente, `pnpm test:changed` lê `git diff` contra `origin/main` (mais arquivos não rastreados) e roda apenas os arquivos de teste alterados no projeto ou shard de origem; `--project=postgres` e `--project=browser` filtram um projeto, e o PostgreSQL alterado localmente usa `pnpm test:postgres:docker` quando a URL do banco não está definida.
+- Guarda em `tools/ci/projects.test.ts`: todo arquivo de teste Vitest pertence a exatamente um projeto e um shard; todo spec Playwright pertence a exatamente um shard de navegador; arquivo sem dono, arquivo ausente, shard/projeto vazio, cor fora dos grupos ou matriz do workflow divergente do manifesto reprovam. Contagem de referência: 1.153 testes Vitest (1.132 fora do PG + 21 no PG) em 71 arquivos e 69 testes Playwright que passam + 1 skip condicional (`MORPHEUS_CAPTURE_DIR` não definido) em 3 specs = 1.223 descobertos. Os 71 arquivos existentes mantêm os mesmos testes (o `workflows.test.ts` ganha 3 verificações da nova CI, 5 → 8) e a guarda adiciona 4 testes em `core`/shard 1: total 1.160 Vitest + 69 passam + 1 skip = 1.230 descobertos, sem remover nenhum; o resumo da CI mostra 1.160 testes Vitest e 70 testes de navegador (69 passam + 1 skip previsto). Localmente, `pnpm test:changed` lê `git diff` contra `origin/main` (mais arquivos não rastreados) e roda apenas os arquivos de teste alterados no projeto ou shard de origem; `--project=postgres` e `--project=browser` filtram um projeto, e o PostgreSQL alterado localmente usa `pnpm test:postgres:docker` quando a URL do banco não está definida.
 
 ## Como verificar
 
